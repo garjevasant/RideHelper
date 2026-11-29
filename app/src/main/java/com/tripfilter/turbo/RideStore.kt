@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.Calendar
+import java.security.MessageDigest
 
 data class RideEntry(
     val id: Long,
@@ -41,7 +42,7 @@ data class RideSummary(
 
 /** SQLite persistence for all detected, tapped, accepted, missed, and skipped ride offers. */
 class RideStore private constructor(context: Context) :
-    SQLiteOpenHelper(context, "tripfilter_rides.db", null, 1) {
+    SQLiteOpenHelper(context, databaseName(context), null, 1) {
 
     @Volatile private var lastSig = ""
     @Volatile private var lastSigId = -1L
@@ -264,10 +265,29 @@ class RideStore private constructor(context: Context) :
 
     companion object {
         @Volatile private var instance: RideStore? = null
+        @Volatile private var instanceOwner = ""
 
-        fun get(context: Context): RideStore =
-            instance ?: synchronized(this) {
-                instance ?: RideStore(context.applicationContext).also { instance = it }
+        fun get(context: Context): RideStore {
+            val appContext = context.applicationContext
+            val owner = AuthSession.email(appContext).trim().lowercase(java.util.Locale.ROOT)
+                .ifBlank { "device:${AuthSession.deviceId(appContext)}" }
+            return instance?.takeIf { instanceOwner == owner } ?: synchronized(this) {
+                if (instanceOwner != owner) {
+                    instance?.close()
+                    instanceOwner = owner
+                    instance = RideStore(appContext)
+                }
+                instance!!
             }
+
+        }
+
+        private fun databaseName(context: Context): String {
+            val owner = AuthSession.email(context).trim().lowercase(java.util.Locale.ROOT)
+                .ifBlank { "device:${AuthSession.deviceId(context)}" }
+            val digest = MessageDigest.getInstance("SHA-256").digest(owner.toByteArray())
+                .take(12).joinToString("") { "%02x".format(it) }
+            return "tripfilter_rides_$digest.db"
+        }
     }
 }

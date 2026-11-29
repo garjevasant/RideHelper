@@ -85,7 +85,7 @@
                     android:layout_marginTop="8dp"
                     android:background="@drawable/bg_clay_fare"
                     android:orientation="vertical"
-                    android:padding="20dp">
+                    android:padding="16dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -183,12 +183,12 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:padding="20dp">
+                    android:padding="16dp">
 
                     <ImageView
                         android:id="@+id/statusIcon"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
                         android:contentDescription="Ride Helper"
                         android:src="@drawable/ic_color_bolt" />
 
@@ -199,6 +199,8 @@
                         android:layout_weight="1"
                         android:layout_marginStart="14dp"
                         android:text="Ride Helper OFF"
+                        android:maxLines="2"
+                        android:ellipsize="end"
                         android:textColor="#FFFFFF"
                         android:textSize="20sp"
                         android:textStyle="bold" />
@@ -207,8 +209,9 @@
                         android:id="@+id/masterSwitch"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:scaleX="1.35"
-                        android:scaleY="1.35" />
+                        android:layout_marginStart="8dp"
+                        android:minWidth="58dp"
+                        android:showText="false" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -321,75 +324,49 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Live &amp; recent offers across apps"
+                            android:text="Your ride history"
                             android:textColor="#A5B4FC"
                             android:textSize="12sp" />
                     </LinearLayout>
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/clearHistoryButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:background="@drawable/bg_clay_btn_coral"
-                        android:text="Clear"
-                        android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        app:backgroundTint="@null" />
                 </LinearLayout>
 
-                <com.google.android.material.textfield.TextInputLayout
-                    style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:hint="Search app, place or reason"
-                    android:textColorHint="#94A3B8"
-                    app:boxBackgroundColor="#2416213E"
-                    app:boxCornerRadiusBottomEnd="16dp"
-                    app:boxCornerRadiusBottomStart="16dp"
-                    app:boxCornerRadiusTopEnd="16dp"
-                    app:boxCornerRadiusTopStart="16dp"
-                    app:boxStrokeColor="#38BDF8"
-                    app:hintTextColor="#38BDF8">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/historySearch"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="text"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/historyFilterGroup"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    app:chipSpacingHorizontal="6dp"
-                    app:selectionRequired="true"
-                    app:singleSelection="true">
-
-                    <com.google.android.material.chip.Chip android:id="@+id/filterAll" style="@style/Widget.MaterialComponents.Chip.Choice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" android:text="All rides" android:textColor="@color/keyword_chip_text" android:textSize="12sp" app:chipBackgroundColor="@color/keyword_chip_background" app:chipStrokeColor="@color/keyword_chip_stroke" app:chipStrokeWidth="1dp"/>
-                    <com.google.android.material.chip.Chip android:id="@+id/filterAccepted" style="@style/Widget.MaterialComponents.Chip.Choice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Accepted" android:textColor="@color/keyword_chip_text" android:textSize="12sp" app:chipBackgroundColor="@color/keyword_chip_background" app:chipStrokeColor="@color/keyword_chip_stroke" app:chipStrokeWidth="1dp"/>
-                    <com.google.android.material.chip.Chip android:id="@+id/filterTapped" style="@style/Widget.MaterialComponents.Chip.Choice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tapped" android:textColor="@color/keyword_chip_text" android:textSize="12sp" app:chipBackgroundColor="@color/keyword_chip_background" app:chipStrokeColor="@color/keyword_chip_stroke" app:chipStrokeWidth="1dp"/>
-                    <com.google.android.material.chip.Chip android:id="@+id/filterMissed" style="@style/Widget.MaterialComponents.Chip.Choice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Missed" android:textColor="@color/keyword_chip_text" android:textSize="12sp" app:chipBackgroundColor="@color/keyword_chip_background" app:chipStrokeColor="@color/keyword_chip_stroke" app:chipStrokeWidth="1dp"/>
-                    <com.google.android.material.chip.Chip android:id="@+id/filterSkipped" style="@style/Widget.MaterialComponents.Chip.Choice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Skipped" android:textColor="@color/keyword_chip_text" android:textSize="12sp" app:chipBackgroundColor="@color/keyword_chip_background" app:chipStrokeColor="@color/keyword_chip_stroke" app:chipStrokeWidth="1dp"/>
-                </com.google.android.material.chip.ChipGroup>
-
-                <TextView
+                <LinearLayout
                     android:id="@+id/emptyHistoryText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:background="@drawable/bg_clay_surface"
                     android:padding="18dp"
-                    android:text="No ride requests captured yet."
-                    android:textColor="#CBD5E1"
-                    android:textSize="13sp"
-                    android:visibility="gone" />
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="54dp"
+                        android:layout_height="54dp"
+                        android:contentDescription="No rides yet"
+                        android:src="@drawable/ic_color_apps" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center"
+                        android:text="No rides captured yet"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="Your rides will appear here after they are detected."
+                        android:textColor="#CBD5E1"
+                        android:textSize="13sp" />
+                </LinearLayout>
 
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/historyLogs"
@@ -571,25 +548,33 @@
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="12dp">
-                        <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_app_ola"/>
+                        <com.google.android.material.card.MaterialCardView android:layout_width="28dp" android:layout_height="28dp" app:cardCornerRadius="8dp" app:cardElevation="2dp" app:cardBackgroundColor="#FFFFFF" app:strokeWidth="1dp" app:strokeColor="#33FFFFFF">
+                            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:src="@drawable/ic_app_ola"/>
+                        </com.google.android.material.card.MaterialCardView>
                         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:text="Ola Driver" android:textColor="#F8FAFC" android:textSize="15sp" android:textStyle="bold"/>
                         <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/olaSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="8dp">
-                        <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_app_uber"/>
+                        <com.google.android.material.card.MaterialCardView android:layout_width="28dp" android:layout_height="28dp" app:cardCornerRadius="8dp" app:cardElevation="2dp" app:cardBackgroundColor="#000000" app:strokeWidth="1dp" app:strokeColor="#33FFFFFF">
+                            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:src="@drawable/ic_app_uber"/>
+                        </com.google.android.material.card.MaterialCardView>
                         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:text="Uber Driver" android:textColor="#F8FAFC" android:textSize="15sp" android:textStyle="bold"/>
                         <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/uberSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="8dp">
-                        <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_app_rapido"/>
+                        <com.google.android.material.card.MaterialCardView android:layout_width="28dp" android:layout_height="28dp" app:cardCornerRadius="8dp" app:cardElevation="2dp" app:cardBackgroundColor="#FACC15" app:strokeWidth="1dp" app:strokeColor="#33FFFFFF">
+                            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:src="@drawable/ic_app_rapido"/>
+                        </com.google.android.material.card.MaterialCardView>
                         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:text="Rapido Captain" android:textColor="#F8FAFC" android:textSize="15sp" android:textStyle="bold"/>
                         <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/rapidoSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
                     </LinearLayout>
 
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="8dp">
-                        <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_app_bharattaxi"/>
+                        <com.google.android.material.card.MaterialCardView android:layout_width="28dp" android:layout_height="28dp" app:cardCornerRadius="8dp" app:cardElevation="2dp" app:cardBackgroundColor="#FFFFFF" app:strokeWidth="1dp" app:strokeColor="#33FFFFFF">
+                            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:src="@drawable/ic_app_bharattaxi"/>
+                        </com.google.android.material.card.MaterialCardView>
                         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:text="BharatTaxi Driver" android:textColor="#F8FAFC" android:textSize="15sp" android:textStyle="bold"/>
                         <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/bharatTaxiSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
                     </LinearLayout>
@@ -1049,40 +1034,6 @@
 
                     <TextView android:id="@+id/permissionBatteryStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold"/>
                     <com.google.android.material.button.MaterialButton android:id="@+id/batteryButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="Grant" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
-                </LinearLayout>
-
-                <!-- PERFORMANCE -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_clay_surface"
-                    android:orientation="vertical"
-                    android:padding="18dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <ImageView
-                            android:layout_width="26dp"
-                            android:layout_height="26dp"
-                            android:src="@drawable/ic_color_bolt" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:text="Performance"
-                            android:textColor="#FFFFFF"
-                            android:textSize="17sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView android:id="@+id/benchmarkResult" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Run a quick parser benchmark" android:textColor="#CBD5E1" android:textSize="13sp"/>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/benchmarkButton" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="10dp" android:background="@drawable/bg_clay_btn_blue" android:text="Run benchmark" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton

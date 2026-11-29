@@ -1,0 +1,23 @@
+[debug] [2026-11-29T12:14:40.428Z] ----------------------------------------------------------------------
+[debug] [2026-11-29T12:14:40.431Z] Command:       C:\Program Files\nodejs\node.exe C:\Users\IT LAB\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\firebase-tools\lib\bin\firebase.js deploy --only firestore:rules --project ride-helper-41df9 --non-interactive
+[debug] [2026-11-29T12:14:40.431Z] CLI Version:   15.37.0
+[debug] [2026-11-29T12:14:40.431Z] Platform:      win32
+[debug] [2026-11-29T12:14:40.432Z] Node Version:  v24.18.0
+[debug] [2026-11-29T12:14:40.432Z] Detected Agent: codex_cli
+[debug] [2026-11-29T12:14:40.432Z] Time:          Sun Nov 29 2026 17:44:40 GMT+0530 (India Standard Time)
+[debug] [2026-11-29T12:14:40.432Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2026-11-29T12:14:40.445Z] >>> [apiv2][query] GET https://firebase-public.firebaseio.com/cli.json [none]
+[debug] [2026-11-29T12:14:42.758Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2026-11-29T12:14:42.773Z] Error: Could not load the default credentials. Browse to https://cloud.google.com/docs/authentication/getting-started for more information.
+    at GoogleAuth.getApplicationDefaultAsync (C:\Users\IT LAB\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\google-auth-library\build\src\auth\googleauth.js:287:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async GoogleAuth._GoogleAuth_determineClient (C:\Users\IT LAB\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\google-auth-library\build\src\auth\googleauth.js:834:32)
+    at async GoogleAuth.getClient (C:\Users\IT LAB\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\google-auth-library\build\src\auth\googleauth.js:698:20)
+    at async GoogleAuth.getAccessToken (C:\Users\IT LAB\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\google-auth-library\build\src\auth\googleauth.js:722:24)
+    at async autoAuth (C:\Users\IT LAB\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\firebase-tools\lib\requireAuth.js:38:19)
+    at async requireAuth (C:\Users\IT LAB\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\firebase-tools\lib\requireAuth.js:100:20)
+    at async requirePermissions (C:\Users\IT LAB\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\firebase-tools\lib\requirePermissions.js:12:5)
+    at async C:\Users\IT LAB\AppData\Local\npm-cache\_npx\ba4f1959e38407b5\node_modules\firebase-tools\lib\command.js:284:17
+[error] 
+[error] Error: Failed to authenticate, have you run firebase login?

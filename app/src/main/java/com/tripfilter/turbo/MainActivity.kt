@@ -15,8 +15,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.app.DatePickerDialog
 import android.provider.Settings
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -43,7 +41,7 @@ class MainActivity : ComponentActivity() {
     private var permissionDialogShown = false
     private var changingPage = false
     private var pinUnlocked = false
-    private var selectedHistoryFilter = "ALL"
+    private var proReminderShownThisLaunch = false
     private var lastHeroActive: Boolean? = null
     private var selectedProStartAt: Long = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -168,12 +166,14 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "Minimum fare set to ₹${parsed.toInt()}", Toast.LENGTH_SHORT).show()
         }
 
-        b.masterSwitch.setOnCheckedChangeListener { buttonView, checked ->
+        b.masterSwitch.setOnCheckedChangeListener { _, checked ->
+            val changed = checked != TurboRuntime.enabled
             if (checked && !AuthSession.hasPro(this)) {
                 b.masterSwitch.isChecked = false
                 Toast.makeText(this, "RideHelper Pro is required. Use Pay ₹299 to request activation.", Toast.LENGTH_LONG).show()
                 return@setOnCheckedChangeListener
             }
+            if (changed) SoundChime.playToggle(checked)
             TurboRuntime.enabled = checked
             if (checked) {
                 TurboRuntime.pause = false
@@ -192,7 +192,6 @@ class MainActivity : ComponentActivity() {
             }
             saveAndService()
             refreshDashboard()
-            if (buttonView.isPressed) SoundChime.playToggle(checked)
             if (checked && !allPermissionsReady()) showPermissionSetupIfNeeded(force = true)
         }
 
@@ -222,39 +221,7 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this, "Preference saved — start Real-Touch Helper in Settings to apply.", Toast.LENGTH_SHORT).show()
             }
         }
-        b.engineCard.setOnClickListener {
-            SoundChime.playToggle(!TurboRuntime.enabled)
-            b.masterSwitch.isChecked = !b.masterSwitch.isChecked
-        }
-
-        b.historyFilterGroup.setOnCheckedStateChangeListener { _, checkedIds ->
-            val checkedId = checkedIds.firstOrNull() ?: R.id.filterAll
-            selectedHistoryFilter = when (checkedId) {
-                R.id.filterAccepted -> "ACCEPTED"
-                R.id.filterTapped -> "TAPPED"
-                R.id.filterMissed -> "MISSED"
-                R.id.filterSkipped -> "SKIPPED"
-                else -> "ALL"
-            }
-            refreshLogs()
-        }
-        b.historySearch.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) { refreshLogs() }
-        })
-        b.clearHistoryButton.setOnClickListener {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Delete ride history?")
-                .setMessage("This removes all saved ride requests and logs from this device.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete") { _, _ ->
-                    RideStore.get(this).clear()
-                    TurboRuntime.clearLogs(this)
-                    refreshLogs()
-                }
-                .show()
-        }
+        b.engineCard.setOnClickListener { b.masterSwitch.isChecked = !b.masterSwitch.isChecked }
 
         b.adminCreateUserButton.setOnClickListener { createUserAsSuperAdmin() }
         b.proPayButton.setOnClickListener { startUpiPayment() }
@@ -291,7 +258,6 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 40)
         }
         b.helperDeveloperButton.setOnClickListener { openAboutPhone() }
-        b.benchmarkButton.setOnClickListener { benchmark() }
         b.bottomNav.setOnItemSelectedListener { item ->
             if (!changingPage) showPage(item.itemId)
             true
@@ -387,15 +353,20 @@ class MainActivity : ComponentActivity() {
     private fun updateProMembershipUi() {
         val expiry = AuthSession.renewalAt(this)
         val pro = AuthSession.hasPro(this)
-        b.proMembershipTitle.text = if (pro) "✨ RideHelper Pro active" else "RideHelper Pro · ₹299 / 30 days"
+        val timeLeft = expiry - System.currentTimeMillis()
+        val renewalWindow = pro && !AuthSession.isSuperAdmin(this) &&
+            timeLeft > 0L && timeLeft <= TimeUnit.HOURS.toMillis(24)
+        b.proMembershipTitle.text = if (pro) "Ride Helper Pro Active" else "RideHelper Pro · ₹299 / 30 days"
+        b.proMembershipStatus.visibility = if (!pro || renewalWindow) View.VISIBLE else View.GONE
         b.proMembershipStatus.text = when {
             AuthSession.isSuperAdmin(this) -> "Superadmin account · full access"
-            pro -> "Active until ${formatDate(expiry)}. Renewal is manually verified by admin."
+            renewalWindow -> "Renewal due ${formatDate(expiry)} · renew to keep Ride Helper active"
             expiry > 0L -> "Membership expired on ${formatDate(expiry)}. Pay and contact admin for renewal."
             else -> "Activate 30-day Pro access with UPI. Admin confirms payment manually."
         }
-        b.proPayButton.visibility = if (AuthSession.isSuperAdmin(this)) View.GONE else View.VISIBLE
-        b.proPayButton.text = if (pro) "Renew · Pay ₹299 with UPI" else "Pay ₹299 with UPI"
+        val showPayment = !AuthSession.isSuperAdmin(this) && (!pro || renewalWindow)
+        b.proPayButton.visibility = if (showPayment) View.VISIBLE else View.GONE
+        b.proPayButton.text = if (pro) "Pay now · ₹299" else "Pay ₹299 with UPI"
     }
 
     private fun formatDate(time: Long): String = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(java.util.Date(time))
@@ -568,16 +539,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showProReminderIfNeeded() {
-        if (AuthSession.isSuperAdmin(this)) return
+        if (AuthSession.isSuperAdmin(this) || proReminderShownThisLaunch) return
         val expires = AuthSession.renewalAt(this)
         val left = expires - System.currentTimeMillis()
         if (left <= 0L || left > TimeUnit.HOURS.toMillis(24)) return
-        val reminderKey = "skipped_$expires"
-        if (reminderPrefs.getBoolean(reminderKey, false)) return
+        proReminderShownThisLaunch = true
         MaterialAlertDialogBuilder(this)
             .setTitle("RideHelper Pro renewal")
             .setMessage("Your Pro membership expires ${formatDate(expires)}. Renew for ₹299 to keep Ride Helper available.")
-            .setNegativeButton("Skip") { _, _ -> reminderPrefs.edit().putBoolean(reminderKey, true).apply() }
+            .setNegativeButton("Skip", null)
             .setPositiveButton("Pay ₹299") { _, _ -> startUpiPayment() }
             .show()
     }
@@ -806,18 +776,8 @@ class MainActivity : ComponentActivity() {
             "Latest confirmed: ${it.app} • ${money(it.fare)} • ${it.pickupAddr ?: "Pickup"} → ${it.dropAddr ?: "Drop"}"
         } ?: "Only driver-app confirmed bookings count toward revenue; all requests appear in Rides tab."
 
-        val query = b.historySearch.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        val filtered = allRides.filter { item ->
-            val stateMatch = selectedHistoryFilter == "ALL" || item.state == selectedHistoryFilter
-            val queryMatch = query.isEmpty() ||
-                item.app.lowercase(Locale.ROOT).contains(query) ||
-                item.pickupAddr.orEmpty().lowercase(Locale.ROOT).contains(query) ||
-                item.dropAddr.orEmpty().lowercase(Locale.ROOT).contains(query) ||
-                item.reason.lowercase(Locale.ROOT).contains(query)
-            stateMatch && queryMatch
-        }
-        historyAdapter.replace(filtered)
-        b.emptyHistoryText.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        historyAdapter.replace(allRides)
+        b.emptyHistoryText.visibility = if (allRides.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun refreshLogs() {
@@ -825,14 +785,6 @@ class MainActivity : ComponentActivity() {
         if (::b.isInitialized) {
             refreshRevenueAndHistory(allRides)
         }
-    }
-
-    private fun benchmark() {
-        val start = System.nanoTime()
-        repeat(10_000) { RegexBenchmark.parse("Offer INR 450.00") }
-        val ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
-        b.benchmarkResult.text = "10,000 fare parses: ${ms} ms"
-        refreshLogs()
     }
 
     override fun onResume() {
@@ -995,8 +947,4 @@ class MainActivity : ComponentActivity() {
     private fun sha256(value: String): String =
         MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 
-    private object RegexBenchmark {
-        private val regex = java.util.regex.Pattern.compile("(?:₹|Rs\\.?|INR)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)")
-        fun parse(s: String) = regex.matcher(s).find()
-    }
 }

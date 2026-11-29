@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/turbo_bg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:paddingStart="20dp"
+        android:paddingTop="18dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="14dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/adminWelcome" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Control Center" android:textColor="@color/turbo_text" android:textSize="24sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="SUPERADMIN · RIDEHELPER" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:letterSpacing="0.08" />
+        </LinearLayout>
+        <TextView android:id="@+id/adminRoleBadge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/bg_clay_pill" android:paddingHorizontal="12dp" android:paddingVertical="8dp" android:text="● ADMIN" android:textColor="@color/turbo_accent" android:textStyle="bold" android:textSize="11sp" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/adminLogout" android:layout_width="wrap_content" android:layout_height="42dp" android:layout_marginStart="6dp" android:text="Exit" android:textAllCaps="false" android:textColor="@color/turbo_text" app:backgroundTint="@color/turbo_surface_2" />
+    </LinearLayout>
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <androidx.core.widget.NestedScrollView android:id="@+id/adminDashboardPanel" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="20dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_hero" android:orientation="vertical" android:padding="20dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Platform overview" android:textColor="#FFFFFF" android:textSize="21sp" android:textStyle="bold" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="Manage driver access, Pro renewals, booking summaries and announcements." android:textColor="#D8DDF1" android:textSize="13sp" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:background="@drawable/bg_clay_surface" android:gravity="center_vertical" android:orientation="vertical" android:padding="16dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="DRIVERS" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/adminDriverCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="—" android:textColor="@color/turbo_text" android:textSize="28sp" android:textStyle="bold" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1" android:layout_marginStart="6dp" android:background="@drawable/bg_clay_surface" android:gravity="center_vertical" android:orientation="vertical" android:padding="16dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ACTIVE PRO" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/adminProCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="—" android:textColor="@color/turbo_accent" android:textSize="28sp" android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:background="@drawable/bg_clay_surface" android:gravity="center_vertical" android:orientation="vertical" android:padding="16dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BLOCKED" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/adminBlockedCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="—" android:textColor="#FF8299" android:textSize="28sp" android:textStyle="bold" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1" android:layout_marginStart="6dp" android:background="@drawable/bg_clay_surface" android:gravity="center_vertical" android:orientation="vertical" android:padding="16dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BOOKINGS" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/adminBookingCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="—" android:textColor="@color/turbo_blue" android:textSize="28sp" android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+                <com.google.android.material.button.MaterialButton android:id="@+id/adminGoUsers" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="16dp" android:text="Manage users and renewals  →" android:textAllCaps="false" android:textStyle="bold" app:backgroundTint="@color/turbo_purple" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/adminGoBookings" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="8dp" android:text="Open booking management  →" android:textAllCaps="false" android:textStyle="bold" app:backgroundTint="@color/turbo_surface_2" />
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+
+        <androidx.core.widget.NestedScrollView android:id="@+id/adminUsersPanel" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingBottom="20dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_clay_purple" android:orientation="vertical" android:padding="16dp">
+                    <TextView android:id="@+id/adminUserFormTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Create driver account" android:textColor="#FFFFFF" android:textSize="18sp" android:textStyle="bold" />
+                    <com.google.android.material.textfield.TextInputLayout style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:hint="Driver name" app:boxStrokeColor="#C084FC" app:hintTextColor="#C084FC">
+                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/adminNameInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textPersonName" android:textColor="#FFFFFF" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                    <com.google.android.material.textfield.TextInputLayout style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:hint="Google account email" app:boxStrokeColor="#C084FC" app:hintTextColor="#C084FC">
+                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/adminEmailInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textEmailAddress" android:textColor="#FFFFFF" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                    <com.google.android.material.textfield.TextInputLayout style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:hint="Mobile · 10 digits" app:boxStrokeColor="#C084FC" app:hintTextColor="#C084FC">
+                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/adminMobileInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="phone" android:textColor="#FFFFFF" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                    <LinearLayout android:id="@+id/adminNewUserOptions" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="4dp">
+                        <TextView android:id="@+id/adminProStartText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pro starts today · 30 days" android:textColor="#E9D5FF" android:textSize="12sp" />
+                        <com.google.android.material.button.MaterialButton android:id="@+id/adminProStartButton" android:layout_width="wrap_content" android:layout_height="40dp" android:text="Date" android:textAllCaps="false" app:backgroundTint="#43316E" />
+                    </LinearLayout>
+                    <com.google.android.material.checkbox.MaterialCheckBox android:id="@+id/adminResetDeviceCheck" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Reset device lock" android:textColor="#DDD6FE" android:textSize="12sp" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <com.google.android.material.button.MaterialButton android:id="@+id/adminSaveUser" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:layout_marginEnd="4dp" android:text="Create user" android:textAllCaps="false" android:textStyle="bold" app:backgroundTint="@color/turbo_accent" android:textColor="#14200C" />
+                        <com.google.android.material.button.MaterialButton android:id="@+id/adminCancelEdit" android:layout_width="wrap_content" android:layout_height="48dp" android:visibility="gone" android:text="Cancel" android:textAllCaps="false" app:backgroundTint="#43316E" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/adminUserStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="#FFFFFF" android:textSize="12sp" android:visibility="gone" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Driver accounts" android:textColor="@color/turbo_text" android:textSize="18sp" android:textStyle="bold" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/adminRefreshUsers" android:layout_width="wrap_content" android:layout_height="40dp" android:text="Refresh" android:textAllCaps="false" app:backgroundTint="@color/turbo_surface_2" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/adminUsersList" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical" />
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+
+        <androidx.core.widget.NestedScrollView android:id="@+id/adminBookingsPanel" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingBottom="20dp">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Confirmed bookings" android:textColor="@color/turbo_text" android:textSize="21sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Driver reported · fare, app and booking time only" android:textColor="@color/turbo_text_dim" android:textSize="12sp" />
+                <LinearLayout android:id="@+id/adminBookingsList" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="vertical" />
+                <TextView android:id="@+id/adminBookingsEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_clay_surface" android:padding="20dp" android:text="Bookings will appear here when a driver app confirms a trip and syncs its summary." android:textColor="@color/turbo_text_dim" android:textSize="14sp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/adminRefreshBookings" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="10dp" android:text="Refresh bookings" android:textAllCaps="false" app:backgroundTint="@color/turbo_surface_2" />
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+
+        <androidx.core.widget.NestedScrollView android:id="@+id/adminMessagesPanel" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_clay_surface" android:orientation="vertical" android:padding="18dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Driver announcement" android:textColor="@color/turbo_text" android:textSize="19sp" android:textStyle="bold" />
+                    <com.google.android.material.textfield.TextInputLayout style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:hint="Message for all drivers" app:boxStrokeColor="@color/turbo_accent" app:hintTextColor="@color/turbo_accent">
+                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/adminMessageInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="top" android:inputType="textMultiLine|textCapSentences" android:maxLength="500" android:minLines="3" android:textColor="#FFFFFF" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                    <com.google.android.material.checkbox.MaterialCheckBox android:id="@+id/adminMessageAlert" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Show as popup alert" android:textColor="@color/turbo_text" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/adminSendMessage" android:layout_width="match_parent" android:layout_height="48dp" android:text="Publish message" android:textAllCaps="false" android:textStyle="bold" app:backgroundTint="@color/turbo_accent" android:textColor="#14200C" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/adminDeleteMessage" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="5dp" android:text="Remove message" android:textAllCaps="false" app:backgroundTint="#7F3048" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+    </FrameLayout>
+
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/adminBottomNav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#151E3B"
+        app:elevation="12dp"
+        app:itemIconTint="@color/nav_item"
+        app:itemTextColor="@color/nav_item"
+        app:labelVisibilityMode="labeled"
+        app:menu="@menu/admin_bottom_nav" />
+</LinearLayout>

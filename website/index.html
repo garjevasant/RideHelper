@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#080D1F" />
+  <title>Ride Helper — Smart Auto-Accept Assistant for Drivers</title>
+  <meta name="description" content="Ride Helper helps Ola, Uber, Rapido & BharatTaxi drivers auto-accept high-fare rides in 0ms, track live revenue, and filter low-fare trips effortlessly." />
+  <link rel="icon" type="image/png" href="./assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="bg-orb orb-1" aria-hidden="true"></div>
+  <div class="bg-orb orb-2" aria-hidden="true"></div>
+  <div class="bg-orb orb-3" aria-hidden="true"></div>
+
+  <!-- NAVBAR -->
+  <header class="navbar-wrap">
+    <nav class="navbar container" aria-label="Main navigation">
+      <a href="#top" class="brand">
+        <img src="./assets/logo.png" alt="Ride Helper Logo" class="brand-logo" />
+        <div class="brand-text">
+          <span class="brand-name">Ride Helper</span>
+          <span class="brand-tag">Driver Edition</span>
+        </div>
+      </a>
+
+      <button class="nav-toggle" id="navToggle" aria-label="Toggle navigation" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+
+      <div class="nav-links" id="navLinks">
+        <a href="#apps">Driver Apps</a>
+        <a href="#features">Features</a>
+        <a href="#how-it-works">How It Works</a>
+        <a href="#download" class="nav-cta">Download APK</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- HERO SECTION -->
+    <section class="hero container">
+      <div class="hero-copy reveal">
+        <div class="pill-badge">
+          <span class="pulse-dot"></span>
+          <span id="heroVersionBadge">v2.3 Latest Release • Android</span>
+        </div>
+
+        <h1>Accept Better Rides.<br /><span class="gradient-text">Zero Effort. 0ms Speed.</span></h1>
+
+        <p class="hero-subtitle">
+          Built for cab &amp; bike-taxi drivers on <strong>Ola, Uber, Rapido &amp; BharatTaxi</strong>.
+          Set your minimum fare once and let Ride Helper automatically catch profitable trips while skipping low-fare noise.
+        </p>
+
+        <div class="hero-actions">
+          <a href="#download" class="clay-btn clay-btn-green">
+            <svg viewBox="0 0 24 24" class="btn-icon" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            <span>Download Ride Helper</span>
+          </a>
+          <a href="#features" class="clay-btn clay-btn-blue">
+            <span>Explore Features</span>
+          </a>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat-pill">
+            <strong>0ms</strong>
+            <span>Instant Tap</span>
+          </div>
+          <div class="stat-pill">
+            <strong>4 Apps</strong>
+            <span>Ola • Uber • Rapido • BharatTaxi</span>
+          </div>
+          <div class="stat-pill">
+            <strong>100%</strong>
+            <span>Driver Focused</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- INTERACTIVE CLAY PHONE PREVIEW -->
+      <div class="hero-visual reveal delay-1">
+        <div class="phone-clay">
+          <div class="phone-notch"></div>
+          <div class="phone-screen">
+            <div class="app-header">
+              <div>
+                <div class="app-welcome">Welcome, Driver</div>
+                <div class="app-sub">Smart Ride Filter Active</div>
+              </div>
+              <span class="app-status-pill" id="previewStatusPill">● ACTIVE</span>
+            </div>
+
+            <div class="clay-mini-card fare-card">
+              <div class="mini-label-row">
+                <span class="mini-label">Minimum Fare</span>
+                <span class="fare-chip" id="previewFareChip">Active: ₹350</span>
+              </div>
+              <div class="fare-presets">
+                <button type="button" class="preset-btn" data-fare="200">₹200</button>
+                <button type="button" class="preset-btn active" data-fare="350">₹350</button>
+                <button type="button" class="preset-btn" data-fare="500">₹500</button>
+                <button type="button" class="preset-btn" data-fare="750">₹750</button>
+              </div>
+            </div>
+
+            <button type="button" class="clay-mini-card helper-toggle-card is-on" id="previewToggleCard" aria-pressed="true">
+              <div class="helper-left">
+                <div class="bolt-badge">⚡</div>
+                <div>
+                  <div class="helper-title" id="previewToggleTitle">Ride Helper ON</div>
+                  <div class="helper-sub" id="previewToggleSub">Tap to test toggle</div>
+                </div>
+              </div>
+              <div class="mock-switch"><span class="mock-knob"></span></div>
+            </button>
+
+            <div class="live-feed-mini">
+              <div class="feed-row accepted">
+                <span class="feed-app">OLA</span>
+                <span class="feed-route">Airport T2 → Baner</span>
+                <span class="feed-fare">₹540</span>
+              </div>
+              <div class="feed-row skipped">
+                <span class="feed-app">UBER</span>
+                <span class="feed-route">Short Trip</span>
+                <span class="feed-fare">₹115</span>
+              </div>
+            </div>
+
+            <div class="mock-tabs">
+              <span class="active">Home</span>
+              <span>Rides</span>
+              <span>Revenue</span>
+              <span>Settings</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUPPORTED DRIVER APPS -->
+    <section id="apps" class="section container">
+      <div class="section-head reveal">
+        <span class="section-kicker">SUPPORTED PLATFORMS</span>
+        <h2>One Helper for All Major Driver Apps</h2>
+        <p>Enable or disable any app individually from Settings with crisp real-time detection.</p>
+      </div>
+
+      <div class="apps-grid">
+        <article class="clay-card app-card reveal">
+          <div class="app-icon ola-icon"><span>O</span></div>
+          <h3>Ola Driver</h3>
+          <p>Reads live Ola trip cards, ignores promo/ad banners, and supports Real-Touch hardware tapping.</p>
+        </article>
+
+        <article class="clay-card app-card reveal delay-1">
+          <div class="app-icon uber-icon"><span>U</span></div>
+          <h3>Uber Driver</h3>
+          <p>Extracts fare, surge extras, and pickup details accurately with instant accept targeting.</p>
+        </article>
+
+        <article class="clay-card app-card reveal delay-2">
+          <div class="app-icon rapido-icon"><span>⚡</span></div>
+          <h3>Rapido Captain</h3>
+          <p>Catches qualifying high-value rides fast so you never miss good trips in busy traffic.</p>
+        </article>
+
+        <article class="clay-card app-card reveal delay-3">
+          <div class="app-icon bharat-icon"><span>BT</span></div>
+          <h3>BharatTaxi Driver</h3>
+          <p>Full trip detection, minimum fare filtering, and automatic ride &amp; revenue logging.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- DRIVER FEATURES -->
+    <section id="features" class="section container">
+      <div class="section-head reveal">
+        <span class="section-kicker">DRIVER FEATURES</span>
+        <h2>Everything Built to Boost Daily Earnings</h2>
+        <p>Designed with vibrant Claymorphism cards for effortless readability in day &amp; night driving.</p>
+      </div>
+
+      <div class="features-grid">
+        <article class="clay-card feature-card tone-blue reveal">
+          <div class="feat-icon">₹</div>
+          <h3>Smart Minimum Fare Filter</h3>
+          <p>Set your minimum fare target once. Any ride below your limit is skipped automatically while eligible rides are accepted instantly.</p>
+        </article>
+
+        <article class="clay-card feature-card tone-green reveal delay-1">
+          <div class="feat-icon">⚡</div>
+          <h3>0ms Instant Auto-Accept</h3>
+          <p>Detects incoming ride cards in milliseconds and triggers the accept button immediately — no distracting phone tapping while driving.</p>
+        </article>
+
+        <article class="clay-card feature-card tone-purple reveal delay-2">
+          <div class="feat-icon">👆</div>
+          <h3>Real-Touch Hardware Helper</h3>
+          <p>Supports wireless pairing for true hardware touch injection on Ola &amp; Uber, with automatic Accessibility fallback ready anytime.</p>
+        </article>
+
+        <article class="clay-card feature-card tone-amber reveal">
+          <div class="feat-icon">📊</div>
+          <h3>Live Revenue Dashboard</h3>
+          <p>Track Today, This Week, This Month, and your Latest Accepted Ride earnings inside the dedicated Revenue tab.</p>
+        </article>
+
+        <article class="clay-card feature-card tone-coral reveal delay-1">
+          <div class="feat-icon">🧾</div>
+          <h3>Rides History &amp; Filters</h3>
+          <p>Review every Accepted, Tapped, Missed, or Skipped trip with pickup, drop, fare, and search filters.</p>
+        </article>
+
+        <article class="clay-card feature-card tone-cyan reveal delay-2">
+          <div class="feat-icon">🛡️</div>
+          <h3>Promo &amp; Ad Noise Shield</h3>
+          <p>Smartly filters out non-trip promotional banners and ad cards so false amounts never trigger unwanted accepts.</p>
+        </article>
+
+        <article class="clay-card feature-card tone-indigo reveal">
+          <div class="feat-icon">🔔</div>
+          <h3>Audio Chime &amp; Floating Status</h3>
+          <p>Clear sound feedback and compact status indicators let you know the moment Ride Helper accepts a trip.</p>
+        </article>
+
+        <article class="clay-card feature-card tone-emerald reveal delay-1">
+          <div class="feat-icon">🔐</div>
+          <h3>Registered Driver Security</h3>
+          <p>Fast Google Sign-In for authorized drivers with single-device session protection so your account stays yours.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <section id="how-it-works" class="section container">
+      <div class="section-head reveal">
+        <span class="section-kicker">QUICK SETUP</span>
+        <h2>Ready on the Road in 3 Steps</h2>
+      </div>
+
+      <div class="steps-grid">
+        <div class="clay-card step-card reveal">
+          <div class="step-num">01</div>
+          <h3>Download &amp; Sign In</h3>
+          <p>Install the latest Ride Helper APK and sign in with your authorized driver Gmail account.</p>
+        </div>
+        <div class="clay-card step-card reveal delay-1">
+          <div class="step-num">02</div>
+          <h3>Grant Helper Permissions</h3>
+          <p>Enable Accessibility, Overlay, and Notification access in Settings (plus optional Wireless Real-Touch pairing).</p>
+        </div>
+        <div class="clay-card step-card reveal delay-2">
+          <div class="step-num">03</div>
+          <h3>Set Fare &amp; Drive</h3>
+          <p>Enter your minimum fare on Home, switch <strong>Ride Helper ON</strong>, and let it catch top trips for you.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCROLL-ANIMATED DOWNLOAD SECTION -->
+    <section id="download" class="section container">
+      <div class="download-clay reveal-zoom" id="downloadCard">
+        <div class="download-glow" aria-hidden="true"></div>
+        <div class="download-content">
+          <img src="./assets/logo.png" alt="Ride Helper App Icon" class="download-logo" />
+          <span class="version-chip" id="releaseTagBadge">Latest Release: v2.3</span>
+          <h2>Download Ride Helper APK</h2>
+          <p id="releaseNotesText">
+            Get the latest verified Android build with Claymorphism UI, colorful app icons, 0ms fare filtering, and Real-Touch Helper support.
+          </p>
+
+          <div class="download-meta">
+            <span>Android 8.0+</span>
+            <span>•</span>
+            <span id="apkSizeBadge">Signed Release APK</span>
+            <span>•</span>
+            <span>Free Driver Update</span>
+          </div>
+
+          <div class="download-actions">
+            <a id="directApkBtn"
+               href="https://github.com/garjevasant/RideHelper/releases/latest/download/RideHelper-v2.3.apk"
+               class="clay-btn clay-btn-green clay-btn-xl">
+              <svg viewBox="0 0 24 24" class="btn-icon" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+              <span id="directApkLabel">Download Latest APK (v2.3)</span>
+            </a>
+
+            <a id="allReleasesBtn"
+               href="https://github.com/garjevasant/RideHelper/releases/latest"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="clay-btn clay-btn-blue clay-btn-xl">
+              <span>View GitHub Release</span>
+            </a>
+          </div>
+
+          <div class="support-box">
+            <span>Need driver activation or help?</span>
+            <a href="tel:8622006644">Call / WhatsApp: 8622006644</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/logo.png" alt="Ride Helper" />
+        <span>Ride Helper</span>
+      </div>
+      <p>Developed by <strong>Garje Vasant</strong> • Driver Support: <a href="tel:8622006644">8622006644</a></p>
+      <a href="#top" class="back-top">Back to top ↑</a>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>

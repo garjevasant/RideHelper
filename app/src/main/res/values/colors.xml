@@ -1,0 +1,18 @@
+<resources>
+    <color name="turbo_accent">#B7F36B</color>
+    <color name="turbo_background">#0A0E1A</color>
+    <color name="turbo_surface">#151C2D</color>
+    <color name="turbo_blue">#65B8FF</color>
+    <color name="turbo_warning">#F9BE5B</color>
+    <color name="turbo_bg">#0A0E1A</color>
+    <color name="turbo_surface_2">#1C2438</color>
+    <color name="turbo_stroke">#2A3452</color>
+    <color name="turbo_text">#F4F6FF</color>
+    <color name="turbo_text_dim">#8C97B8</color>
+    <color name="turbo_purple">#9B6BFF</color>
+    <color name="turbo_pink">#FF5FA2</color>
+    <color name="app_ola">#B6F23C</color>
+    <color name="app_uber">#38BDF8</color>
+    <color name="app_rapido">#FFC83D</color>
+    <color name="app_bharattaxi">#FF8A3D</color>
+</resources>

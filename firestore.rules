@@ -1,0 +1,52 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function superadmin() {
+      return signedIn() && request.auth.token.email.lower() == 'vasantmonu@gmail.com';
+    }
+
+    function ownsUser(emailDocId) {
+      return signedIn() && request.auth.token.email.lower() == emailDocId.lower();
+    }
+
+    match /users/{userId} {
+      allow get: if superadmin() || ownsUser(userId);
+      allow list: if superadmin();
+      allow create, delete: if superadmin();
+      allow update: if superadmin() || (
+        ownsUser(userId)
+        && resource.data.get('active', true) == true
+        && resource.data.get('deviceId', '') == ''
+        && request.resource.data.get('deviceId', '') is string
+        && request.resource.data.get('deviceId', '').size() > 0
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceId', 'updatedAt'])
+      );
+    }
+
+    match /config/announcement {
+      allow read: if signedIn();
+      allow write: if superadmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow get, list: if superadmin() || (
+        signedIn() && resource.data.get('driverEmail', '') == request.auth.token.email.lower()
+      );
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll(['bookingId', 'driverEmail', 'app', 'fare', 'bookedAt'])
+        && request.resource.data.keys().hasOnly(['bookingId', 'driverEmail', 'app', 'fare', 'bookedAt'])
+        && request.resource.data.driverEmail == request.auth.token.email.lower();
+      allow update: if superadmin() || (
+        signedIn()
+        && resource.data.get('driverEmail', '') == request.auth.token.email.lower()
+        && request.resource.data.driverEmail == request.auth.token.email.lower()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['app', 'fare', 'bookedAt'])
+      );
+      allow delete: if superadmin();
+    }
+  }
+}

@@ -1,0 +1,19 @@
+package com.vasant.cab
+
+import android.app.Application
+import android.util.Log
+
+class TurboApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            if (getSharedPreferences("turbo_settings", MODE_PRIVATE).getBoolean("crash_reporting_opt_in", false)) {
+                getSharedPreferences("turbo_settings", MODE_PRIVATE).edit()
+                    .putString("last_crash", "${thread.name}: ${Log.getStackTraceString(error)}")
+                    .apply()
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+}

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">RideHelper</string>
+    <string name="accessibility_target_packages">com.olacabs.oladriver,com.ubercab.driver,com.rapido.rider,in.bharattaxi.driver</string>
+    <string name="accessibility_description" />
+</resources>

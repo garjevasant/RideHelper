@@ -16,6 +16,17 @@ if (navToggle && navLinks) {
   });
 }
 
+// Top scroll progress bar
+const scrollProgress = document.getElementById("scrollProgress");
+function updateScrollProgress() {
+  if (!scrollProgress) return;
+  const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+  const pct = maxScroll > 0 ? Math.min(100, (window.scrollY / maxScroll) * 100) : 0;
+  scrollProgress.style.width = `${pct.toFixed(1)}%`;
+}
+window.addEventListener("scroll", updateScrollProgress, { passive: true });
+updateScrollProgress();
+
 // Scroll reveal animations
 const revealEls = document.querySelectorAll(".reveal, .reveal-zoom");
 if ("IntersectionObserver" in window) {
@@ -28,11 +39,26 @@ if ("IntersectionObserver" in window) {
         }
       });
     },
-    { threshold: 0.14, rootMargin: "0px 0px -30px 0px" }
+    { threshold: 0.12, rootMargin: "0px 0px -24px 0px" }
   );
   revealEls.forEach((el) => observer.observe(el));
 } else {
   revealEls.forEach((el) => el.classList.add("is-visible"));
+}
+
+// Subtle 3D tilt animation on desktop Claymorphism cards
+if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+  document.querySelectorAll(".clay-card").forEach((card) => {
+    card.addEventListener("mousemove", (e) => {
+      const rect = card.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width - 0.5;
+      const y = (e.clientY - rect.top) / rect.height - 0.5;
+      card.style.transform = `translateY(-6px) perspective(700px) rotateX(${(-y * 6).toFixed(2)}deg) rotateY(${(x * 6).toFixed(2)}deg)`;
+    });
+    card.addEventListener("mouseleave", () => {
+      card.style.transform = "";
+    });
+  });
 }
 
 // Interactive Clay phone preview (fare presets + Ride Helper ON/OFF)
@@ -89,8 +115,8 @@ if (previewToggleCard) {
     const directLabel = document.getElementById("directApkLabel");
     const sizeBadge = document.getElementById("apkSizeBadge");
 
-    if (heroBadge) heroBadge.textContent = `${tag} Latest Release • Android`;
-    if (releaseBadge) releaseBadge.textContent = `Latest Release: ${tag}`;
+    if (heroBadge) heroBadge.textContent = `${tag} Latest Release • Verified & Signed`;
+    if (releaseBadge) releaseBadge.textContent = `Latest Release: ${tag} • Verified Shield`;
     if (directLabel) directLabel.textContent = `Download Latest APK (${tag})`;
 
     if (apkAsset && apkAsset.browser_download_url && directBtn) {

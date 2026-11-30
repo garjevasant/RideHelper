@@ -114,6 +114,7 @@ if (previewToggleCard) {
     const directBtn = document.getElementById("directApkBtn");
     const directLabel = document.getElementById("directApkLabel");
     const sizeBadge = document.getElementById("apkSizeBadge");
+    const updatedText = document.getElementById("apkUpdatedText");
 
     if (heroBadge) heroBadge.textContent = `${tag} Latest Release • Verified & Signed`;
     if (releaseBadge) releaseBadge.textContent = `Latest Release: ${tag} • Verified Shield`;
@@ -124,6 +125,23 @@ if (previewToggleCard) {
       if (sizeBadge && typeof apkAsset.size === "number") {
         const mb = (apkAsset.size / (1024 * 1024)).toFixed(1);
         sizeBadge.textContent = `Signed APK • ${mb} MB`;
+      }
+    }
+
+    const rawDate = (apkAsset && apkAsset.updated_at) || data.published_at;
+    if (updatedText && rawDate) {
+      const dt = new Date(rawDate);
+      if (!Number.isNaN(dt.getTime())) {
+        const formatted = new Intl.DateTimeFormat("en-IN", {
+          timeZone: "Asia/Kolkata",
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          hour12: true
+        }).format(dt);
+        updatedText.textContent = `Last updated: ${formatted} IST`;
       }
     }
   } catch (_) {

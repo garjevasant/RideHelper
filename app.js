@@ -187,7 +187,7 @@ if (previewToggleCard) {
   }
 })();
 
-// Animated sliding customer reviews carousel
+// Continuous smooth animated sliding customer reviews carousel
 (function initReviewsSlider() {
   const slider = document.getElementById("reviewsSlider");
   const track = document.getElementById("reviewsTrack");
@@ -196,93 +196,87 @@ if (previewToggleCard) {
   const dotsWrap = document.getElementById("reviewsDots");
   if (!slider || !track) return;
 
-  const cards = Array.from(track.querySelectorAll(".review-card"));
-  if (!cards.length) return;
+  const originalCards = Array.from(track.querySelectorAll(".review-card"));
+  if (!originalCards.length) return;
 
-  let index = 0;
-  let timer = null;
-
-  const perView = () => {
-    if (window.innerWidth <= 720) return 1;
-    if (window.innerWidth <= 1024) return 2;
-    return 3;
-  };
-
-  const maxIndex = () => Math.max(0, cards.length - perView());
-
-  const buildDots = () => {
-    if (!dotsWrap) return;
-    dotsWrap.innerHTML = "";
-    const total = maxIndex() + 1;
-    for (let i = 0; i < total; i++) {
-      const dot = document.createElement("button");
-      dot.type = "button";
-      dot.className = `reviews-dot${i === index ? " active" : ""}`;
-      dot.setAttribute("aria-label", `Show review slide ${i + 1}`);
-      dot.addEventListener("click", () => {
-        index = i;
-        render();
-        restartAuto();
-      });
-      dotsWrap.appendChild(dot);
-    }
-  };
-
-  const render = () => {
-    const max = maxIndex();
-    if (index > max) index = 0;
-    if (index < 0) index = max;
-    const cardWidth = cards[0].getBoundingClientRect().width;
-    const gap = 18;
-    track.style.transform = `translate3d(-${index * (cardWidth + gap)}px, 0, 0)`;
-    if (dotsWrap) {
-      dotsWrap.querySelectorAll(".reviews-dot").forEach((dot, i) => {
-        dot.classList.toggle("active", i === index);
-      });
-    }
-  };
-
-  const next = () => {
-    index = index >= maxIndex() ? 0 : index + 1;
-    render();
-  };
-
-  const prev = () => {
-    index = index <= 0 ? maxIndex() : index - 1;
-    render();
-  };
-
-  const stopAuto = () => {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-  };
-
-  const startAuto = () => {
-    stopAuto();
-    timer = setInterval(next, 3500);
-  };
-
-  const restartAuto = () => {
-    stopAuto();
-    startAuto();
-  };
-
-  if (prevBtn) prevBtn.addEventListener("click", () => { prev(); restartAuto(); });
-  if (nextBtn) nextBtn.addEventListener("click", () => { next(); restartAuto(); });
-
-  slider.addEventListener("mouseenter", stopAuto);
-  slider.addEventListener("mouseleave", startAuto);
-  slider.addEventListener("touchstart", stopAuto, { passive: true });
-  slider.addEventListener("touchend", startAuto, { passive: true });
-
-  window.addEventListener("resize", () => {
-    buildDots();
-    render();
+  // Duplicate cards once for seamless infinite loop
+  originalCards.forEach((card) => {
+    const clone = card.cloneNode(true);
+    clone.setAttribute("aria-hidden", "true");
+    track.appendChild(clone);
   });
 
-  buildDots();
-  render();
-  startAuto();
+  let offset = 0;
+  let paused = false;
+  let lastTs = 0;
+  const speedPxPerSec = 42;
+
+  const getStep = () => (originalCards[0].offsetWidth || 340) + 18;
+  const getLoopWidth = () => originalCards.length * getStep();
+
+  if (dotsWrap) {
+    dotsWrap.innerHTML = "";
+    originalCards.forEach((_, i) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = `reviews-dot${i === 0 ? " active" : ""}`;
+      dot.setAttribute("aria-label", `Jump to review ${i + 1}`);
+      dot.addEventListener("click", () => {
+        offset = i * getStep();
+        updateDots();
+      });
+      dotsWrap.appendChild(dot);
+    });
+  }
+
+  const updateDots = () => {
+    if (!dotsWrap) return;
+    const step = getStep();
+    const activeIdx = Math.floor((offset + step * 0.4) / step) % originalCards.length;
+    dotsWrap.querySelectorAll(".reviews-dot").forEach((dot, i) => {
+      dot.classList.toggle("active", i === activeIdx);
+    });
+  };
+
+  const tick = (ts) => {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+
+    const loopWidth = getLoopWidth();
+    if (!paused && loopWidth > 0) {
+      offset += speedPxPerSec * dt;
+      if (offset >= loopWidth) offset -= loopWidth;
+      track.style.transform = `translate3d(-${offset.toFixed(2)}px, 0, 0)`;
+      updateDots();
+    }
+    requestAnimationFrame(tick);
+  };
+
+  if (prevBtn) {
+    prevBtn.addEventListener("click", () => {
+      const loopWidth = getLoopWidth();
+      offset -= getStep();
+      if (offset < 0) offset += loopWidth;
+      track.style.transform = `translate3d(-${offset.toFixed(2)}px, 0, 0)`;
+      updateDots();
+    });
+  }
+
+  if (nextBtn) {
+    nextBtn.addEventListener("click", () => {
+      const loopWidth = getLoopWidth();
+      offset += getStep();
+      if (offset >= loopWidth) offset -= loopWidth;
+      track.style.transform = `translate3d(-${offset.toFixed(2)}px, 0, 0)`;
+      updateDots();
+    });
+  }
+
+  slider.addEventListener("mouseenter", () => { paused = true; });
+  slider.addEventListener("mouseleave", () => { paused = false; lastTs = 0; });
+  slider.addEventListener("touchstart", () => { paused = true; }, { passive: true });
+  slider.addEventListener("touchend", () => { paused = false; lastTs = 0; }, { passive: true });
+
+  requestAnimationFrame(tick);
 })();

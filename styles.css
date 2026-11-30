@@ -975,17 +975,20 @@ body {
   overflow: hidden;
   width: 100%;
   border-radius: 26px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 97%, transparent 100%);
 }
 
 .reviews-track {
   display: flex;
   gap: 18px;
-  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  width: max-content;
   will-change: transform;
 }
 
 .review-card {
-  flex: 0 0 calc((100% - 36px) / 3);
+  flex: 0 0 360px;
+  width: 360px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -993,6 +996,13 @@ body {
   padding: 22px;
   background: linear-gradient(155deg, rgba(24, 35, 72, 0.94), rgba(14, 21, 45, 0.95));
   border: 1px solid rgba(148, 163, 184, 0.2);
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.review-card:hover {
+  transform: translateY(-6px);
+  border-color: rgba(105, 240, 174, 0.45);
+  box-shadow: 0 18px 36px rgba(6, 12, 30, 0.55);
 }
 
 .review-top {
@@ -1120,13 +1130,13 @@ body {
 }
 
 @media (max-width: 1024px) {
-  .review-card { flex: 0 0 calc((100% - 18px) / 2); }
+  .review-card { flex: 0 0 320px; width: 320px; }
 }
 
 @media (max-width: 720px) {
   .rating-divider { display: none; }
   .rating-summary-clay { padding: 18px; }
-  .review-card { flex: 0 0 100%; }
+  .review-card { flex: 0 0 285px; width: 285px; }
   .slider-nav {
     position: absolute;
     top: 50%;

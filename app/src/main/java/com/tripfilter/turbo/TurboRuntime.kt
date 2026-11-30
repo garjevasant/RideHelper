@@ -25,8 +25,9 @@ object TurboRuntime {
     const val OLA = "com.olacabs.oladriver"
     const val UBER = "com.ubercab.driver"
     const val RAPIDO = "com.rapido.rider"
-    const val BHARAT_TAXI = "in.bharattaxi.driver"
-    val targetPackages = setOf(OLA, UBER, RAPIDO, BHARAT_TAXI)
+    const val BHARAT_TAXI = "in.mobility.bharattaxidriver"
+    const val BHARAT_TAXI_LEGACY = "in.bharattaxi.driver"
+    val targetPackages = setOf(OLA, UBER, RAPIDO, BHARAT_TAXI, BHARAT_TAXI_LEGACY)
 
     @Volatile var enabled = false
     /** Epoch expiry is checked in the accept decision so stale UI state cannot keep accepting. */
@@ -93,12 +94,11 @@ object TurboRuntime {
     }
 
     fun isTarget(packageName: String): Boolean {
-        if (!targetPackages.contains(packageName)) return false
-        return when (packageName) {
-            OLA -> targetOla
-            UBER -> targetUber
-            RAPIDO -> targetRapido
-            BHARAT_TAXI -> targetBharatTaxi
+        return when (DriverApps.nameOf(packageName)) {
+            "Ola" -> targetOla
+            "Uber" -> targetUber
+            "Rapido" -> targetRapido
+            "BharatTaxi" -> targetBharatTaxi
             else -> false
         }
     }
@@ -107,7 +107,7 @@ object TurboRuntime {
         OLA -> "Ola"
         UBER -> "Uber"
         RAPIDO -> "Rapido"
-        BHARAT_TAXI -> "BharatTaxi"
+        BHARAT_TAXI, BHARAT_TAXI_LEGACY -> "BharatTaxi"
         else -> packageName.substringAfterLast('.')
     }
 

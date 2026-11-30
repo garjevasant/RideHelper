@@ -10,12 +10,31 @@ object DriverApps {
 
     fun nameOf(packageName: String?): String? {
         if (packageName.isNullOrBlank()) return null
-        return when (packageName.lowercase(Locale.ROOT)) {
+        val lower = packageName.lowercase(Locale.ROOT)
+        if (lower.contains("rapido") && !lower.contains("passenger") && !lower.contains("customer")) {
+            return "Rapido"
+        }
+        if (lower.contains("bharattaxi") &&
+            (lower.contains("driver") || lower.contains("captain") || lower.contains("partner"))
+        ) {
+            return "BharatTaxi"
+        }
+        if ((lower.contains("olacabs") || lower.contains("oladriver") || lower.startsWith("com.ola.")) &&
+            !lower.contains("customer")
+        ) {
+            return "Ola"
+        }
+        if (lower == TurboRuntime.UBER ||
+            (lower.contains("uber") && (lower.contains("driver") || lower.contains("partner")) &&
+                !lower.contains("eats") && !lower.contains("rider"))
+        ) {
+            return "Uber"
+        }
+        return when (lower) {
             TurboRuntime.OLA -> "Ola"
             TurboRuntime.UBER -> "Uber"
             TurboRuntime.RAPIDO -> "Rapido"
-            TurboRuntime.BHARAT_TAXI -> "BharatTaxi"
-            TurboRuntime.BHARAT_TAXI_LEGACY -> "BharatTaxi"
+            TurboRuntime.BHARAT_TAXI, TurboRuntime.BHARAT_TAXI_LEGACY -> "BharatTaxi"
             else -> null
         }
     }

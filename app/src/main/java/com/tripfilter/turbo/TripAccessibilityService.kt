@@ -210,6 +210,12 @@ open class TripAccessibilityService : AccessibilityService() {
         try {
             if (event == null || !TurboRuntime.enabled || TurboRuntime.pause) return
             val pkg = event.packageName?.toString() ?: return
+            if (pkg in UPI_PACKAGES) {
+                TurboRuntime.lastError = "Accessibility paused for UPI safety"
+                TurboForegroundService.notifyUpiPaused(this)
+                disableSelf()
+                return
+            }
             if (pkg == packageName || !TurboRuntime.isTarget(pkg)) return
             FloatingOverlayController.setTargetDriverAppForeground(true)
             val eventType = event.eventType
@@ -543,7 +549,8 @@ open class TripAccessibilityService : AccessibilityService() {
 
         val keywords = TurboRuntime.effectiveKeywordsFor(pkg)
         val extraWords = arrayOf(
-            "accept", "accept ride", "match", "confirm", "स्वीकार", "स्वीकारा", "स्वीकार करा",
+            "accept", "accept ride", "match", "confirm", "कन्फर्म", "पुष्टी करा",
+            "स्वीकार", "स्वीकारा", "स्वीकार करा",
             "स्वीकार करें", "स्वीकरणे", "मॅच", "मैच", "मॅच करा", "मैच करें",
             "एक्सेप्ट", "मेच", "मॉच", "पुष्टी"
         )

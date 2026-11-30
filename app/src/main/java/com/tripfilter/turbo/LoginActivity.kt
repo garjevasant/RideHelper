@@ -12,7 +12,7 @@ import android.view.Window
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInClient
@@ -25,7 +25,7 @@ import com.vasant.cab.databinding.ActivityLoginBinding
 import java.util.concurrent.Executors
 
 @Suppress("DEPRECATION")
-class LoginActivity : ComponentActivity() {
+class LoginActivity : AppCompatActivity() {
     private lateinit var b: ActivityLoginBinding
     private lateinit var googleClient: GoogleSignInClient
     private val io = Executors.newSingleThreadExecutor()

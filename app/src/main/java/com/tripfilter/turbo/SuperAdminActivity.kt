@@ -9,7 +9,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
@@ -22,7 +22,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-class SuperAdminActivity : ComponentActivity() {
+class SuperAdminActivity : AppCompatActivity() {
     private lateinit var b: ActivitySuperadminBinding
     private val io = Executors.newSingleThreadExecutor()
     private var users: List<RegisteredUser> = emptyList()

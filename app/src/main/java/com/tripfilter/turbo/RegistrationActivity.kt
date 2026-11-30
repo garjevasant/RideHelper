@@ -6,12 +6,12 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import com.google.firebase.auth.FirebaseAuth
 import com.vasant.cab.databinding.ActivityRegistrationBinding
 import java.util.concurrent.Executors
 
-class RegistrationActivity : ComponentActivity() {
+class RegistrationActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_EMAIL = "registration_email"
         const val EXTRA_GOOGLE_NAME = "registration_google_name"

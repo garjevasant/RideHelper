@@ -38,7 +38,8 @@ final class HelperProto {
         "animator_duration_scale",
         "adb_wifi_enabled",
         "adb_enabled",
-        "adb_allowed_connection_time"
+        "adb_allowed_connection_time",
+        "development_settings_enabled"
     };
 
     private HelperProto() {}

@@ -353,6 +353,13 @@ object Helper {
     fun animDisabledWanted(): Boolean = app?.getSharedPreferences("turbo_settings", Context.MODE_PRIVATE)?.getBoolean("disable_animations", false) == true
     fun autoDisableDeveloperOptionsAfterPairing(): Boolean = ::sp.isInitialized && sp.getBoolean("auto_disable_dev_after_pair", true)
 
+    fun canWriteSecureSettings(context: Context): Boolean = SysSettings.canWrite(context)
+
+    fun setDeveloperOptionsEnabled(context: Context, enabled: Boolean): Boolean {
+        init(context)
+        return SysSettings.put(context, "development_settings_enabled", if (enabled) "1" else "0")
+    }
+
     fun setAutoDisableDeveloperOptionsAfterPairing(context: Context, enabled: Boolean) {
         init(context)
         sp.edit().putBoolean("auto_disable_dev_after_pair", enabled).apply()
@@ -463,7 +470,7 @@ object Helper {
             if (!SysSettings.canWrite(ctx)) {
                 return "Turn on Developer options first (Settings → About phone → tap Build number 7 times), then tap Pair again."
             }
-            return "Open About phone and tap Build number 7 times. RideHelper cannot switch Developer options on for you."
+            SysSettings.put(ctx, "development_settings_enabled", "1")
         }
         pairing = true
         pairPort = 0
@@ -594,6 +601,7 @@ object Helper {
         val ctx = app ?: return false
         busy = true
         lastStartAt = SystemClock.elapsedRealtime()
+        var temporarilyEnabledDev = false
         try {
             if (!wifi()) {
                 fails++
@@ -601,8 +609,20 @@ object Helper {
                 return false
             }
             if (SysSettings.getInt(ctx, "development_settings_enabled", 0) != 1) {
-                setState(ST_WAITING, "Developer options off", "Open About phone and tap Build number 7 times. RideHelper will not change this setting.")
-                return false
+                if (SysSettings.canWrite(ctx)) {
+                    SysSettings.put(ctx, "development_settings_enabled", "1")
+                    Thread.sleep(500L)
+                }
+                if (SysSettings.getInt(ctx, "development_settings_enabled", 0) != 1) {
+                    val detailMsg = if (paired()) {
+                        "Tap 'Developer options' above to turn it ON, then tap Start helper."
+                    } else {
+                        "Open About phone and tap Build number 7 times. RideHelper will not change this setting."
+                    }
+                    setState(ST_WAITING, "Developer options off", detailMsg)
+                    return false
+                }
+                temporarilyEnabledDev = true
             }
             setState(ST_STARTING, "Starting", "Enabling Wireless debugging...")
             if (SysSettings.canWrite(ctx)) {
@@ -651,7 +671,7 @@ object Helper {
                 val apk = apkPath(ctx)
                 val cls = TapDaemon::class.java.name
                 val uid = Process.myUid()
-                val preferStream = sp.getString("launch", "") == "stream"
+                val preferStream = !autoDisableDeveloperOptionsAfterPairing() && sp.getString("launch", "") == "stream"
                 var started = false
                 for (attempt in 0..1) {
                     if (started) break
@@ -673,6 +693,11 @@ object Helper {
             }
             markRunning()
             keepAlive(ctx)
+            if (autoDisableDeveloperOptionsAfterPairing() || temporarilyEnabledDev) {
+                if (disableDeveloperOptionsAfterPairing(ctx)) {
+                    setState(ST_RUNNING, "Running", "Helper started; Developer options hidden.")
+                }
+            }
             return true
         } catch (e: AdbConnection.NotTrusted) {
             notTrusted++
@@ -689,6 +714,9 @@ object Helper {
             setState(ST_WAITING, "Could not start", friendly(e))
             return false
         } finally {
+            if (temporarilyEnabledDev && !HelperTap.available() && autoDisableDeveloperOptionsAfterPairing()) {
+                runCatching { SysSettings.put(ctx, "development_settings_enabled", "0") }
+            }
             busy = false
         }
     }
@@ -787,14 +815,13 @@ object Helper {
                 if (started) break
             }
             if (started) {
-                val autoOffEnabled = autoDisableDeveloperOptionsAfterPairing() &&
-                    (TurboRuntime.targetOla || TurboRuntime.targetUber)
-                val developerOptionsOff = autoOffEnabled && disableDeveloperOptionsAfterPairing()
+                val autoOffEnabled = autoDisableDeveloperOptionsAfterPairing()
+                val developerOptionsOff = autoOffEnabled && disableDeveloperOptionsAfterPairing(ctx)
                 when {
                     developerOptionsOff -> setState(ST_RUNNING, "Running", "Helper started; Developer options turned off after pairing.")
                     autoOffEnabled -> setState(ST_RUNNING, "Running", "Helper started, but Android did not turn Developer options off. You can turn it off manually in Settings.")
                 }
-                setPhase("done", "Connected & Ready", "Wireless debugging connected. RideHelper is ready for Ola and Uber.")
+                setPhase("done", "Connected & Ready", "Wireless debugging connected. RideHelper is ready.")
                 endPairing("done", stopService = false)
                 HelperService.finish(ctx, 8000L)
             } else {
@@ -827,16 +854,43 @@ object Helper {
         }
     }
 
-    private fun disableDeveloperOptionsAfterPairing(): Boolean {
-        return runCatching {
-            val ports = findConnectPorts(4_000L)
-            if (ports.isEmpty()) return false
-            val output = openAdb(ports).use { adb ->
-                adb.exec("settings put global development_settings_enabled 0 && settings get global development_settings_enabled", 6_000).trim()
+    private fun disableDeveloperOptionsAfterPairing(ctx: Context): Boolean {
+        val wasRunning = HelperTap.available()
+        val hidden = runCatching {
+            if (SysSettings.getInt(ctx, "development_settings_enabled", 0) == 0) return@runCatching true
+            if (SysSettings.put(ctx, "development_settings_enabled", "0")) {
+                Thread.sleep(250L)
+                if (SysSettings.getInt(ctx, "development_settings_enabled", 1) == 0) return@runCatching true
             }
-            output.lineSequence().lastOrNull()?.trim() == "0"
+            val ports = findConnectPorts(4_000L)
+            if (ports.isNotEmpty()) {
+                runCatching {
+                    openAdb(ports).use { adb ->
+                        adb.exec("settings put global development_settings_enabled 0", 6_000)
+                    }
+                }
+                Thread.sleep(300L)
+            }
+            SysSettings.getInt(ctx, "development_settings_enabled", 1) == 0
         }.onFailure { Log.w("RideHelper", "Could not turn Developer options off after pairing", it) }
             .getOrDefault(false)
+        if (hidden && wasRunning) {
+            checkAfterHide(ctx)
+        }
+        return hidden
+    }
+
+    private fun checkAfterHide(ctx: Context) {
+        worker.postDelayed({
+            if (!HelperTap.available() && !stopped()) {
+                Log.w("RideHelper", "Phone stopped helper after hiding Developer options; turning Auto-hide off and restarting")
+                SysSettings.put(ctx, "development_settings_enabled", "1")
+                setAutoDisableDeveloperOptionsAfterPairing(ctx, false)
+                setState(ST_STARTING, "Restarting helper", "This phone stops the helper when Developer options are hidden, so Auto-hide was turned off.")
+                nextStartAt = 0L
+                kick(ctx, "user")
+            }
+        }, 3500L)
     }
 
     private fun startDiscovery(type: String) {

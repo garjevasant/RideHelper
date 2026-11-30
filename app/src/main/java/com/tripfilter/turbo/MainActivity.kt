@@ -22,7 +22,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.media.MediaPlayer
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -36,7 +36,7 @@ import java.text.SimpleDateFormat
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private val historyAdapter = RideHistoryAdapter()
     private val adminIo = Executors.newSingleThreadExecutor()
@@ -106,7 +106,8 @@ class MainActivity : ComponentActivity() {
                 showPairingOutcomeIfReady()
             }
         }
-        b.bottomNav.selectedItemId = R.id.nav_home
+        val initialPage = savedInstanceState?.getInt("selected_page", R.id.nav_home) ?: R.id.nav_home
+        b.bottomNav.selectedItemId = initialPage
         b.updateCardStatusPill.text = "v${AppUpdater.currentVersionName(this)}"
         checkAppUpdate(autoPrompt = true)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -121,6 +122,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::b.isInitialized) {
+            outState.putInt("selected_page", b.bottomNav.selectedItemId)
+        }
     }
 
     private fun bindState() {
@@ -235,14 +243,28 @@ class MainActivity : ComponentActivity() {
         }
         b.helperCodeButton.setOnClickListener { promptPairingCode() }
         b.helperDeveloperSwitch.setOnClickListener {
-            refreshHelperUi()
-            openDeveloperOptions()
+            if (Helper.canWriteSecureSettings(this)) {
+                Helper.setDeveloperOptionsEnabled(this, !developerOptionsEnabled())
+                refreshHelperUi()
+            } else {
+                refreshHelperUi()
+                openDeveloperOptions()
+            }
         }
         b.helperDeveloperStatusRow.setOnClickListener {
-            openDeveloperOptions()
+            if (Helper.canWriteSecureSettings(this)) {
+                Helper.setDeveloperOptionsEnabled(this, !developerOptionsEnabled())
+                refreshHelperUi()
+            } else {
+                openDeveloperOptions()
+            }
         }
         b.autoDisableDeveloperOptionsSwitch.setOnCheckedChangeListener { _, checked ->
             Helper.setAutoDisableDeveloperOptionsAfterPairing(this, checked)
+            if (checked && developerOptionsEnabled() && Helper.canWriteSecureSettings(this)) {
+                Helper.setDeveloperOptionsEnabled(this, false)
+                refreshHelperUi()
+            }
         }
         b.helperToggleButton.setOnClickListener {
             if (HelperTap.available()) Helper.stop(this) else Helper.start(this)
@@ -1060,10 +1082,10 @@ class MainActivity : ComponentActivity() {
         if (b.helperDeveloperSwitch.isChecked != developerOptionsOn) {
             b.helperDeveloperSwitch.isChecked = developerOptionsOn
         }
-        b.helperDeveloperStatusText.text = if (developerOptionsOn) {
-            "ON · required for Wireless debugging pairing"
-        } else {
-            "OFF · tap here to open the Android setting"
+        b.helperDeveloperStatusText.text = when {
+            developerOptionsOn -> "ON · required for Wireless debugging pairing"
+            Helper.paired() && Helper.canWriteSecureSettings(this) -> "OFF (Hidden) · Start helper will auto-connect"
+            else -> "OFF · tap here to open the Android setting"
         }
         b.helperDeveloperStatusText.setTextColor(
             ContextCompat.getColor(this, if (developerOptionsOn) R.color.turbo_success else R.color.turbo_warning)
@@ -1071,7 +1093,7 @@ class MainActivity : ComponentActivity() {
         b.helperDeveloperGuide.visibility = if (developerOptionsOn || Helper.paired()) View.GONE else View.VISIBLE
         b.helperPairButton.visibility = if (developerOptionsOn) View.VISIBLE else View.GONE
         b.helperCodeButton.visibility = if (developerOptionsOn) View.VISIBLE else View.GONE
-        b.helperToggleButton.visibility = if (developerOptionsOn) View.VISIBLE else View.GONE
+        b.helperToggleButton.visibility = if (developerOptionsOn || Helper.paired() || running) View.VISIBLE else View.GONE
         val summary = Helper.statusSummary()
         if (b.helperStatusText.text != summary) b.helperStatusText.text = summary
         b.helperStatusText.setTextColor(

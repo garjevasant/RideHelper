@@ -310,7 +310,9 @@ class MainActivity : ComponentActivity() {
                     b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
                     b.updateCardMessage.text = "Update ${info.tagName} is available."
                     b.checkUpdateButton.text = "Download & Install (${info.tagName})"
-                    AppUpdater.showUpdateDialog(this, info)
+                    if (!autoPrompt || !AppUpdater.isSkipped(this, info.tagName)) {
+                        AppUpdater.showUpdateDialog(this, info)
+                    }
                 } else {
                     b.updateCardStatusPill.text = "v$current"
                     b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_accent))
@@ -954,6 +956,7 @@ class MainActivity : ComponentActivity() {
             updateProMembershipUi()
             showProReminderIfNeeded()
             refreshAccountEntitlement()
+            FirebaseUserRepo.syncPendingBookings(this, RideStore.get(this).list(50))
             accountCheckHandler.removeCallbacks(accountCheckRunnable)
             accountCheckHandler.postDelayed(accountCheckRunnable, TimeUnit.MINUTES.toMillis(2))
             showPermissionSetupIfNeeded()

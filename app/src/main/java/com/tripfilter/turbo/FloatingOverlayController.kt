@@ -170,10 +170,9 @@ class FloatingOverlayController(private val ctx: Context) {
 
     private fun shouldShow(): Boolean {
         if (!TurboRuntime.accessibilityConnected) return false
-        if (!targetDriverAppForeground) return false
         if (appVisible) return false
         if (SystemClock.uptimeMillis() < tapHideUntil) return false
-        return TurboRuntime.enabled || offByCircle
+        return TurboRuntime.enabled || offByCircle || HelperTap.available()
     }
 
     fun update() {
@@ -313,6 +312,10 @@ class FloatingOverlayController(private val ctx: Context) {
 
     private fun onTapToggle() {
         if (!TurboRuntime.enabled || TurboRuntime.pause) {
+            if (!AuthSession.hasPro(ctx)) {
+                toast("RideHelper Pro activation is required to turn Turbo on.")
+                return
+            }
             TurboRuntime.enabled = true
             TurboRuntime.pause = false
             offByCircle = false

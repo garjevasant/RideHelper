@@ -1248,11 +1248,12 @@ open class TripAccessibilityService : AccessibilityService() {
                 return
             }
             val parsed = RideParser.parse(scan.texts, acceptWords)
-            if (parsed.fare >= 0.0 && (findAccept(root, scan, activeApp, pkg, parsed.hasDistances) != null || parsed.hasDistances)) {
+            if (parsed.fare >= 0.0 && findAccept(root, scan, activeApp, pkg, parsed.hasDistances) != null) {
                 offerStillShowing = true
             }
         }
-        if (activeApp == "Uber" && uberTripShowing(pkg)) {
+        val fgPkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+        if ((activeApp == "Uber" && uberTripShowing(pkg)) || DriverApps.isNavApp(fgPkg)) {
             confirmActiveBooking(pkg)
             return
         }
@@ -1272,12 +1273,16 @@ open class TripAccessibilityService : AccessibilityService() {
             clearActive()
             return
         }
-        if (waits < 2 && activeApp == "Ola" && takenKey == activeKey) {
+        if (waits < 4 && (takenKey == activeKey || activeApp == "Ola" || activeApp == "Uber")) {
             engHandler.postDelayed({ resolveCheck(serial, pkg, tripKey, waits + 1) }, 1000L)
             return
         }
+        if (takenKey == activeKey) {
+            confirmActiveBooking(pkg)
+            return
+        }
         if (activeRideId > 0L) {
-            RideStore.get(this).updateState(activeRideId, "MISSED", "Offer closed without booking confirmation", activeSpeedMs)
+            RideStore.get(this).updateState(activeRideId, "TAPPED", "Offer closed (check driver app)", activeSpeedMs)
         }
         clearActive()
     }

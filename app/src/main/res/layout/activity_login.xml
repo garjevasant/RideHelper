@@ -53,23 +53,45 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
-            <ProgressBar
-                android:id="@+id/loginProgress"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_marginTop="16dp"
-                android:indeterminateTint="#38BDF8"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/loginStatusText"
+            <LinearLayout
+                android:id="@+id/loginStatusPill"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:gravity="center"
-                android:textColor="@color/turbo_warning"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:layout_marginTop="16dp"
+                android:background="@drawable/bg_login_status_waiting"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="11dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/loginStatusIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="Secure sign-in"
+                    android:src="@drawable/ic_lock_secure" />
+
+                <ProgressBar
+                    android:id="@+id/loginProgress"
+                    style="?android:attr/progressBarStyleSmall"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="8dp"
+                    android:indeterminateTint="#69F0AE"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/loginStatusText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="9dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:textColor="#B9FFD4"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/googleLoginButton"
@@ -90,5 +112,42 @@
                 app:iconSize="22dp"
                 app:iconTint="@null" />
         </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="22dp"
+        android:background="@drawable/bg_clay_pill"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp">
+
+        <ImageView
+            android:layout_width="17dp"
+            android:layout_height="17dp"
+            android:contentDescription="Secure app"
+            android:src="@drawable/ic_lock_secure" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="SECURE APP"
+            android:textColor="#FFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/loginAppVersionText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="v2.3"
+            android:textColor="#69F0AE"
+            android:textSize="11sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </FrameLayout>

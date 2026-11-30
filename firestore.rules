@@ -6,23 +6,61 @@ service cloud.firestore {
     }
 
     function superadmin() {
-      return signedIn() && request.auth.token.email.lower() == 'vasantmonu@gmail.com';
+      return signedIn()
+        && request.auth.token.email.lower() == 'vasantmonu@gmail.com';
     }
 
     function ownsUser(emailDocId) {
-      return signedIn() && request.auth.token.email.lower() == emailDocId.lower();
+      return signedIn()
+        && request.auth.token.email.lower() == emailDocId.lower();
+    }
+
+    function validSelfRegistration(userId) {
+      return ownsUser(userId)
+        && request.resource.data.keys().hasAll([
+          'email', 'username', 'mobile', 'vehicleNo', 'deviceId', 'role',
+          'active', 'subscriptionStartAt', 'renewalAt', 'registeredAt', 'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'email', 'username', 'mobile', 'vehicleNo', 'deviceId', 'role',
+          'active', 'subscriptionStartAt', 'renewalAt', 'registeredAt', 'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.email == request.auth.token.email.lower()
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 2
+        && request.resource.data.username.size() <= 80
+        && request.resource.data.mobile is string
+        && request.resource.data.mobile.matches('^[0-9]{10}$')
+        && request.resource.data.vehicleNo is string
+        && request.resource.data.vehicleNo.matches('^[A-Z0-9 -]{4,16}$')
+        && request.resource.data.deviceId is string
+        && request.resource.data.deviceId.matches('^[a-f0-9]{24}$')
+        && request.resource.data.role == 'driver'
+        && request.resource.data.active == true
+        && request.resource.data.subscriptionStartAt == 0
+        && request.resource.data.renewalAt == 0
+        && request.resource.data.registeredAt is int
+        && request.resource.data.registeredAt > 0
+        && request.resource.data.updatedBy == request.auth.token.email.lower()
+        && request.resource.data.updatedAt is int;
     }
 
     match /users/{userId} {
       allow get: if superadmin() || ownsUser(userId);
       allow list: if superadmin();
-      allow create, delete: if superadmin();
+
+      // New Google users may create only a basic driver profile with no Pro access.
+      allow create: if superadmin() || validSelfRegistration(userId);
+      allow delete: if superadmin();
+
+      // Drivers can bind an unclaimed account to this device once. Membership,
+      // active status, profile fields, and device binding cannot be self-edited.
       allow update: if superadmin() || (
         ownsUser(userId)
         && resource.data.get('active', true) == true
         && resource.data.get('deviceId', '') == ''
         && request.resource.data.get('deviceId', '') is string
-        && request.resource.data.get('deviceId', '').size() > 0
+        && request.resource.data.get('deviceId', '').matches('^[a-f0-9]{24}$')
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceId', 'updatedAt'])
       );
     }

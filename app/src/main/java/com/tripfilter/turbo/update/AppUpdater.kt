@@ -42,8 +42,31 @@ data class UpdateInfo(
 
 object AppUpdater {
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/garjevasant/RideHelper/releases/latest"
+    private const val PREF_UPDATER = "rf_updater"
+    private const val KEY_SKIPPED_TAG = "skipped_tag"
     private val io = Executors.newSingleThreadExecutor()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    fun isSkipped(context: Context, tagName: String): Boolean {
+        val skipped = context.getSharedPreferences(PREF_UPDATER, Context.MODE_PRIVATE)
+            .getString(KEY_SKIPPED_TAG, "")
+            .orEmpty()
+        return skipped.isNotBlank() && skipped.equals(tagName.trim(), ignoreCase = true)
+    }
+
+    fun skipVersion(context: Context, tagName: String) {
+        context.getSharedPreferences(PREF_UPDATER, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SKIPPED_TAG, tagName.trim())
+            .apply()
+    }
+
+    fun clearSkipped(context: Context) {
+        context.getSharedPreferences(PREF_UPDATER, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_SKIPPED_TAG)
+            .apply()
+    }
 
     fun currentVersionName(context: Context): String {
         return runCatching {
@@ -237,6 +260,7 @@ object AppUpdater {
         val progressBar = dialog.findViewById<ProgressBar>(R.id.updateProgressBar)
         val sizeText = dialog.findViewById<TextView>(R.id.updateSizeText)
         val actionBtn = dialog.findViewById<MaterialButton>(R.id.updateActionButton)
+        val skipBtn = dialog.findViewById<MaterialButton>(R.id.updateSkipButton)
         val laterBtn = dialog.findViewById<MaterialButton>(R.id.updateLaterButton)
 
         versionPill.text = "v$localVersion  →  ${info.tagName}"
@@ -262,8 +286,10 @@ object AppUpdater {
                 installApk(activity, readyFile)
                 return@setOnClickListener
             }
+            clearSkipped(activity)
             actionBtn.isEnabled = false
             actionBtn.text = "Downloading..."
+            skipBtn.isEnabled = false
             laterBtn.isEnabled = false
             progressGroup.visibility = View.VISIBLE
             progressGroup.alpha = 0f
@@ -292,6 +318,7 @@ object AppUpdater {
                     title.text = "Ready to Install"
                     actionBtn.isEnabled = true
                     actionBtn.text = "Install Now"
+                    skipBtn.isEnabled = true
                     laterBtn.isEnabled = true
                     installApk(activity, apkFile)
                 },
@@ -300,11 +327,17 @@ object AppUpdater {
                     sizeText.text = errMsg
                     actionBtn.isEnabled = true
                     actionBtn.text = "Retry Download"
+                    skipBtn.isEnabled = true
                     laterBtn.isEnabled = true
                 }
             )
         }
 
+        skipBtn.setOnClickListener {
+            skipVersion(activity, info.tagName)
+            Toast.makeText(activity, "Skipped ${info.tagName}. You can still update from Settings.", Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
         laterBtn.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener {
             pulseAnim.cancel()

@@ -16,15 +16,18 @@ data class RegisteredUser(
     val email: String,
     val username: String,
     val mobile: String,
+    val vehicleNo: String = "",
     val deviceId: String = "",
     val role: String = "driver",
     val active: Boolean = true,
     val subscriptionStartAt: Long = 0L,
-    val renewalAt: Long = 0L
+    val renewalAt: Long = 0L,
+    val registeredAt: Long = 0L
 )
 
 sealed class LoginOutcome {
     data class Success(val user: RegisteredUser) : LoginOutcome()
+    data class NeedsRegistration(val email: String, val googleName: String) : LoginOutcome()
     data class Unregistered(val email: String, val detail: String = "") : LoginOutcome()
     data class MobileMismatch(val email: String) : LoginOutcome()
     data class DeviceLocked(val email: String) : LoginOutcome()
@@ -86,6 +89,7 @@ object AuthSession {
             .putString("email", AuthValidator.normalizeEmail(user.email))
             .putString("username", user.username.ifBlank { user.email.substringBefore('@') })
             .putString("mobile", AuthValidator.normalizeMobile10(user.mobile))
+            .putString("vehicle_no", user.vehicleNo)
             .putString("role", user.role)
             .putLong("pro_start_at", user.subscriptionStartAt)
             .putLong("pro_renewal_at", user.renewalAt)
@@ -105,6 +109,8 @@ object AuthSession {
         prefs(context).getString("username", "").orEmpty().ifBlank { "Driver" }
 
     fun mobile(context: Context): String = prefs(context).getString("mobile", "").orEmpty()
+
+    fun vehicleNo(context: Context): String = prefs(context).getString("vehicle_no", "").orEmpty()
 
     fun role(context: Context): String = prefs(context).getString("role", "driver").orEmpty()
 
@@ -163,7 +169,7 @@ object FirebaseUserRepo {
         val existing = fetched.user
         if (existing == null) {
             if (!superAdmin) {
-                return LoginOutcome.Unregistered(email)
+                return LoginOutcome.NeedsRegistration(email, googleName)
             }
             val adminMobile = AuthValidator.normalizeMobile10(enteredMobile)
                 .takeIf { it.length == 10 } ?: AuthValidator.ADMIN_CONTACT
@@ -240,11 +246,13 @@ object FirebaseUserRepo {
             email = targetEmail,
             username = username,
             mobile = mobile,
+            vehicleNo = existingRes.user?.vehicleNo.orEmpty(),
             deviceId = keptDevice,
             role = role,
             active = existingRes.user?.active ?: true,
             subscriptionStartAt = existingRes.user?.subscriptionStartAt ?: 0L,
-            renewalAt = existingRes.user?.renewalAt ?: 0L
+            renewalAt = existingRes.user?.renewalAt ?: 0L,
+            registeredAt = existingRes.user?.registeredAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
         )
         val writeErr = writeUser(idToken, user, actingEmail)
         return if (writeErr == null) Result.success(user) else Result.failure(IllegalStateException(writeErr))
@@ -296,6 +304,60 @@ object FirebaseUserRepo {
             .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString())))
     }
 
+    fun registerSelf(
+        idToken: String,
+        emailRaw: String,
+        usernameRaw: String,
+        mobileRaw: String,
+        vehicleNoRaw: String,
+        deviceId: String
+    ): Result<RegisteredUser> {
+        val email = AuthValidator.normalizeEmail(emailRaw)
+        if (AuthValidator.isSuperAdmin(email)) {
+            return Result.failure(IllegalArgumentException("Use the superadmin account flow."))
+        }
+        if (!email.contains("@") || !email.contains(".")) {
+            return Result.failure(IllegalArgumentException("Google email is invalid."))
+        }
+        val username = usernameRaw.trim()
+        if (username.length !in 2..80) {
+            return Result.failure(IllegalArgumentException("Enter your name (2–80 characters)."))
+        }
+        val mobile = AuthValidator.normalizeMobile10(mobileRaw)
+        if (mobile.length != 10) {
+            return Result.failure(IllegalArgumentException("Enter a valid 10-digit mobile number."))
+        }
+        val vehicleNo = vehicleNoRaw.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        if (!vehicleNo.matches(Regex("[A-Z0-9 -]{4,16}"))) {
+            return Result.failure(IllegalArgumentException("Enter a valid vehicle number (4–16 letters/numbers)."))
+        }
+        if (!deviceId.matches(Regex("[a-f0-9]{24}"))) {
+            return Result.failure(IllegalArgumentException("Could not verify this device. Please sign in again."))
+        }
+
+        val fetched = fetchUser(idToken, email)
+        if (fetched.error != null) return Result.failure(IllegalStateException(fetched.error))
+        if (fetched.user != null) {
+            return Result.failure(IllegalStateException("This Google account is already registered. Sign in again."))
+        }
+
+        val user = RegisteredUser(
+            email = email,
+            username = username,
+            mobile = mobile,
+            vehicleNo = vehicleNo,
+            deviceId = deviceId,
+            role = "driver",
+            active = true,
+            subscriptionStartAt = 0L,
+            renewalAt = 0L,
+            registeredAt = System.currentTimeMillis()
+        )
+        val error = writeUser(idToken, user, email)
+        return if (error == null) Result.success(user)
+        else Result.failure(IllegalStateException(error))
+    }
+
     fun setUserActive(idToken: String, actingEmail: String, targetEmail: String, active: Boolean): String? {
         if (!AuthValidator.isSuperAdmin(actingEmail)) return "Only superadmin can block users."
         val fields = JSONObject().put("active", JSONObject().put("booleanValue", active))
@@ -339,9 +401,12 @@ object FirebaseUserRepo {
     fun publishConfirmedBooking(context: Context, localRideId: Long, app: String, fare: Double, bookedAt: Long) {
         val email = AuthSession.email(context)
         if (!AuthSession.isLoggedIn(context) || email.isBlank() || AuthValidator.isSuperAdmin(email) || localRideId <= 0L) return
-        val stable = "$email|${AuthSession.deviceId(context)}|$localRideId"
+        val appCtx = context.applicationContext
+        val syncPrefs = appCtx.getSharedPreferences("rf_synced_bookings", Context.MODE_PRIVATE)
+        val stable = "$email|${AuthSession.deviceId(appCtx)}|$localRideId"
         val id = MessageDigest.getInstance("SHA-256").digest(stable.toByteArray(StandardCharsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+        if (syncPrefs.getBoolean(id, false)) return
         freshIdToken { token ->
             if (token.isNullOrBlank()) return@freshIdToken
             bookingIo.execute {
@@ -351,7 +416,19 @@ object FirebaseUserRepo {
                     .put("app", strField(app.take(40)))
                     .put("fare", JSONObject().put("doubleValue", fare))
                     .put("bookedAt", JSONObject().put("integerValue", bookedAt.toString()))
-                patchDocument(token, "$BOOKINGS_URL/$id", fields)
+                val err = patchDocument(token, "$BOOKINGS_URL/$id", fields)
+                if (err == null) {
+                    syncPrefs.edit().putBoolean(id, true).apply()
+                }
+            }
+        }
+    }
+
+    fun syncPendingBookings(context: Context, entries: List<com.vasant.cab.RideEntry>) {
+        if (!AuthSession.isLoggedIn(context) || AuthSession.isSuperAdmin(context)) return
+        for (entry in entries) {
+            if (entry.state == "ACCEPTED" && entry.fare > 0.0 && entry.id > 0L) {
+                publishConfirmedBooking(context, entry.id, entry.app, entry.fare, entry.ts)
             }
         }
     }
@@ -453,11 +530,13 @@ object FirebaseUserRepo {
             .put("email", strField(AuthValidator.normalizeEmail(user.email)))
             .put("username", strField(user.username.trim()))
             .put("mobile", strField(AuthValidator.normalizeMobile10(user.mobile)))
+            .put("vehicleNo", strField(user.vehicleNo.trim().uppercase(Locale.ROOT)))
             .put("deviceId", strField(user.deviceId))
             .put("role", strField(user.role))
             .put("active", JSONObject().put("booleanValue", user.active))
             .put("subscriptionStartAt", JSONObject().put("integerValue", user.subscriptionStartAt.toString()))
             .put("renewalAt", JSONObject().put("integerValue", user.renewalAt.toString()))
+            .put("registeredAt", JSONObject().put("integerValue", user.registeredAt.toString()))
             .put("updatedBy", strField(AuthValidator.normalizeEmail(actorEmail)))
             .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
         val payload = JSONObject().put("fields", fields).toString()
@@ -502,11 +581,13 @@ object FirebaseUserRepo {
             email = str("email").ifBlank { fallbackEmail },
             username = str("username").ifBlank { str("name").ifBlank { fallbackEmail.substringBefore('@') } },
             mobile = mobile,
+            vehicleNo = str("vehicleNo"),
             deviceId = str("deviceId"),
             role = str("role").ifBlank { "driver" },
             active = active,
             subscriptionStartAt = long("subscriptionStartAt"),
-            renewalAt = long("renewalAt")
+            renewalAt = long("renewalAt"),
+            registeredAt = long("registeredAt").takeIf { it > 0L } ?: long("updatedAt")
         )
     }
 

@@ -61,6 +61,7 @@ class LoginActivity : ComponentActivity() {
         }
         b = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(b.root)
+        b.loginAppVersionText.text = appVersionLabel()
 
         runCatching {
             assets.open("bg.png").use { stream ->
@@ -77,7 +78,7 @@ class LoginActivity : ComponentActivity() {
         googleClient = GoogleSignIn.getClient(this, gso)
 
         b.googleLoginButton.setOnClickListener {
-            b.loginStatusText.visibility = View.GONE
+            b.loginStatusPill.visibility = View.GONE
             setLoading(true, null)
             googleClient.signOut().addOnCompleteListener {
                 googleLauncher.launch(googleClient.signInIntent)
@@ -86,7 +87,7 @@ class LoginActivity : ComponentActivity() {
     }
 
     private fun firebaseSignInAndVerify(googleIdToken: String, email: String, displayName: String) {
-        setLoading(true, "Verifying authorized access...")
+        setLoading(true, "VERIFYING YOUR ACCOUNT SECURELY")
         val cred = GoogleAuthProvider.getCredential(googleIdToken, null)
         FirebaseAuth.getInstance().signInWithCredential(cred)
             .addOnSuccessListener {
@@ -124,11 +125,20 @@ class LoginActivity : ComponentActivity() {
                 openMain()
             }
 
+            is LoginOutcome.NeedsRegistration -> {
+                setLoading(false, null)
+                startActivity(Intent(this, RegistrationActivity::class.java).apply {
+                    putExtra(RegistrationActivity.EXTRA_EMAIL, outcome.email)
+                    putExtra(RegistrationActivity.EXTRA_GOOGLE_NAME, outcome.googleName)
+                })
+                finish()
+            }
+
             is LoginOutcome.Unregistered -> {
                 signOutClients()
                 setLoading(false, null)
                 val msg = outcome.detail.ifBlank {
-                    "This Gmail is not registered yet.\nContact Garje Vasant to activate your RideHelper access & mobile number."
+                    "This account is not active. Please contact admin."
                 }
                 showClayAlertDialog(
                     title = "Not Registered",
@@ -206,10 +216,19 @@ class LoginActivity : ComponentActivity() {
         b.loginProgress.visibility = if (loading) View.VISIBLE else View.GONE
         b.googleLoginButton.isEnabled = !loading
         if (message.isNullOrBlank()) {
-            b.loginStatusText.visibility = View.GONE
+            b.loginStatusPill.visibility = View.GONE
         } else {
-            b.loginStatusText.visibility = View.VISIBLE
+            b.loginStatusPill.visibility = View.VISIBLE
+            b.loginStatusPill.setBackgroundResource(
+                if (loading) R.drawable.bg_login_status_waiting else R.drawable.bg_login_status_error
+            )
             b.loginStatusText.text = message
+            b.loginStatusText.setTextColor(
+                getColor(if (loading) android.R.color.white else R.color.turbo_error)
+            )
+            b.loginStatusIcon.setImageResource(
+                if (loading) R.drawable.ic_lock_secure else R.drawable.ic_color_warning
+            )
         }
     }
 
@@ -218,4 +237,9 @@ class LoginActivity : ComponentActivity() {
         startActivity(Intent(this, destination))
         finish()
     }
+
+    @Suppress("DEPRECATION")
+    private fun appVersionLabel(): String = runCatching {
+        "v${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
+    }.getOrDefault("RideHelper")
 }

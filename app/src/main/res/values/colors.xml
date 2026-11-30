@@ -4,6 +4,8 @@
     <color name="turbo_surface">#151C2D</color>
     <color name="turbo_blue">#65B8FF</color>
     <color name="turbo_warning">#F9BE5B</color>
+    <color name="turbo_success">#69F0AE</color>
+    <color name="turbo_error">#FF8A9B</color>
     <color name="turbo_bg">#0A0E1A</color>
     <color name="turbo_surface_2">#1C2438</color>
     <color name="turbo_stroke">#2A3452</color>

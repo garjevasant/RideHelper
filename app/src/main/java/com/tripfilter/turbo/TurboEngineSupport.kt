@@ -580,6 +580,7 @@ object OutcomeText {
         "driver has been assigned", "you have been assigned", "ride has been assigned",
         "reached pickup", "drop location", "arrived at drop",
         "cancel ride", "cancel trip", "waiting time", "contact customer", "directions",
+        "navigate", "heading to", "on the way", "arriving", "recenter", "reached drop",
         "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी", "नेव्हिगेट",
         "ग्राहकाला कॉल", "पिकअप पर जाएं", "राइड शुरू", "यात्रा शुरू", "ग्राहक को कॉल",
         "ग्राहक स्थान", "रद्द करा"

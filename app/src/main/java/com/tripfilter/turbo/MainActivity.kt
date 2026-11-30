@@ -215,6 +215,13 @@ class MainActivity : ComponentActivity() {
         b.bharatTaxiSwitch.setOnCheckedChangeListener { _, value -> TurboRuntime.targetBharatTaxi = value }
 
         b.helperPairButton.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                Toast.makeText(this, "Allow Notifications so the 6-digit pairing box can appear.", Toast.LENGTH_LONG).show()
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 40)
+                return@setOnClickListener
+            }
             pairingResultPending = true
             val err = Helper.beginPairing(this) { playPairingSound() }
             if (err.isNotEmpty()) {

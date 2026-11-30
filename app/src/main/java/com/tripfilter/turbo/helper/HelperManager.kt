@@ -469,6 +469,7 @@ object Helper {
         // Keep setup quiet while the user enables Wireless debugging. Android publishes
         // the pairing mDNS service only after the pairing-code screen is opened.
         setPhase("waiting_wireless", "Wireless debugging setup", "Turn Wireless debugging on, then tap Pair device with pairing code.")
+        HelperService.start(ctx)
         startDiscovery(PAIR_TYPE)
         startDiscovery(CONNECT_TYPE)
         worker.post { runCatching { keys() } }
@@ -1180,7 +1181,7 @@ open class HelperService : Service() {
         @Synchronized
         private fun updateCodeBox(context: Context) {
             val phase = Helper.phase
-            if (phase in setOf("code", "wrong", "error", "pairing", "starting")) {
+            if (phase in setOf("waiting_wireless", "code", "wrong", "error", "pairing", "starting")) {
                 if (codeShownFor != phase) {
                     codeShownFor = phase
                     nm(context).notify(CODE_NOTE_ID, buildCode(context, phase))

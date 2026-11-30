@@ -1301,7 +1301,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="v2.3"
+                            android:text="v2.4"
                             android:textColor="#69F0AE"
                             android:textSize="11sp"
                             android:textStyle="bold" />

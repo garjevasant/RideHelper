@@ -38,6 +38,11 @@ open class TripAccessibilityService : AccessibilityService() {
     private val learnedWord = HashMap<String, String>()
 
     @Volatile private var activeRideId = -1L
+    @Volatile private var lastTappedRideId = -1L
+    @Volatile private var lastTappedApp = ""
+    @Volatile private var lastTappedFare = -1.0
+    @Volatile private var lastTappedSpeedMs = 0L
+    @Volatile private var lastTappedRecordAt = 0L
     @Volatile private var activeKey = ""
     @Volatile private var activeApp = ""
     @Volatile private var activePkg = ""
@@ -357,7 +362,7 @@ open class TripAccessibilityService : AccessibilityService() {
             return true
         }
 
-        if (postAcceptSeen && TurboRuntime.hasPendingAcceptance(pkg)) {
+        if (postAcceptSeen && (TurboRuntime.hasPendingAcceptance(pkg) || hasRecentTap(pkg))) {
             confirmActiveBooking(pkg)
             return true
         }
@@ -684,6 +689,7 @@ open class TripAccessibilityService : AccessibilityService() {
         TurboRuntime.lastSpeedMs = elapsedMs
         TurboRuntime.lastFare = trip.fare
         if (sent) {
+            rememberTappedRide(activeRideId, app, trip.fare, elapsedMs)
             TurboRuntime.armPendingAcceptance(pkg, trip.fare, trip.pickupKm, trip.displayedFarePerKm, elapsedMs)
             TurboRuntime.observeTrip(pkg, trip.fare, true, "$via sent (${elapsedMs}ms); waiting confirmation")
             Log.i("ServiceCore", "$app fare=${trip.fare} via=$via elapsed=${elapsedMs}ms")
@@ -995,6 +1001,7 @@ open class TripAccessibilityService : AccessibilityService() {
                         if (trip != null) {
                             val via = if (usedHelper) "Helper touch" else "Accessibility tap"
                             activeRideId = RideStore.get(this).recordOffer("Ola", trip, "TAPPED", "$via after countdown (${elapsedMs}ms)", elapsedMs)
+                            rememberTappedRide(activeRideId, "Ola", fareVal, elapsedMs)
                         }
                         TurboRuntime.lastSpeedMs = elapsedMs
                         if (fareVal >= 0) TurboRuntime.lastFare = fareVal
@@ -1177,19 +1184,53 @@ open class TripAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun rememberTappedRide(rideId: Long, app: String, fare: Double, speedMs: Long) {
+        if (rideId <= 0L) return
+        lastTappedRideId = rideId
+        lastTappedApp = app
+        lastTappedFare = fare
+        lastTappedSpeedMs = speedMs
+        lastTappedRecordAt = System.currentTimeMillis()
+    }
+
+    private fun hasRecentTap(pkg: String): Boolean {
+        if (lastTappedRideId <= 0L) return false
+        if (System.currentTimeMillis() - lastTappedRecordAt > 45_000L) {
+            clearRecentTap()
+            return false
+        }
+        return TurboRuntime.appName(pkg) == lastTappedApp
+    }
+
+    private fun clearRecentTap() {
+        lastTappedRideId = -1L
+        lastTappedApp = ""
+        lastTappedFare = -1.0
+        lastTappedSpeedMs = 0L
+        lastTappedRecordAt = 0L
+    }
+
     private fun confirmActiveBooking(pkg: String) {
-        if (activeRideId > 0L) {
-            RideStore.get(this).updateState(activeRideId, "ACCEPTED", "Confirmed by driver app", activeSpeedMs)
+        val rideId = when {
+            activeRideId > 0L -> activeRideId
+            hasRecentTap(pkg) -> lastTappedRideId
+            else -> -1L
+        }
+        val fare = if (activeRideId > 0L) activeFare else lastTappedFare
+        val speedMs = if (activeRideId > 0L) activeSpeedMs else lastTappedSpeedMs
+        if (rideId > 0L) {
+            RideStore.get(this).updateState(rideId, "ACCEPTED", "Confirmed by driver app", speedMs)
             FirebaseUserRepo.publishConfirmedBooking(
                 this,
-                activeRideId,
+                rideId,
                 TurboRuntime.appName(pkg),
-                activeFare,
+                fare,
                 System.currentTimeMillis()
             )
         }
         TurboRuntime.confirmPendingAcceptance(pkg, this)
         FloatingOverlayController.notifyRideAccepted()
+        clearRecentTap()
         clearActive()
         TurboForegroundService.refreshEnhanced(this)
     }
@@ -1200,6 +1241,7 @@ open class TripAccessibilityService : AccessibilityService() {
         if (activeRideId > 0L) {
             RideStore.get(this).updateState(activeRideId, "MISSED", reason, activeSpeedMs)
         }
+        clearRecentTap()
         TurboRuntime.clearPendingAcceptance(activePkg)
         TurboRuntime.observeTrip(activePkg, activeFare, false, reason)
         clearActive()

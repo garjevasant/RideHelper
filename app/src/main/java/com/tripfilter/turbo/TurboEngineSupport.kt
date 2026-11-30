@@ -581,9 +581,16 @@ object OutcomeText {
         "reached pickup", "drop location", "arrived at drop",
         "cancel ride", "cancel trip", "waiting time", "contact customer", "directions",
         "navigate", "heading to", "on the way", "arriving", "recenter", "reached drop",
+        "reach pickup", "i've arrived", "slide to arrive", "slide to start", "slide to complete",
+        "ask for otp", "share otp", "verify otp", "customer otp", "4-digit otp", "4 digit otp",
+        "crn", "booking id", "ride details", "trip details", "customer details", "pickup details",
+        "cancel booking", "call rider",
         "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी", "नेव्हिगेट",
         "ग्राहकाला कॉल", "पिकअप पर जाएं", "राइड शुरू", "यात्रा शुरू", "ग्राहक को कॉल",
-        "ग्राहक स्थान", "रद्द करा"
+        "ग्राहक स्थान", "रद्द करा",
+        "पिकअप पर पहुंचें", "पिकअपवर पोहोचा", "पहुंच गए", "पोहोचलो", "राइड विवरण",
+        "ट्रिप तपशील", "ओटीपी दर्ज करें", "ओटीपी टाका", "बुकिंग रद्द करें", "राइड रद्द करा",
+        "ग्राहक विवरण", "ग्राहक तपशील"
     )
     private val ROUTE_WORDS = arrayOf(
         "finding the best route", "finding best route", "best route for you"
@@ -615,6 +622,7 @@ object OutcomeText {
 
     fun looksLikeOffer(lines: List<String>, acceptWords: Array<String>): Boolean {
         for (raw in lines) {
+            if (isPostAccept(raw)) continue
             val lower = raw.trim().lowercase(Locale.ROOT)
             if (lower.isEmpty() || lower.length > 40) continue
             if (lower == "reject" || lower == "decline" || lower == "ignore" ||

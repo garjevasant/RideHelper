@@ -22,6 +22,7 @@ data class SpeedLog(
 object TurboRuntime {
     const val CLICK_COOLDOWN_MS = 3_000L
     const val DUPLICATE_TRIP_WINDOW_MS = 15_000L
+    private const val PENDING_ACCEPTANCE_WINDOW_MS = 45_000L
     const val OLA = "com.olacabs.oladriver"
     const val UBER = "com.ubercab.driver"
     const val RAPIDO = "com.rapido.rider"
@@ -171,11 +172,11 @@ object TurboRuntime {
 
     fun hasPendingAcceptance(packageName: String): Boolean {
         val pending = pendingAcceptance ?: return false
-        if (android.os.SystemClock.elapsedRealtime() - pending.clickedAt > DUPLICATE_TRIP_WINDOW_MS) {
+        if (android.os.SystemClock.elapsedRealtime() - pending.clickedAt > PENDING_ACCEPTANCE_WINDOW_MS) {
             pendingAcceptance = null
             return false
         }
-        return pending.packageName == packageName
+        return pending.packageName == packageName || appName(pending.packageName) == appName(packageName)
     }
 
     fun isSamePendingAcceptance(packageName: String, fare: Double, pickupKm: Double, farePerKm: Double): Boolean {
@@ -192,7 +193,7 @@ object TurboRuntime {
     fun confirmPendingAcceptance(packageName: String, context: Context): Boolean {
         val pending = pendingAcceptance ?: return false
         val sameApp = pending.packageName == packageName || appName(pending.packageName) == appName(packageName)
-        if (!sameApp || android.os.SystemClock.elapsedRealtime() - pending.clickedAt > DUPLICATE_TRIP_WINDOW_MS) {
+        if (!sameApp || android.os.SystemClock.elapsedRealtime() - pending.clickedAt > PENDING_ACCEPTANCE_WINDOW_MS) {
             if (sameApp) pendingAcceptance = null
             return false
         }

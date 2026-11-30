@@ -418,6 +418,9 @@ class MainActivity : ComponentActivity() {
             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Mobile", "9422737984"))
             Toast.makeText(this, "Mobile copied: 9422737984", Toast.LENGTH_SHORT).show()
         }
+        dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.downloadQrButton).setOnClickListener {
+            saveUpiQrToGallery()
+        }
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.openUpiAppButton).setOnClickListener {
             openInstalledUpiApp()
         }
@@ -463,7 +466,36 @@ class MainActivity : ComponentActivity() {
             }
             runCatching { startActivity(chooser) }
         }
-        Toast.makeText(this, "Pay ₹299 to garjevithal@ybl or 9422737984. Pro activates after verification.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun saveUpiQrToGallery() {
+        runCatching {
+            val fileName = "RideHelper_UPI_QR_${System.currentTimeMillis()}.jpg"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_PICTURES}/RideHelper")
+                }
+                val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: error("Could not create MediaStore entry")
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    resources.openRawResource(R.drawable.upi_qr).use { input -> input.copyTo(out) }
+                }
+            } else {
+                val dir = java.io.File(
+                    android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+                    "RideHelper"
+                ).apply { mkdirs() }
+                val outFile = java.io.File(dir, fileName)
+                java.io.FileOutputStream(outFile).use { out ->
+                    resources.openRawResource(R.drawable.upi_qr).use { input -> input.copyTo(out) }
+                }
+            }
+            Toast.makeText(this, "QR saved to Gallery (Pictures/RideHelper)", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(this, "Could not save QR image.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun updateProMembershipUi() {

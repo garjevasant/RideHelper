@@ -142,6 +142,12 @@ open class TripAccessibilityService : AccessibilityService() {
         override fun run() {
             try {
                 val foregroundPackage = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+                if (foregroundPackage != null && foregroundPackage in UPI_PACKAGES) {
+                    TurboRuntime.lastError = "Accessibility paused for UPI safety"
+                    TurboForegroundService.notifyUpiPaused(this@TripAccessibilityService)
+                    disableSelf()
+                    return
+                }
                 FloatingOverlayController.setTargetDriverAppForeground(
                     foregroundPackage != null && TurboRuntime.isTarget(foregroundPackage)
                 )
@@ -1406,6 +1412,20 @@ open class TripAccessibilityService : AccessibilityService() {
 
     companion object {
         @Volatile private var instance: TripAccessibilityService? = null
+
+        private val UPI_PACKAGES = setOf(
+            "com.google.android.apps.nbu.paisa.user",
+            "com.phonepe.app",
+            "net.one97.paytm",
+            "in.org.npci.upiapp",
+            "com.dreamplug.androidapp",
+            "com.csam.icici.bank.imobile",
+            "com.sbi.lotusintouch",
+            "com.axis.mobile",
+            "com.hdfc.payzapp",
+            "com.mobikwik_new",
+            "com.freecharge.android"
+        )
 
         fun refreshPill(context: Context) {
             FloatingOverlayController.refreshNow()

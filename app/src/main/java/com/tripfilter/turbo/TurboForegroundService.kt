@@ -56,7 +56,8 @@ open class TurboForegroundService : Service() {
                         TurboRuntime.proUntilAt = outcome.user.renewalAt
                         if (!AuthSession.hasPro(this)) revokeAccount()
                     }
-                    is LoginOutcome.Unregistered, is LoginOutcome.DeviceLocked, is LoginOutcome.MobileMismatch -> revokeAccount()
+                    is LoginOutcome.Unregistered, is LoginOutcome.NeedsRegistration,
+                    is LoginOutcome.DeviceLocked, is LoginOutcome.MobileMismatch -> revokeAccount()
                     else -> Unit // Preserve cached access during temporary network/auth outages.
                 }
             }, "RideHelper-account-check").start()
@@ -102,14 +103,63 @@ open class TurboForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            TurboRuntime.enabled = false
-            TurboRuntime.save(this)
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                TurboRuntime.enabled = false
+                TurboRuntime.save(this)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_UPI_PAUSED -> {
+                getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification())
+                return START_STICKY
+            }
+            ACTION_RESUME_ACCESSIBILITY -> {
+                resumeAccessibilityCompat()
+                getSystemService(NotificationManager::class.java).notify(7, notification())
+                return START_STICKY
+            }
         }
         refreshEnhanced(this)
         return START_STICKY
+    }
+
+    private fun resumeAccessibilityCompat() {
+        val component = "${packageName}/com.core.helper.UiAssistService"
+        val hasSecure = checkCallingOrSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (hasSecure) {
+            val reenabled = runCatching {
+                val cr = contentResolver
+                val existing = android.provider.Settings.Secure.getString(
+                    cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                ).orEmpty()
+                val updated = if (existing.split(':').any { it.equals(component, ignoreCase = true) }) {
+                    existing
+                } else if (existing.isBlank()) {
+                    component
+                } else {
+                    "$existing:$component"
+                }
+                android.provider.Settings.Secure.putString(
+                    cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, updated
+                )
+                android.provider.Settings.Secure.putInt(
+                    cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1
+                )
+                true
+            }.getOrDefault(false)
+            if (reenabled) {
+                TurboRuntime.lastError = ""
+                return
+            }
+        }
+        runCatching {
+            startActivity(
+                Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -135,6 +185,23 @@ open class TurboForegroundService : Service() {
             )
         )
         .build()
+
+    private fun upiPausedNotification(): Notification {
+        val resumePending = PendingIntent.getService(
+            this,
+            9,
+            Intent(this, com.core.helper.BackgroundKeepService::class.java).setAction(ACTION_RESUME_ACCESSIBILITY),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, "helper_bg")
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("RideHelper paused for UPI")
+            .setContentText("Accessibility turned off for safe payment. Tap Resume after paying.")
+            .setOngoing(true)
+            .addAction(0, "Resume Helper", resumePending)
+            .setContentIntent(resumePending)
+            .build()
+    }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -175,7 +242,18 @@ open class TurboForegroundService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.tripfilter.turbo.STOP"
+        const val ACTION_UPI_PAUSED = "com.tripfilter.turbo.UPI_PAUSED"
+        const val ACTION_RESUME_ACCESSIBILITY = "com.tripfilter.turbo.RESUME_ACCESSIBILITY"
         @Volatile private var instance: TurboForegroundService? = null
+
+        fun notifyUpiPaused(context: Context) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, com.core.helper.BackgroundKeepService::class.java).setAction(ACTION_UPI_PAUSED)
+                )
+            }
+        }
 
         fun clearForTap(x: Int, y: Int) {
             TripAccessibilityService.clearOverlayForTap(x, y)

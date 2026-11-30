@@ -21,12 +21,14 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.media.MediaPlayer
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.vasant.cab.databinding.ActivityMainBinding
+import com.vasant.cab.update.AppUpdater
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.Calendar
@@ -39,6 +41,8 @@ class MainActivity : ComponentActivity() {
     private val historyAdapter = RideHistoryAdapter()
     private val adminIo = Executors.newSingleThreadExecutor()
     private var permissionDialogShown = false
+    private var pairingResultPending = false
+    private var pairingResultDialogShowing = false
     private var changingPage = false
     private var pinUnlocked = false
     private var proReminderShownThisLaunch = false
@@ -99,9 +103,12 @@ class MainActivity : ComponentActivity() {
             if (!isFinishing && !isDestroyed) {
                 refreshHelperUi()
                 refreshDashboard()
+                showPairingOutcomeIfReady()
             }
         }
         b.bottomNav.selectedItemId = R.id.nav_home
+        b.updateCardStatusPill.text = "v${AppUpdater.currentVersionName(this)}"
+        checkAppUpdate(autoPrompt = true)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (b.ridesPanel.visibility == View.VISIBLE ||
@@ -122,6 +129,7 @@ class MainActivity : ComponentActivity() {
         b.welcomeTitle.text = "Welcome, $displayUser"
         b.welcomeSubtitle.text = userEmail.ifBlank { "RIDEHELPER • SMART CAB ASSISTANT" }
         b.signedInAccountText.text = if (userEmail.isNotBlank()) "Signed in as $displayUser ($userEmail)" else ""
+        b.appVersionText.text = appVersionLabel()
 
         val fareInt = TurboRuntime.minFare.toInt().toString()
         b.dashboardMinFare.setText(fareInt)
@@ -136,6 +144,7 @@ class MainActivity : ComponentActivity() {
         b.bharatTaxiSwitch.isChecked = TurboRuntime.targetBharatTaxi
         b.keywords.setText(TurboRuntime.defaultKeywords().joinToString(", "))
         b.disableAnimSwitch.isChecked = Helper.animDisabledWanted()
+        b.autoDisableDeveloperOptionsSwitch.isChecked = Helper.autoDisableDeveloperOptionsAfterPairing()
 
         b.adminCreateUserSection.visibility = if (AuthSession.isSuperAdmin(this)) View.VISIBLE else View.GONE
         updateProMembershipUi()
@@ -206,11 +215,26 @@ class MainActivity : ComponentActivity() {
         b.bharatTaxiSwitch.setOnCheckedChangeListener { _, value -> TurboRuntime.targetBharatTaxi = value }
 
         b.helperPairButton.setOnClickListener {
-            val err = Helper.beginPairing(this)
-            if (err.isNotEmpty()) Toast.makeText(this, err, Toast.LENGTH_LONG).show()
-            else promptPairingCode()
+            pairingResultPending = true
+            val err = Helper.beginPairing(this) { playPairingSound() }
+            if (err.isNotEmpty()) {
+                pairingResultPending = false
+                Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "Wireless debugging opened. Turn it on, then tap Pair device with pairing code.", Toast.LENGTH_LONG).show()
+            }
         }
         b.helperCodeButton.setOnClickListener { promptPairingCode() }
+        b.helperDeveloperSwitch.setOnClickListener {
+            refreshHelperUi()
+            openDeveloperOptions()
+        }
+        b.helperDeveloperStatusRow.setOnClickListener {
+            openDeveloperOptions()
+        }
+        b.autoDisableDeveloperOptionsSwitch.setOnCheckedChangeListener { _, checked ->
+            Helper.setAutoDisableDeveloperOptionsAfterPairing(this, checked)
+        }
         b.helperToggleButton.setOnClickListener {
             if (HelperTap.available()) Helper.stop(this) else Helper.start(this)
             refreshHelperUi()
@@ -238,16 +262,11 @@ class MainActivity : ComponentActivity() {
             runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${AuthValidator.ADMIN_CONTACT}"))) }
         }
         b.logoutButton.setOnClickListener {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Sign out?")
-                .setMessage("Sign out ${AuthSession.email(this)} from this screen?")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Sign out") { _, _ ->
-                    AuthSession.clear(this)
-                    startActivity(Intent(this, LoginActivity::class.java))
-                    finish()
-                }
-                .show()
+            LogoutDialog.show(this, AuthSession.email(this)) {
+                AuthSession.clear(this)
+                startActivity(Intent(this, LoginActivity::class.java))
+                finish()
+            }
         }
 
         b.accessibilityButton.setOnClickListener { openAccessibility() }
@@ -258,9 +277,47 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 40)
         }
         b.helperDeveloperButton.setOnClickListener { openAboutPhone() }
+        b.checkUpdateButton.setOnClickListener { checkAppUpdate(autoPrompt = false) }
         b.bottomNav.setOnItemSelectedListener { item ->
             if (!changingPage) showPage(item.itemId)
             true
+        }
+    }
+
+    private fun checkAppUpdate(autoPrompt: Boolean) {
+        val current = AppUpdater.currentVersionName(this)
+        if (!autoPrompt) {
+            b.checkUpdateButton.isEnabled = false
+            b.checkUpdateButton.text = "Checking..."
+            b.updateCardMessage.text = "Checking GitHub Releases for latest version..."
+        }
+        AppUpdater.checkLatest(this) { result ->
+            if (isFinishing || isDestroyed) return@checkLatest
+            if (!autoPrompt) {
+                b.checkUpdateButton.isEnabled = true
+                b.checkUpdateButton.text = "Check for Update"
+            }
+            result.onSuccess { info ->
+                if (info.isNewer) {
+                    b.updateCardStatusPill.text = "NEW ${info.tagName}"
+                    b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
+                    b.updateCardMessage.text = "Update ${info.tagName} is ready! Tap below to download and install."
+                    b.checkUpdateButton.text = "Download & Update (${info.tagName})"
+                    AppUpdater.showUpdateDialog(this, info)
+                } else {
+                    b.updateCardStatusPill.text = "v$current"
+                    b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_accent))
+                    b.updateCardMessage.text = "You are on the latest version (v$current)."
+                    if (!autoPrompt) {
+                        Toast.makeText(this, "App is already up to date (v$current).", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.onFailure { err ->
+                if (!autoPrompt) {
+                    b.updateCardMessage.text = "Could not check update: ${err.localizedMessage ?: "Check internet"}"
+                    Toast.makeText(this, "Update check failed. Check internet.", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -362,7 +419,7 @@ class MainActivity : ComponentActivity() {
             AuthSession.isSuperAdmin(this) -> "Superadmin account · full access"
             renewalWindow -> "Renewal due ${formatDate(expiry)} · renew to keep Ride Helper active"
             expiry > 0L -> "Membership expired on ${formatDate(expiry)}. Pay and contact admin for renewal."
-            else -> "Activate 30-day Pro access with UPI. Admin confirms payment manually."
+            else -> "Get RideHelper Pro for faster trip filtering and more control. Pay ₹299 for 30 days; admin verifies payment manually, then Pro access is activated."
         }
         val showPayment = !AuthSession.isSuperAdmin(this) && (!pro || renewalWindow)
         b.proPayButton.visibility = if (showPayment) View.VISIBLE else View.GONE
@@ -417,10 +474,11 @@ class MainActivity : ComponentActivity() {
         val state = when {
             !user.active -> "BLOCKED"
             user.renewalAt > System.currentTimeMillis() -> "PRO until ${formatDate(user.renewalAt)}"
-            else -> "PRO expired / not activated"
+            user.renewalAt > 0L -> "PRO expired"
+            else -> "PENDING PRO · payment awaits admin verification"
         }
         row.addView(TextView(this).apply {
-            text = "${user.username} · ${user.email}\n${user.mobile} · $state"
+            text = "${user.username} · ${user.email}\n${user.mobile} · ${user.vehicleNo.ifBlank { "Vehicle not added" }} · $state"
             setTextColor(android.graphics.Color.WHITE); textSize = 12f
         })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -525,10 +583,11 @@ class MainActivity : ComponentActivity() {
                             val key = "announcement_${announcement.updatedAt}_${announcement.message.hashCode()}"
                             if (!reminderPrefs.getBoolean(key, false)) {
                                 reminderPrefs.edit().putBoolean(key, true).apply()
+                                val dialogView = layoutInflater.inflate(R.layout.dialog_announcement, null, false)
+                                dialogView.findViewById<TextView>(R.id.announcementDialogBody).text = announcement.message
                                 MaterialAlertDialogBuilder(this)
-                                    .setTitle("Message from RideHelper")
-                                    .setMessage(announcement.message)
-                                    .setPositiveButton("OK", null)
+                                    .setView(dialogView)
+                                    .setPositiveButton("Got it", null)
                                     .show()
                             }
                         }
@@ -799,6 +858,7 @@ class MainActivity : ComponentActivity() {
             }
             refreshPermissionState()
             refreshHelperUi()
+            showPairingOutcomeIfReady()
             refreshLogs()
             updateProMembershipUi()
             showProReminderIfNeeded()
@@ -844,6 +904,12 @@ class MainActivity : ComponentActivity() {
                             Toast.makeText(this, "Your account is blocked or unregistered. Please contact admin.", Toast.LENGTH_LONG).show()
                             startActivity(Intent(this, LoginActivity::class.java)); finish()
                         }
+                        is LoginOutcome.NeedsRegistration -> {
+                            AuthSession.clear(this)
+                            TurboRuntime.enabled = false
+                            saveAndService()
+                            startActivity(Intent(this, LoginActivity::class.java)); finish()
+                        }
                         else -> Unit // Keep cached session if the network temporarily fails.
                     }
                 }
@@ -873,7 +939,18 @@ class MainActivity : ComponentActivity() {
         b.helperSetupCard.visibility = if (setupHidden) View.GONE else View.VISIBLE
         if (setupHidden) return
         val developerOptionsOn = developerOptionsEnabled()
-        b.helperDeveloperGuide.visibility = if (developerOptionsOn) View.GONE else View.VISIBLE
+        if (b.helperDeveloperSwitch.isChecked != developerOptionsOn) {
+            b.helperDeveloperSwitch.isChecked = developerOptionsOn
+        }
+        b.helperDeveloperStatusText.text = if (developerOptionsOn) {
+            "ON · required for Wireless debugging pairing"
+        } else {
+            "OFF · tap here to open the Android setting"
+        }
+        b.helperDeveloperStatusText.setTextColor(
+            ContextCompat.getColor(this, if (developerOptionsOn) R.color.turbo_success else R.color.turbo_warning)
+        )
+        b.helperDeveloperGuide.visibility = if (developerOptionsOn || Helper.paired()) View.GONE else View.VISIBLE
         b.helperPairButton.visibility = if (developerOptionsOn) View.VISIBLE else View.GONE
         b.helperCodeButton.visibility = if (developerOptionsOn) View.VISIBLE else View.GONE
         b.helperToggleButton.visibility = if (developerOptionsOn) View.VISIBLE else View.GONE
@@ -896,9 +973,58 @@ class MainActivity : ComponentActivity() {
         b.helperToggleButton.isEnabled = Helper.paired()
     }
 
+    private fun playPairingSound() {
+        runCatching {
+            MediaPlayer.create(applicationContext, R.raw.connect1)?.let { player ->
+                player.setOnCompletionListener { it.release() }
+                player.setOnErrorListener { mediaPlayer, _, _ -> mediaPlayer.release(); true }
+                player.start()
+            }
+        }
+    }
+
+    private fun showPairingOutcomeIfReady() {
+        if (!pairingResultPending || pairingResultDialogShowing || isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        ) return
+
+        val phase = Helper.phase
+        val (title, message, icon) = when (phase) {
+            "done" -> Triple(
+                "Wireless debugging connected",
+                "Pairing successful. RideHelper is active and ready to assist.",
+                R.drawable.ic_color_shield
+            )
+            "startfail" -> Triple(
+                "Device paired successfully",
+                "Wireless debugging pairing is saved, but the touch helper did not start yet. Check the helper status and try Start helper.",
+                R.drawable.ic_color_warning
+            )
+            else -> return
+        }
+
+        pairingResultPending = false
+        pairingResultDialogShowing = true
+        MaterialAlertDialogBuilder(this)
+            .setIcon(icon)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("Continue", null)
+            .setOnDismissListener { pairingResultDialogShowing = false }
+            .show()
+    }
+
     private fun developerOptionsEnabled(): Boolean = runCatching {
         Settings.Global.getInt(contentResolver, "development_settings_enabled", 0) == 1
     }.getOrDefault(false)
+
+    private fun openDeveloperOptions() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
+    }
 
     private fun promptPairingCode() {
         val input = EditText(this).apply {
@@ -946,5 +1072,10 @@ class MainActivity : ComponentActivity() {
 
     private fun sha256(value: String): String =
         MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    @Suppress("DEPRECATION")
+    private fun appVersionLabel(): String = runCatching {
+        "v${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
+    }.getOrDefault("RideHelper")
 
 }

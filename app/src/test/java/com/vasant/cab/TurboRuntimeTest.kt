@@ -239,4 +239,13 @@ class TurboRuntimeTest {
         assertTrue(AuthValidator.checkDeviceBinding("dev-a", "dev-a"))
         assertFalse(AuthValidator.checkDeviceBinding("dev-a", "dev-b"))
     }
+
+    @Test
+    fun appUpdaterVersionComparisonHandlesSemverTags() {
+        assertTrue(com.vasant.cab.update.AppUpdater.isNewerVersion("v2.4", "2.3"))
+        assertTrue(com.vasant.cab.update.AppUpdater.isNewerVersion("v2.3.1", "2.3"))
+        assertTrue(com.vasant.cab.update.AppUpdater.isNewerVersion("3.0", "2.9.9"))
+        assertFalse(com.vasant.cab.update.AppUpdater.isNewerVersion("v2.3", "2.3"))
+        assertFalse(com.vasant.cab.update.AppUpdater.isNewerVersion("v2.2", "2.3"))
+    }
 }

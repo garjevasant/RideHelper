@@ -140,6 +140,7 @@ class LoginActivity : AppCompatActivity() {
             is LoginOutcome.Success -> {
                 setLoading(false, null)
                 AuthSession.save(this, outcome.user)
+                AuthSession.savePhotoUrl(this, FirebaseAuth.getInstance().currentUser?.photoUrl?.toString())
                 Toast.makeText(this, "Welcome, ${outcome.user.username}!", Toast.LENGTH_SHORT).show()
                 openMain()
             }

@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private var selectedProStartAt: Long = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
+    private var selectedProPlan: ProPlan = ProPlans.defaultPlan()
     private val reminderPrefs by lazy { getSharedPreferences("pro_reminders", MODE_PRIVATE) }
     private val accountRevokedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -140,11 +141,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindState() {
         val displayUser = AuthSession.username(this)
+        val firstName = displayUser.trim().split(Regex("\\s+")).firstOrNull()?.takeIf { it.isNotBlank() } ?: "Driver"
         val userEmail = AuthSession.email(this)
-        b.welcomeTitle.text = getString(R.string.welcome_driver_fmt, displayUser)
+        b.welcomeTitle.text = getString(R.string.welcome_driver_fmt, firstName)
         b.welcomeSubtitle.text = userEmail.ifBlank { getString(R.string.subtitle_smart_cab) }
         b.signedInAccountText.text = if (userEmail.isNotBlank()) getString(R.string.signed_in_as_fmt, displayUser, userEmail) else ""
         b.appVersionText.text = appVersionLabel()
+        loadHeaderProfilePhoto()
 
         val fareInt = TurboRuntime.minFare.toInt().toString()
         b.dashboardMinFare.setText(fareInt)
@@ -442,6 +445,11 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         dialog.setCancelable(true)
 
+        dialog.findViewById<TextView>(R.id.upiPayBadge).text =
+            "PRO ACTIVATION  •  ${selectedProPlan.label.uppercase(Locale.getDefault())} · ₹${selectedProPlan.priceRs}"
+        dialog.findViewById<TextView>(R.id.upiPayTitle).text =
+            "Pay ₹${selectedProPlan.priceRs} via UPI"
+
         val clipboard = getSystemService(android.content.ClipboardManager::class.java)
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.copyUpiIdButton).setOnClickListener {
             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", "garjevithal@ybl"))
@@ -531,25 +539,111 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadHeaderProfilePhoto() {
+        val url = AuthSession.photoUrl(this)
+        if (url.isBlank()) return
+        adminIo.execute {
+            val circleBmp = runCatching {
+                val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    instanceFollowRedirects = true
+                }
+                try {
+                    if (conn.responseCode !in 200..299) return@runCatching null
+                    val raw = conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching null
+                    val size = minOf(raw.width, raw.height).coerceAtLeast(1)
+                    val out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+                    val canvas = android.graphics.Canvas(out)
+                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                    val shader = android.graphics.BitmapShader(
+                        raw,
+                        android.graphics.Shader.TileMode.CLAMP,
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                    val matrix = android.graphics.Matrix()
+                    matrix.setTranslate(-((raw.width - size) / 2f), -((raw.height - size) / 2f))
+                    shader.setLocalMatrix(matrix)
+                    paint.shader = shader
+                    val r = size / 2f
+                    canvas.drawCircle(r, r, r, paint)
+                    out
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull() ?: return@execute
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && ::b.isInitialized) {
+                    b.headerProfileImage.setPadding(0, 0, 0, 0)
+                    b.headerProfileImage.setImageBitmap(circleBmp)
+                }
+            }
+        }
+    }
+
     private fun updateProMembershipUi() {
         val expiry = AuthSession.renewalAt(this)
         val pro = AuthSession.hasPro(this)
         val timeLeft = expiry - System.currentTimeMillis()
         val renewalWindow = pro && !AuthSession.isSuperAdmin(this) &&
             timeLeft > 0L && timeLeft <= TimeUnit.HOURS.toMillis(24)
-        b.proMembershipTitle.text = if (pro) "Ride Helper Pro Active" else "RideHelper Pro · ₹299 / 30 days"
+        b.proMembershipTitle.text = if (pro) "Ride Helper Pro Active" else "RideHelper Pro · Choose Plan"
         b.proMembershipStatus.visibility = View.VISIBLE
         b.proMembershipStatus.text = when {
             AuthSession.isSuperAdmin(this) -> "Superadmin account · full access"
             pro && renewalWindow && expiry > 0L -> "Expires On: ${formatDate(expiry)} • 12:00 AM · renew to keep Ride Helper active"
             pro && expiry > 0L -> "Expires On: ${formatDate(expiry)} • 12:00 AM"
             pro -> "Pro membership active"
-            expiry > 0L -> "Membership expired on ${formatDate(expiry)}. Pay and contact admin for renewal."
-            else -> "Get RideHelper Pro for faster trip filtering and more control. Pay ₹299 for 30 days; admin verifies payment manually, then Pro access is activated."
+            expiry > 0L -> "Membership expired on ${formatDate(expiry)}. Select a plan and pay via UPI to renew."
+            else -> "Select a plan below and pay via UPI. Admin verifies payment manually, then Pro access is activated."
         }
         val showPayment = !AuthSession.isSuperAdmin(this) && (!pro || renewalWindow)
+        b.proPlansContainer.visibility = if (showPayment) View.VISIBLE else View.GONE
         b.proPayButton.visibility = if (showPayment) View.VISIBLE else View.GONE
-        b.proPayButton.text = if (pro) "Pay now · ₹299" else "Pay ₹299 with UPI"
+        if (showPayment) {
+            renderProPlans()
+            b.proPayButton.text = if (pro) {
+                "Renew ${selectedProPlan.label} · ₹${selectedProPlan.priceRs}"
+            } else {
+                "Pay ₹${selectedProPlan.priceRs} (${selectedProPlan.label}) with UPI"
+            }
+        }
+    }
+
+    private fun renderProPlans() {
+        b.proPlansContainer.removeAllViews()
+        val dp = resources.displayMetrics.density
+        ProPlans.ALL.forEach { plan ->
+            val selected = plan.days == selectedProPlan.days
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
+                setBackgroundResource(if (selected) R.drawable.bg_clay_btn_green else R.drawable.bg_clay_pill)
+                setOnClickListener {
+                    selectedProPlan = plan
+                    updateProMembershipUi()
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = if (selected) "●  ${plan.label}" else "○  ${plan.label}"
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = "₹${plan.priceRs}"
+                setTextColor(if (selected) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#5CF29B"))
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            b.proPlansContainer.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (7 * dp).toInt()
+            })
+        }
     }
 
     private fun formatDate(time: Long): String = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(java.util.Date(time))

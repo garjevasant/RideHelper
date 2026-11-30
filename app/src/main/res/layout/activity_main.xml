@@ -18,6 +18,17 @@
         android:paddingEnd="20dp"
         android:paddingBottom="10dp">
 
+        <ImageView
+            android:id="@+id/headerProfileImage"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginEnd="12dp"
+            android:background="@drawable/bg_icon_circle"
+            android:contentDescription="Profile photo"
+            android:padding="2dp"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_color_admin" />
+
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -28,9 +39,11 @@
                 android:id="@+id/welcomeTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
                 android:text="@string/welcome_driver"
                 android:textColor="#FFFFFF"
-                android:textSize="22sp"
+                android:textSize="21sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -220,12 +233,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
                     android:background="@drawable/bg_clay_purple"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical"
                     android:padding="16dp">
                     <TextView
                         android:id="@+id/proMembershipTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:gravity="center"
                         android:text="@string/pro_title"
                         android:textColor="#FFFFFF"
                         android:textSize="17sp"
@@ -235,9 +250,17 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="5dp"
+                        android:gravity="center"
                         android:text="@string/check_membership"
                         android:textColor="#DDD6FE"
                         android:textSize="13sp" />
+                    <LinearLayout
+                        android:id="@+id/proPlansContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="vertical"
+                        android:visibility="gone" />
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/proPayButton"
                         android:layout_width="match_parent"
@@ -257,12 +280,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:background="@drawable/bg_clay_message"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical"
                     android:padding="14dp"
                     android:visibility="gone">
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:gravity="center"
                         android:text="@string/msg_from_ridehelper"
                         android:textColor="#77F3D8"
                         android:textSize="12sp"
@@ -272,6 +297,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="5dp"
+                        android:gravity="center"
                         android:textColor="#FFFFFF"
                         android:textSize="15sp" />
                 </LinearLayout>
@@ -1390,7 +1416,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="v3.9"
+                            android:text="v4.0"
                             android:textColor="#69F0AE"
                             android:textSize="11sp"
                             android:textStyle="bold" />

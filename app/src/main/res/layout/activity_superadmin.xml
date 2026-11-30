@@ -224,6 +224,9 @@
                             <TextView android:id="@+id/adminProStartText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pro starts today" android:textColor="#E9D5FF" android:textSize="12sp" />
                             <com.google.android.material.button.MaterialButton android:id="@+id/adminProStartButton" android:layout_width="wrap_content" android:layout_height="40dp" android:text="Start date" android:textAllCaps="false" app:backgroundTint="#43316E" />
                         </LinearLayout>
+                        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:scrollbars="none">
+                            <LinearLayout android:id="@+id/adminPlanButtonsRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
+                        </HorizontalScrollView>
                         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
                             <TextView android:id="@+id/adminProExpiryText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pro expires in 30 days" android:textColor="#A7F3D0" android:textSize="12sp" />
                             <com.google.android.material.button.MaterialButton android:id="@+id/adminProExpiryButton" android:layout_width="wrap_content" android:layout_height="40dp" android:text="Set expiry" android:textAllCaps="false" app:backgroundTint="#176B50" android:textColor="#FFFFFF" />

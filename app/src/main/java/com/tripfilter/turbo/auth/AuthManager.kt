@@ -60,6 +60,33 @@ object AuthValidator {
     }
 }
 
+data class ProPlan(val days: Int, val priceRs: Int, val label: String)
+
+object ProPlans {
+    val ALL = listOf(
+        ProPlan(1, 30, "1 Day"),
+        ProPlan(3, 50, "3 Days"),
+        ProPlan(7, 100, "7 Days"),
+        ProPlan(15, 180, "15 Days"),
+        ProPlan(30, 299, "30 Days")
+    )
+
+    fun defaultPlan(): ProPlan = ALL.last()
+
+    fun expiryFrom(startAt: Long, days: Int): Long {
+        val safeDays = days.coerceAtLeast(1)
+        return java.util.Calendar.getInstance().apply {
+            timeInMillis = startAt
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+            add(java.util.Calendar.DAY_OF_YEAR, safeDays)
+            add(java.util.Calendar.MILLISECOND, -1)
+        }.timeInMillis
+    }
+}
+
 object AuthSession {
     private const val PREFS = "tf_auth"
 
@@ -116,6 +143,15 @@ object AuthSession {
 
     fun isSuperAdmin(context: Context): Boolean =
         role(context).equals("superadmin", ignoreCase = true) && AuthValidator.isSuperAdmin(email(context))
+
+    fun savePhotoUrl(context: Context, url: String?) {
+        val clean = url?.trim().orEmpty()
+        if (clean.isNotBlank()) {
+            prefs(context).edit().putString("photo_url", clean).apply()
+        }
+    }
+
+    fun photoUrl(context: Context): String = prefs(context).getString("photo_url", "").orEmpty()
 
     fun renewalAt(context: Context): Long = prefs(context).getLong("pro_renewal_at", 0L)
 

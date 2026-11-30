@@ -31,8 +31,9 @@ class SuperAdminActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private var users: List<RegisteredUser> = emptyList()
     private var editingUser: RegisteredUser? = null
+    private var selectedProDays: Int = 30
     private var selectedProStartAt: Long = midnightNow()
-    private var selectedProExpiryAt: Long = defaultProExpiry(selectedProStartAt)
+    private var selectedProExpiryAt: Long = ProPlans.expiryFrom(selectedProStartAt, 30)
     private var selectedTab = R.id.admin_nav_dashboard
     private var changingTab = false
     private var confirmedBookings: List<FirebaseUserRepo.BookingSummary> = emptyList()
@@ -91,10 +92,11 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminProStartButton.setOnClickListener {
             chooseDate(selectedProStartAt) {
                 selectedProStartAt = it
-                selectedProExpiryAt = defaultProExpiry(it)
+                selectedProExpiryAt = ProPlans.expiryFrom(it, selectedProDays)
                 updateProStartText()
             }
         }
+        renderAdminPlanChips()
         b.adminProExpiryButton.setOnClickListener {
             chooseDate(selectedProExpiryAt) {
                 selectedProExpiryAt = endOfDay(it)
@@ -248,7 +250,7 @@ class SuperAdminActivity : AppCompatActivity() {
             val rowOne = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val rowTwo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             addAction(rowOne, "Edit") { beginEdit(user) }
-            addAction(rowOne, "Renew 30d") { setMembership(user, null) }
+            addAction(rowOne, "Renew plan") { showPlanPickerForUser(user) }
             addAction(rowTwo, "Set expiry") {
                 chooseDate(user.renewalAt.takeIf { it > 0 } ?: System.currentTimeMillis()) { setMembership(user, it) }
             }
@@ -361,8 +363,9 @@ class SuperAdminActivity : AppCompatActivity() {
 
     private fun clearForm() {
         editingUser = null
+        selectedProDays = 30
         selectedProStartAt = midnightNow()
-        selectedProExpiryAt = defaultProExpiry(selectedProStartAt)
+        selectedProExpiryAt = ProPlans.expiryFrom(selectedProStartAt, selectedProDays)
         b.adminUserFormTitle.text = "Create driver account"
         b.adminNameInput.setText("")
         b.adminEmailInput.setText("")
@@ -378,9 +381,55 @@ class SuperAdminActivity : AppCompatActivity() {
         updateProStartText()
     }
 
+    private fun renderAdminPlanChips() {
+        b.adminPlanButtonsRow.removeAllViews()
+        ProPlans.ALL.forEach { plan ->
+            val selected = plan.days == selectedProDays
+            val chip = MaterialButton(this).apply {
+                text = "${plan.days}d · ₹${plan.priceRs}"
+                isAllCaps = false
+                textSize = 11f
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(dp(10), 0, dp(10), 0)
+                minWidth = 0
+                setBackgroundResource(if (selected) R.drawable.bg_clay_btn_green else R.drawable.bg_clay_pill)
+                backgroundTintList = null
+                setOnClickListener {
+                    selectedProDays = plan.days
+                    selectedProExpiryAt = ProPlans.expiryFrom(selectedProStartAt, plan.days)
+                    renderAdminPlanChips()
+                    updateProStartText()
+                }
+            }
+            b.adminPlanButtonsRow.addView(chip, LinearLayout.LayoutParams(-2, dp(36)).apply {
+                rightMargin = dp(6)
+            })
+        }
+    }
+
+    private fun showPlanPickerForUser(user: RegisteredUser) {
+        val labels = ProPlans.ALL.map { "${it.label} · ₹${it.priceRs}" }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Activate Pro plan for ${user.username}")
+            .setItems(labels) { _, which ->
+                val plan = ProPlans.ALL[which]
+                val start = midnightNow()
+                val expiry = ProPlans.expiryFrom(start, plan.days)
+                withToken { token -> io.execute {
+                    val error = FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
+                    runOnUiThread {
+                        toast(error ?: "${plan.label} (₹${plan.priceRs}) activated for ${user.email}")
+                        refreshUsers()
+                    }
+                } }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun updateProStartText() {
         b.adminProStartText.text = "Pro starts ${date(selectedProStartAt)}"
-        b.adminProExpiryText.text = "Pro expires ${date(selectedProExpiryAt)}"
+        b.adminProExpiryText.text = "Pro expires ${date(selectedProExpiryAt)} ($selectedProDays days)"
     }
 
     private fun setMembership(user: RegisteredUser, chosenExpiry: Long?) {
@@ -721,10 +770,7 @@ class SuperAdminActivity : AppCompatActivity() {
         container.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
     }
     private fun midnightNow() = dayStart(System.currentTimeMillis())
-    private fun defaultProExpiry(start: Long): Long = Calendar.getInstance().apply {
-        timeInMillis = start
-        add(Calendar.DAY_OF_YEAR, 29)
-    }.timeInMillis.let(::endOfDay)
+    private fun defaultProExpiry(start: Long): Long = ProPlans.expiryFrom(start, selectedProDays)
     private fun endOfDay(time: Long): Long = Calendar.getInstance().apply {
         timeInMillis = dayStart(time)
         add(Calendar.DAY_OF_YEAR, 1)

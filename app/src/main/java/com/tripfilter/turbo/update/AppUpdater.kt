@@ -92,8 +92,15 @@ object AppUpdater {
 
                 val json = JSONObject(body)
                 val tag = json.optString("tag_name", "v$localVersion").ifBlank { "v$localVersion" }
-                val notes = json.optString("body", "").trim()
-                    .ifBlank { "New Ride Helper release with latest improvements and stability fixes." }
+                val rawBody = json.optString("body", "").trim()
+                val notes = if (rawBody.isBlank() ||
+                    rawBody.contains("github", ignoreCase = true) ||
+                    rawBody.contains("clay", ignoreCase = true)
+                ) {
+                    "A new version of Ride Helper is ready.\nTap Download & Install to update."
+                } else {
+                    rawBody
+                }
                 val assets = json.optJSONArray("assets")
                 var apkUrl = ""
                 var apkSize = 0L

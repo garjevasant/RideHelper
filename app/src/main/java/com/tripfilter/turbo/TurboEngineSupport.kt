@@ -15,6 +15,7 @@ object DriverApps {
             TurboRuntime.UBER -> "Uber"
             TurboRuntime.RAPIDO -> "Rapido"
             TurboRuntime.BHARAT_TAXI -> "BharatTaxi"
+            TurboRuntime.BHARAT_TAXI_LEGACY -> "BharatTaxi"
             else -> null
         }
     }
@@ -177,8 +178,9 @@ object UberIds {
 
     fun kindScore(id: String?, text: String?, desc: String?): Int {
         val joined = join(id, text, desc)
-        if (REJECT.any { joined.contains(it) } || joined.contains(JOB_BOARD)) return 0
-        if (TIMED.any { joined.contains(it) } || joined.contains(DISPATCH)) return 80
+        if (REJECT.any { joined.contains(it) }) return 0
+        if (joined.contains(DISPATCH) || TIMED.any { joined.contains(it) }) return 80
+        if (joined.contains(JOB_BOARD)) return 75
         return if (UPFRONT.any { joined.contains(it) }) 70 else 0
     }
 

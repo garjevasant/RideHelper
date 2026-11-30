@@ -1195,7 +1195,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Check for new Ride Helper updates and install directly inside the app."
+                        android:text="Check for the latest Ride Helper update."
                         android:textColor="#CBD5E1"
                         android:textSize="12sp" />
 
@@ -1301,7 +1301,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="v2.4"
+                            android:text="v2.5"
                             android:textColor="#69F0AE"
                             android:textSize="11sp"
                             android:textStyle="bold" />

@@ -429,8 +429,11 @@ open class TripAccessibilityService : AccessibilityService() {
 
     private fun fastExtractFare(root: AccessibilityNodeInfo): Double {
         val rupees = runCatching { root.findAccessibilityNodeInfosByText("₹") }.getOrNull().orEmpty()
-        if (rupees.isEmpty() || rupees.size > 6) return -1.0
-        for (node in rupees) {
+        val candidates = if (rupees.isNotEmpty()) rupees else {
+            runCatching { root.findAccessibilityNodeInfosByText("Rs") }.getOrNull().orEmpty()
+        }
+        if (candidates.isEmpty() || candidates.size > 12) return -1.0
+        for (node in candidates) {
             val txt = nodeText(node).trim()
             if (txt.equals("₹")) {
                 val parent = node.parent ?: continue
@@ -499,6 +502,7 @@ open class TripAccessibilityService : AccessibilityService() {
             var bestScore = -1
             var bestUber: AccessibilityNodeInfo? = null
             for (node in scan.nodes) {
+                if (!node.isVisibleToUser || !node.isEnabled) continue
                 val id = node.viewIdResourceName ?: continue
                 val score = UberIds.score(
                     id,
@@ -533,7 +537,7 @@ open class TripAccessibilityService : AccessibilityService() {
 
         val keywords = TurboRuntime.effectiveKeywordsFor(pkg)
         val extraWords = arrayOf(
-            "accept", "match", "confirm", "स्वीकार", "स्वीकारा", "स्वीकार करा",
+            "accept", "accept ride", "match", "confirm", "स्वीकार", "स्वीकारा", "स्वीकार करा",
             "स्वीकार करें", "स्वीकरणे", "मॅच", "मैच", "मॅच करा", "मैच करें",
             "एक्सेप्ट", "मेच", "मॉच", "पुष्टी"
         )
@@ -611,7 +615,7 @@ open class TripAccessibilityService : AccessibilityService() {
     private fun clickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         var cur: AccessibilityNodeInfo? = node
         var hops = 0
-        while (cur != null && hops < 4) {
+        while (cur != null && hops < 6) {
             if (cur.isClickable) return cur
             cur = cur.parent
             hops++
@@ -1340,8 +1344,13 @@ open class TripAccessibilityService : AccessibilityService() {
         val searchWords = LinkedHashSet<String>()
         learnedWord[pkg]?.let { searchWords.add(it) }
         searchWords.add("Accept")
+        searchWords.add("Accept Ride")
+        searchWords.add("Confirm")
+        searchWords.add("Match")
         searchWords.add("स्वीकार")
         searchWords.add("स्वीकारा")
+        searchWords.add("स्वीकार करें")
+        acceptWords.forEach { if (it.isNotBlank()) searchWords.add(it.trim()) }
 
         var btn: AccessibilityNodeInfo? = null
         for (word in searchWords) {
@@ -1355,10 +1364,9 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         if (btn == null) return false
 
-        val fare = fastExtractFare(root)
-        if (fare < 0.0) return false
-
         val parsedFull = RideParser.parse(scanRoot(root).texts, acceptWords)
+        val fare = if (parsedFull.fare >= 0.0) parsedFull.fare else fastExtractFare(root)
+        if (fare < 0.0) return false
         val trip = if (parsedFull.fare >= 0.0) parsedFull else parsedFull.copy(fare = fare)
         val tripKey = "BharatTaxi:${trip.fare.toInt()}:${trip.pickupKm}:${trip.tripKm}"
         if (!TurboRuntime.shouldAccept(pkg, trip.fare, trip.pickupKm, trip.airport, trip.longTrip, trip.surge, trip.displayedFarePerKm)) {

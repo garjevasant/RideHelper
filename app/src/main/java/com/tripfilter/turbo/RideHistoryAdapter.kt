@@ -35,11 +35,21 @@ class RideHistoryAdapter : RecyclerView.Adapter<RideHistoryAdapter.Holder>() {
         fun bind(item: RideEntry) {
             val ctx = b.root.context
             b.rideTime.text = fmt.format(Date(item.ts))
-            b.rideApp.text = item.app
+            val appDisplay = item.app.trim().ifBlank { "Driver" }
+            b.rideApp.text = if (appDisplay.contains("ride", ignoreCase = true)) appDisplay else "$appDisplay Ride"
             b.rideFare.text = if (item.fare >= 0) String.format(Locale.US, "₹%.0f", item.fare) else "₹—"
 
+            val lowerApp = appDisplay.lowercase(Locale.ROOT)
+            b.rideAppIcon.setImageResource(
+                when (lowerApp) {
+                    "uber" -> R.drawable.ic_app_uber
+                    "rapido" -> R.drawable.ic_app_rapido
+                    "bharattaxi" -> R.drawable.ic_app_bharattaxi
+                    else -> R.drawable.ic_app_ola
+                }
+            )
             b.rideStripe.setBackgroundResource(
-                when (item.app.lowercase(Locale.ROOT)) {
+                when (lowerApp) {
                     "uber" -> R.drawable.bg_stripe_uber
                     "rapido" -> R.drawable.bg_stripe_rapido
                     "bharattaxi" -> R.drawable.bg_stripe_bharattaxi

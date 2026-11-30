@@ -289,7 +289,7 @@ class MainActivity : ComponentActivity() {
         if (!autoPrompt) {
             b.checkUpdateButton.isEnabled = false
             b.checkUpdateButton.text = "Checking..."
-            b.updateCardMessage.text = "Checking GitHub Releases for latest version..."
+            b.updateCardMessage.text = "Checking for updates..."
         }
         AppUpdater.checkLatest(this) { result ->
             if (isFinishing || isDestroyed) return@checkLatest
@@ -301,21 +301,21 @@ class MainActivity : ComponentActivity() {
                 if (info.isNewer) {
                     b.updateCardStatusPill.text = "NEW ${info.tagName}"
                     b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
-                    b.updateCardMessage.text = "Update ${info.tagName} is ready! Tap below to download and install."
-                    b.checkUpdateButton.text = "Download & Update (${info.tagName})"
+                    b.updateCardMessage.text = "Update ${info.tagName} is available."
+                    b.checkUpdateButton.text = "Download & Install (${info.tagName})"
                     AppUpdater.showUpdateDialog(this, info)
                 } else {
                     b.updateCardStatusPill.text = "v$current"
                     b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_accent))
-                    b.updateCardMessage.text = "You are on the latest version (v$current)."
+                    b.updateCardMessage.text = "You are using the latest version (v$current)."
                     if (!autoPrompt) {
-                        Toast.makeText(this, "App is already up to date (v$current).", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "You are using the latest version (v$current).", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }.onFailure { err ->
+            }.onFailure {
                 if (!autoPrompt) {
-                    b.updateCardMessage.text = "Could not check update: ${err.localizedMessage ?: "Check internet"}"
-                    Toast.makeText(this, "Update check failed. Check internet.", Toast.LENGTH_SHORT).show()
+                    b.updateCardMessage.text = "Unable to check for updates. Please check your internet connection."
+                    Toast.makeText(this, "Unable to check for updates.", Toast.LENGTH_SHORT).show()
                 }
             }
         }

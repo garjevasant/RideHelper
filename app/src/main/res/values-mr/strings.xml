@@ -1,0 +1,122 @@
+<resources>
+    <string name="app_name">RideHelper</string>
+    <string name="accessibility_description">Ola, Uber, Rapido आणि BharatTaxi ड्रायव्हर अ‍ॅप्स मधील राइड भाड्याच्या ऑफर्स वाचते जेणेकरून ड्रायव्हर किमान भाड्यापेक्षा जास्त असलेल्या राइड्स फिल्टर आणि स्वीकारू शकतील.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">होम</string>
+    <string name="nav_rides">राइड्स</string>
+    <string name="nav_revenue">कमाई</string>
+    <string name="nav_settings">सेटिंग्ज</string>
+    <string name="nav_dashboard">डॅशबोर्ड</string>
+    <string name="admin_nav_overview">ओव्हरव्ह्यू</string>
+    <string name="admin_nav_users">युजर्स</string>
+    <string name="admin_nav_bookings">बुकिंग्ज</string>
+    <string name="admin_nav_revenue">कमाई</string>
+    <string name="admin_nav_messages">संदेश</string>
+
+    <!-- Language Mode -->
+    <string name="language_title">भाषा / Language</string>
+    <string name="language_subtitle">तुमची आवडती अ‍ॅप भाषा निवडा (English, हिन्दी, मराठी)</string>
+    <string name="language_changed_en">Language set to English</string>
+    <string name="language_changed_hi">भाषा हिन्दी में सेट हो गई है</string>
+    <string name="language_changed_mr">भाषा मराठीत सेट केली आहे</string>
+
+    <!-- Login & Registration -->
+    <string name="login_authorized_badge">अधिकृत ड्रायव्हर प्रवेश</string>
+    <string name="login_with_google">Google ने लॉगिन करा</string>
+    <string name="login_secure_app">सुरक्षित अ‍ॅप</string>
+    <string name="login_verifying">तुमचे खाते सुरक्षितपणे तपासले जात आहे</string>
+    <string name="reg_title_badge">ड्रायव्हर नोंदणी</string>
+    <string name="reg_heading">तुमचे RideHelper खाते तयार करा</string>
+    <string name="reg_subtitle">तुमची माहिती एकदा भरा. नोंदणीनंतर तुमचा डॅशबोर्ड उघडेल. ₹299 पेमेंट अ‍ॅडमिनने तपासल्याशिवाय Pro लॉक राहील.</string>
+    <string name="reg_hint_name">पूर्ण नाव</string>
+    <string name="reg_hint_email">Google ईमेल</string>
+    <string name="reg_hint_mobile">मोबाईल नंबर</string>
+    <string name="reg_hint_vehicle">गाडी नंबर (Registration No.)</string>
+    <string name="reg_submit">नोंदणी करा आणि डॅशबोर्ड उघडा</string>
+    <string name="reg_back">साइन इनवर परत जा</string>
+
+    <!-- Home / Dashboard -->
+    <string name="welcome_driver">स्वागत आहे, ड्रायव्हर</string>
+    <string name="welcome_driver_fmt">स्वागत आहे, %1$s</string>
+    <string name="subtitle_smart_cab">RIDEHELPER • स्मार्ट कॅब असिस्टंट</string>
+    <string name="status_ready">● तयार</string>
+    <string name="status_active">● सुरू</string>
+    <string name="status_paused">● थांबलेले</string>
+    <string name="min_fare_title">किमान भाडे</string>
+    <string name="active_fare_fmt">सक्रिय: ₹%1$s</string>
+    <string name="enter_min_fare_hint">किमान भाडे टाका (₹)</string>
+    <string name="btn_set">सेट करा</string>
+    <string name="ride_helper_on">Ride Helper सुरू</string>
+    <string name="ride_helper_off">Ride Helper बंद</string>
+    <string name="pro_title">RideHelper Pro</string>
+    <string name="check_membership">मेंबरशिप स्थिती तपासा</string>
+    <string name="pay_299_upi">UPI ने ₹299 भरा</string>
+    <string name="msg_from_ridehelper">RIDEHELPER कडून संदेश</string>
+
+    <!-- Rides & Revenue -->
+    <string name="rides_title">राइड्स</string>
+    <string name="your_ride_history">तुमचा राइड इतिहास</string>
+    <string name="no_rides_title">अद्याप कोणतीही राइड नोंदलेली नाही</string>
+    <string name="no_rides_sub">राइड सापडल्यानंतर तुमच्या राइड्स येथे दिसतील.</string>
+    <string name="todays_revenue">आजची कमाई</string>
+    <string name="this_week">हा आठवडा</string>
+    <string name="this_month">हा महिना</string>
+    <string name="view_in_map">नकाशात पहा</string>
+
+    <!-- Settings -->
+    <string name="driver_apps">ड्रायव्हर अ‍ॅप्स</string>
+    <string name="real_touch_helper">रियल-टच हेल्पर</string>
+    <string name="standby">स्टँडबाय</string>
+    <string name="not_paired_sub">पेअर नाही • अ‍ॅक्सेसिबिलिटी मोड सुरू</string>
+    <string name="dev_options">डेव्हलपर पर्याय</string>
+    <string name="checking_dev_status">डिव्हाइस स्थिती तपासत आहे…</string>
+    <string name="auto_hide_dev_ola">Ola साठी डेव्हलपर पर्याय ऑटो-हाइड करा</string>
+    <string name="auto_hide_dev_sub">डीफॉल्टनुसार सुरू · वायरलेस पेअरिंगनंतर लागू होते.</string>
+    <string name="dev_needed_title">ऐच्छिक रियल-टच सेटअपसाठी डेव्हलपर पर्याय आवश्यक</string>
+    <string name="dev_needed_sub">About phone → Software information → Build number वर 7 वेळा टॅप करा. RideHelper स्वतःहून डेव्हलपर पर्याय बदलणार नाही.</string>
+    <string name="open_about_phone">About phone उघडा</string>
+    <string name="pair_wireless">वायरलेस पेअर करा</string>
+    <string name="enter_code">कोड टाका</string>
+    <string name="start_helper">हेल्पर सुरू करा</string>
+    <string name="disable_anim">अ‍ॅनिमेशन बंद करा (जलद कार्ड्स)</string>
+    <string name="permissions_title">परवानग्या (Permissions)</string>
+    <string name="permissions_sub">अ‍ॅक्सेसिबिलिटी फक्त समर्थित ड्रायव्हर अ‍ॅप्सपुरती मर्यादित आहे. UPI आणि इतर अ‍ॅप्स वगळलेले आहेत.</string>
+    <string name="btn_grant">परवानगी द्या</string>
+    <string name="btn_granted">परवानगी दिली</string>
+    <string name="grant_notifications">सूचना परवानगी द्या</string>
+    <string name="btn_save_settings">सेटिंग्ज सेव्ह करा</string>
+    <string name="app_update_title">अ‍ॅप अपडेट</string>
+    <string name="app_update_sub">नवीनतम Ride Helper अपडेट तपासा.</string>
+    <string name="btn_check_update">अपडेट तपासा</string>
+    <string name="developed_by">निर्माता: Garje Vasant</string>
+    <string name="contact_number">संपर्क: 8622006644</string>
+    <string name="btn_sign_out">साइन आउट</string>
+    <string name="signed_in_as_fmt">लॉगिन: %1$s (%2$s)</string>
+
+    <!-- Dialogs -->
+    <string name="dialog_update_title">नवीन अपडेट उपलब्ध</string>
+    <string name="dialog_update_ready_title">इंस्टॉलसाठी तयार</string>
+    <string name="dialog_update_notes_default">Ride Helper चे नवीन व्हर्जन तयार आहे.\nअपडेट करण्यासाठी डाउनलोड आणि इंस्टॉल दाबा.</string>
+    <string name="dialog_update_downloading">अपडेट डाउनलोड होत आहे...</string>
+    <string name="dialog_update_preparing">डाउनलोड तयार होत आहे...</string>
+    <string name="btn_download_install">डाउनलोड आणि इंस्टॉल</string>
+    <string name="btn_downloading">डाउनलोड होत आहे...</string>
+    <string name="btn_install_now">आता इंस्टॉल करा</string>
+    <string name="btn_retry_download">पुन्हा डाउनलोड करा</string>
+    <string name="btn_skip">वगळा</string>
+    <string name="btn_later">नंतर</string>
+    <string name="dialog_upi_badge">PRO अ‍ॅक्टिव्हेशन  •  ₹299</string>
+    <string name="dialog_upi_title">UPI ने ₹299 भरा</string>
+    <string name="dialog_upi_sub">सुरक्षित पेमेंटसाठी QR स्कॅन करा किंवा UPI ID / मोबाईल कॉपी करा</string>
+    <string name="btn_download_qr">QR डाउनलोड करा</string>
+    <string name="btn_copy_upi">UPI ID कॉपी</string>
+    <string name="btn_copy_mobile">मोबाईल कॉपी</string>
+    <string name="btn_open_upi_app">UPI अ‍ॅप उघडा</string>
+    <string name="btn_close">बंद करा</string>
+    <string name="dialog_logout_title">साइन आउट करायचे?</string>
+    <string name="dialog_logout_sub">तुम्ही कधीही पुन्हा साइन इन करू शकता.</string>
+    <string name="btn_stay_signed_in">लॉगिन राहू द्या</string>
+    <string name="dialog_alert_title">खाते नोंदणीकृत नाही</string>
+    <string name="btn_try_another_account">दुसरे खाते वापरा</string>
+</resources>

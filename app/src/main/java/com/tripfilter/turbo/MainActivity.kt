@@ -403,15 +403,58 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startUpiPayment() {
-        val note = Uri.encode("RideHelper Pro 30 days")
-        val uri = Uri.parse("upi://pay?pa=garjevithal@ybl&pn=${Uri.encode("Garje Vasant")}&am=299.00&cu=INR&tn=$note")
-        val intent = Intent(Intent.ACTION_VIEW, uri)
-        runCatching {
-            startActivity(Intent.createChooser(intent, "Pay ₹299 with UPI"))
-            Toast.makeText(this, "Payment is manual. Pro activates after admin verifies the payment.", Toast.LENGTH_LONG).show()
-        }.onFailure {
-            Toast.makeText(this, "No UPI app found. Install a UPI app and try again.", Toast.LENGTH_LONG).show()
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_clay_upi_pay)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        dialog.setCancelable(true)
+
+        val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+        dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.copyUpiIdButton).setOnClickListener {
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", "garjevithal@ybl"))
+            Toast.makeText(this, "UPI ID copied: garjevithal@ybl", Toast.LENGTH_SHORT).show()
         }
+        dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.copyMobilePayButton).setOnClickListener {
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Mobile", AuthValidator.ADMIN_CONTACT))
+            Toast.makeText(this, "Mobile copied: ${AuthValidator.ADMIN_CONTACT}", Toast.LENGTH_SHORT).show()
+        }
+        dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.openUpiAppButton).setOnClickListener {
+            openInstalledUpiApp()
+        }
+        dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.closeUpiDialogButton).setOnClickListener {
+            dialog.dismiss()
+        }
+
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun openInstalledUpiApp() {
+        val upiPackages = listOf(
+            "com.phonepe.app",
+            "com.google.android.apps.nbu.paisa.user",
+            "net.one97.paytm",
+            "in.org.npci.upiapp"
+        )
+        val launchIntents = upiPackages.mapNotNull { pkg ->
+            packageManager.getLaunchIntentForPackage(pkg)
+        }
+        if (launchIntents.isEmpty()) {
+            Toast.makeText(this, "No UPI app found. Copy UPI ID and pay ₹299.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (launchIntents.size == 1) {
+            runCatching { startActivity(launchIntents.first()) }
+        } else {
+            val chooser = Intent.createChooser(launchIntents.first(), "Open UPI app to pay ₹299").apply {
+                putExtra(Intent.EXTRA_INITIAL_INTENTS, launchIntents.drop(1).toTypedArray())
+            }
+            runCatching { startActivity(chooser) }
+        }
+        Toast.makeText(this, "Pay ₹299 to garjevithal@ybl or 8622006644. Pro activates after verification.", Toast.LENGTH_LONG).show()
     }
 
     private fun updateProMembershipUi() {

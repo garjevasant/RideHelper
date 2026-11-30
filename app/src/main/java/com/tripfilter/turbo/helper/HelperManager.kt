@@ -389,8 +389,10 @@ object Helper {
 
     fun statusSummary(): String = when {
         HelperTap.available() -> "Running (${HelperTap.injectPath().ifBlank { "ready" }})"
-        pairing || phase in setOf("wrong", "error", "startfail", "starting") ->
+        pairing || phase in setOf("wrong", "error", "starting") ->
             if (phaseText.isBlank()) phaseTitle.ifBlank { title } else "$phaseTitle — $phaseText"
+        phase == "startfail" ->
+            if (detail.isNotBlank()) "$title — $detail" else phaseText.ifBlank { title }
         else -> if (detail.isBlank()) title else "$title — $detail"
     }
 
@@ -779,8 +781,8 @@ object Helper {
             setPhase(ST_STARTING, "Paired ✓ Starting helper...", "Starting real-touch helper...")
             nextStartAt = 0L
             var started = false
-            for (i in 0..1) {
-                if (i > 0) Thread.sleep(1500L)
+            for (i in 0..2) {
+                if (i > 0) Thread.sleep(if (i == 1) 1800L else 2500L)
                 started = startNow(i > 0)
                 if (started) break
             }

@@ -415,8 +415,8 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "UPI ID copied: garjevithal@ybl", Toast.LENGTH_SHORT).show()
         }
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.copyMobilePayButton).setOnClickListener {
-            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Mobile", AuthValidator.ADMIN_CONTACT))
-            Toast.makeText(this, "Mobile copied: ${AuthValidator.ADMIN_CONTACT}", Toast.LENGTH_SHORT).show()
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Mobile", "9422737984"))
+            Toast.makeText(this, "Mobile copied: 9422737984", Toast.LENGTH_SHORT).show()
         }
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.openUpiAppButton).setOnClickListener {
             openInstalledUpiApp()
@@ -437,10 +437,19 @@ class MainActivity : ComponentActivity() {
             "com.phonepe.app",
             "com.google.android.apps.nbu.paisa.user",
             "net.one97.paytm",
-            "in.org.npci.upiapp"
+            "in.org.npci.upiapp",
+            "com.dreamplug.androidapp",
+            "in.amazon.mShop.android.shopping"
         )
         val launchIntents = upiPackages.mapNotNull { pkg ->
             packageManager.getLaunchIntentForPackage(pkg)
+        }.toMutableList()
+        if (launchIntents.isEmpty()) {
+            val upiQuery = Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay"))
+            val resolved = packageManager.queryIntentActivities(upiQuery, 0)
+            resolved.mapNotNull { info ->
+                packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)
+            }.forEach { launchIntents.add(it) }
         }
         if (launchIntents.isEmpty()) {
             Toast.makeText(this, "No UPI app found. Copy UPI ID and pay ₹299.", Toast.LENGTH_LONG).show()
@@ -454,7 +463,7 @@ class MainActivity : ComponentActivity() {
             }
             runCatching { startActivity(chooser) }
         }
-        Toast.makeText(this, "Pay ₹299 to garjevithal@ybl or 8622006644. Pro activates after verification.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Pay ₹299 to garjevithal@ybl or 9422737984. Pro activates after verification.", Toast.LENGTH_LONG).show()
     }
 
     private fun updateProMembershipUi() {

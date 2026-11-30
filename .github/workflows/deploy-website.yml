@@ -4,7 +4,10 @@ on:
   push:
     branches: ["main", "master"]
     paths:
-      - "website/**"
+      - "index.html"
+      - "app.js"
+      - "styles.css"
+      - "assets/**"
       - ".github/workflows/deploy-website.yml"
   workflow_dispatch:
 
@@ -31,7 +34,7 @@ jobs:
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./website
+          path: .
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

@@ -84,10 +84,23 @@ class LoginActivity : ComponentActivity() {
                 googleLauncher.launch(googleClient.signInIntent)
             }
         }
+
+        val currentLang = LocaleHelper.currentLanguage(this)
+        val langButtons = listOf(
+            b.loginLangEn to LocaleHelper.LANG_EN,
+            b.loginLangHi to LocaleHelper.LANG_HI,
+            b.loginLangMr to LocaleHelper.LANG_MR
+        )
+        langButtons.forEach { (btn, code) ->
+            btn.setBackgroundResource(if (currentLang == code) R.drawable.bg_clay_btn_green else R.drawable.bg_clay_pill)
+            btn.setOnClickListener {
+                LocaleHelper.setLanguage(this, code)
+            }
+        }
     }
 
     private fun firebaseSignInAndVerify(googleIdToken: String, email: String, displayName: String) {
-        setLoading(true, "VERIFYING YOUR ACCOUNT SECURELY")
+        setLoading(true, getString(R.string.login_verifying))
         val cred = GoogleAuthProvider.getCredential(googleIdToken, null)
         FirebaseAuth.getInstance().signInWithCredential(cred)
             .addOnSuccessListener {

@@ -28,7 +28,7 @@
                 android:id="@+id/welcomeTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Welcome, Driver"
+                android:text="@string/welcome_driver"
                 android:textColor="#FFFFFF"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -38,7 +38,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:letterSpacing="0.06"
-                android:text="RIDEHELPER • SMART CAB ASSISTANT"
+                android:text="@string/subtitle_smart_cab"
                 android:textColor="#A5B4FC"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -52,7 +52,7 @@
             android:paddingTop="6dp"
             android:paddingEnd="12dp"
             android:paddingBottom="6dp"
-            android:text="● READY"
+            android:text="@string/status_ready"
             android:textColor="#5CF29B"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -104,7 +104,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:layout_marginStart="10dp"
-                            android:text="Minimum Fare"
+                            android:text="@string/min_fare_title"
                             android:textColor="#FFFFFF"
                             android:textSize="18sp"
                             android:textStyle="bold" />
@@ -137,7 +137,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:layout_marginEnd="10dp"
-                            android:hint="Enter minimum fare (₹)"
+                            android:hint="@string/enter_min_fare_hint"
                             android:textColorHint="#CBD5E1"
                             app:boxBackgroundColor="#280B132B"
                             app:boxCornerRadiusBottomEnd="16dp"
@@ -163,7 +163,7 @@
                             android:layout_height="56dp"
                             android:minWidth="92dp"
                             android:background="@drawable/bg_clay_btn_green"
-                            android:text="Set"
+                            android:text="@string/btn_set"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textSize="16sp"
@@ -198,7 +198,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginStart="14dp"
-                        android:text="Ride Helper OFF"
+                        android:text="@string/ride_helper_off"
                         android:maxLines="2"
                         android:ellipsize="end"
                         android:textColor="#FFFFFF"
@@ -226,7 +226,7 @@
                         android:id="@+id/proMembershipTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="RideHelper Pro"
+                        android:text="@string/pro_title"
                         android:textColor="#FFFFFF"
                         android:textSize="17sp"
                         android:textStyle="bold" />
@@ -235,7 +235,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="5dp"
-                        android:text="Check membership status"
+                        android:text="@string/check_membership"
                         android:textColor="#DDD6FE"
                         android:textSize="13sp" />
                     <com.google.android.material.button.MaterialButton
@@ -244,7 +244,7 @@
                         android:layout_height="48dp"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_clay_btn_green"
-                        android:text="Pay ₹299 with UPI"
+                        android:text="@string/pay_299_upi"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textStyle="bold"
@@ -263,7 +263,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="MESSAGE FROM RIDEHELPER"
+                        android:text="@string/msg_from_ridehelper"
                         android:textColor="#77F3D8"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -318,7 +318,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Rides"
+                            android:text="@string/rides_title"
                             android:textColor="#FFFFFF"
                             android:textSize="22sp"
                             android:textStyle="bold" />
@@ -326,7 +326,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Your ride history"
+                            android:text="@string/your_ride_history"
                             android:textColor="#A5B4FC"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -355,7 +355,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:gravity="center"
-                        android:text="No rides captured yet"
+                        android:text="@string/no_rides_title"
                         android:textColor="#FFFFFF"
                         android:textSize="16sp"
                         android:textStyle="bold" />
@@ -365,7 +365,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:gravity="center"
-                        android:text="Your rides will appear here after they are detected."
+                        android:text="@string/no_rides_sub"
                         android:textColor="#CBD5E1"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -420,7 +420,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
                             android:letterSpacing="0.10"
-                            android:text="TODAY'S REVENUE"
+                            android:text="@string/todays_revenue"
                             android:textColor="#E9D5FF"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -460,7 +460,7 @@
                         android:orientation="vertical"
                         android:padding="18dp">
 
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="This week" android:textColor="#BAE6FD" android:textSize="12sp" android:textStyle="bold"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/this_week" android:textColor="#BAE6FD" android:textSize="12sp" android:textStyle="bold"/>
                         <TextView android:id="@+id/revenueWeek" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="₹0" android:textColor="#5CF29B" android:textSize="22sp" android:textStyle="bold"/>
                     </LinearLayout>
 
@@ -473,7 +473,7 @@
                         android:orientation="vertical"
                         android:padding="18dp">
 
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="This month" android:textColor="#FDE68A" android:textSize="12sp" android:textStyle="bold"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/this_month" android:textColor="#FDE68A" android:textSize="12sp" android:textStyle="bold"/>
                         <TextView android:id="@+id/revenueMonth" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="₹0" android:textColor="#FACC15" android:textSize="22sp" android:textStyle="bold"/>
                     </LinearLayout>
                 </LinearLayout>
@@ -519,6 +519,95 @@
                     <com.google.android.material.textfield.TextInputEditText android:id="@+id/keywords" android:layout_width="match_parent" android:layout_height="wrap_content"/>
                 </LinearLayout>
 
+                <!-- LANGUAGE MODE CARD -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_clay_surface"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:src="@drawable/ic_settings"
+                            app:tint="#77F3D8" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:text="@string/language_title"
+                            android:textColor="#FFFFFF"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/language_subtitle"
+                        android:textColor="#CBD5E1"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/langEnButton"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_clay_pill"
+                            android:text="English"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            app:backgroundTint="@null" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/langHiButton"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_clay_pill"
+                            android:text="हिन्दी"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            app:backgroundTint="@null" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/langMrButton"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_clay_pill"
+                            android:text="मराठी"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            app:backgroundTint="@null" />
+                    </LinearLayout>
+                </LinearLayout>
+
                 <!-- APPS CARD -->
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -543,7 +632,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
-                            android:text="Driver Apps"
+                            android:text="@string/driver_apps"
                             android:textColor="#FFFFFF"
                             android:textSize="17sp"
                             android:textStyle="bold" />
@@ -608,7 +697,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:layout_marginStart="10dp"
-                            android:text="Real-Touch Helper"
+                            android:text="@string/real_touch_helper"
                             android:textColor="#FFFFFF"
                             android:textSize="17sp"
                             android:textStyle="bold" />
@@ -622,7 +711,7 @@
                             android:paddingTop="4dp"
                             android:paddingEnd="10dp"
                             android:paddingBottom="4dp"
-                            android:text="STANDBY"
+                            android:text="@string/standby"
                             android:textColor="#FACC15"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -636,7 +725,7 @@
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_hero_msg"
                         android:padding="10dp"
-                        android:text="Not paired • using Accessibility fallback"
+                        android:text="@string/not_paired_sub"
                         android:textColor="#FDE047"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -670,7 +759,7 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Developer options"
+                                android:text="@string/dev_options"
                                 android:textColor="@color/turbo_text"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -679,7 +768,7 @@
                                 android:id="@+id/helperDeveloperStatusText"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Checking device status…"
+                                android:text="@string/checking_dev_status"
                                 android:textColor="@color/turbo_text_dim"
                                 android:textSize="11sp" />
                         </LinearLayout>
@@ -716,7 +805,7 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Auto-hide Developer option for Ola"
+                                android:text="@string/auto_hide_dev_ola"
                                 android:textColor="@color/turbo_text"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
@@ -724,7 +813,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="3dp"
-                                android:text="ON by default · applies after successful wireless pairing."
+                                android:text="@string/auto_hide_dev_sub"
                                 android:textColor="@color/turbo_text_dim"
                                 android:textSize="11sp" />
                         </LinearLayout>
@@ -748,7 +837,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Developer options needed for optional Real-Touch setup"
+                            android:text="@string/dev_needed_title"
                             android:textColor="#FFFFFF"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -757,7 +846,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="5dp"
-                            android:text="About phone → Software information → tap Build number 7 times. RideHelper will not switch Developer options for you."
+                            android:text="@string/dev_needed_sub"
                             android:textColor="#FDE68A"
                             android:textSize="12sp" />
                         <com.google.android.material.button.MaterialButton
@@ -765,7 +854,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="42dp"
                             android:layout_marginTop="8dp"
-                            android:text="Open About phone"
+                            android:text="@string/open_about_phone"
                             android:textAllCaps="false"
                             app:backgroundTint="#43316E" />
                     </LinearLayout>
@@ -783,7 +872,7 @@
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:background="@drawable/bg_clay_btn_blue"
-                            android:text="Pair wireless"
+                            android:text="@string/pair_wireless"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textStyle="bold"
@@ -796,7 +885,7 @@
                             android:layout_weight="1"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_clay_btn_blue"
-                            android:text="Enter code"
+                            android:text="@string/enter_code"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textStyle="bold"
@@ -809,7 +898,7 @@
                         android:layout_height="48dp"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_clay_btn_green"
-                        android:text="Start helper"
+                        android:text="@string/start_helper"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textStyle="bold"
@@ -823,7 +912,7 @@
                         android:background="#4093C5FD" />
 
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="6dp">
-                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Disable animations (faster cards)" android:textColor="#E2E8F0" android:textSize="13sp"/>
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/disable_anim" android:textColor="#E2E8F0" android:textSize="13sp"/>
                         <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/disableAnimSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
                     </LinearLayout>
                 </LinearLayout>
@@ -1103,7 +1192,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
-                            android:text="Permissions"
+                            android:text="@string/permissions_title"
                             android:textColor="#FFFFFF"
                             android:textSize="17sp"
                             android:textStyle="bold" />
@@ -1113,24 +1202,24 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Accessibility is restricted to supported driver apps. UPI and other apps are excluded."
+                        android:text="@string/permissions_sub"
                         android:textColor="#CBD5E1"
                         android:textSize="12sp" />
 
                     <TextView android:id="@+id/permissionAccessibilityStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold"/>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/accessibilityButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="Grant" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
+                    <com.google.android.material.button.MaterialButton android:id="@+id/accessibilityButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="@string/btn_grant" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
 
                     <TextView android:id="@+id/permissionPostNotificationsStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold"/>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/postNotificationsButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="Grant notifications" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
+                    <com.google.android.material.button.MaterialButton android:id="@+id/postNotificationsButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="@string/grant_notifications" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
 
                     <TextView android:id="@+id/permissionNotificationStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold"/>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/notificationButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="Grant" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
+                    <com.google.android.material.button.MaterialButton android:id="@+id/notificationButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="@string/btn_grant" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
 
                     <TextView android:id="@+id/permissionOverlayStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold"/>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/overlayButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="Grant" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
+                    <com.google.android.material.button.MaterialButton android:id="@+id/overlayButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="@string/btn_grant" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
 
                     <TextView android:id="@+id/permissionBatteryStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold"/>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/batteryButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="Grant" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
+                    <com.google.android.material.button.MaterialButton android:id="@+id/batteryButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:background="@drawable/bg_clay_btn_blue" android:text="@string/btn_grant" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null"/>
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
@@ -1139,7 +1228,7 @@
                     android:layout_height="54dp"
                     android:layout_marginTop="16dp"
                     android:background="@drawable/bg_clay_btn_green"
-                    android:text="Save settings"
+                    android:text="@string/btn_save_settings"
                     android:textAllCaps="false"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
@@ -1172,7 +1261,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:layout_marginStart="10dp"
-                            android:text="App Update"
+                            android:text="@string/app_update_title"
                             android:textColor="#FFFFFF"
                             android:textSize="17sp"
                             android:textStyle="bold" />
@@ -1195,7 +1284,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Check for the latest Ride Helper update."
+                        android:text="@string/app_update_sub"
                         android:textColor="#CBD5E1"
                         android:textSize="12sp" />
 
@@ -1205,7 +1294,7 @@
                         android:layout_height="48dp"
                         android:layout_marginTop="12dp"
                         android:background="@drawable/bg_clay_btn_blue"
-                        android:text="Check for Update"
+                        android:text="@string/btn_check_update"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textSize="14sp"
@@ -1227,7 +1316,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Developed by Garje Vasant"
+                        android:text="@string/developed_by"
                         android:textColor="#FFFFFF"
                         android:textSize="15sp"
                         android:textStyle="bold" />
@@ -1257,7 +1346,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="6dp"
-                            android:text="Contact: 8622006644"
+                            android:text="@string/contact_number"
                             android:textColor="#5CF29B"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -1291,7 +1380,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="6dp"
-                            android:text="SECURE APP"
+                            android:text="@string/login_secure_app"
                             android:textColor="#FFFFFF"
                             android:textSize="10sp"
                             android:textStyle="bold" />
@@ -1301,7 +1390,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="v3.7"
+                            android:text="v3.8"
                             android:textColor="#69F0AE"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -1313,7 +1402,7 @@
                         android:layout_height="40dp"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_clay_btn_coral"
-                        android:text="Sign out"
+                        android:text="@string/btn_sign_out"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textSize="12sp"

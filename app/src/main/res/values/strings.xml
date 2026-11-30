@@ -2,4 +2,122 @@
     <string name="app_name">RideHelper</string>
     <string name="accessibility_target_packages">com.olacabs.oladriver,com.ubercab.driver,com.rapido.rider,in.mobility.bharattaxidriver,in.bharattaxi.driver</string>
     <string name="accessibility_description">Reads ride fare offers in Ola, Uber, Rapido, and BharatTaxi driver apps so drivers can filter and accept rides above their minimum fare.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_rides">Rides</string>
+    <string name="nav_revenue">Revenue</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="admin_nav_overview">Overview</string>
+    <string name="admin_nav_users">Users</string>
+    <string name="admin_nav_bookings">Bookings</string>
+    <string name="admin_nav_revenue">Revenue</string>
+    <string name="admin_nav_messages">Messages</string>
+
+    <!-- Language Mode -->
+    <string name="language_title">Language / भाषा</string>
+    <string name="language_subtitle">Choose your preferred app language (English, हिन्दी, मराठी)</string>
+    <string name="language_changed_en">Language set to English</string>
+    <string name="language_changed_hi">भाषा हिन्दी में सेट हो गई है</string>
+    <string name="language_changed_mr">भाषा मराठीत सेट केली आहे</string>
+
+    <!-- Login & Registration -->
+    <string name="login_authorized_badge">AUTHORIZED DRIVER ACCESS</string>
+    <string name="login_with_google">Login with Google</string>
+    <string name="login_secure_app">SECURE APP</string>
+    <string name="login_verifying">VERIFYING YOUR ACCOUNT SECURELY</string>
+    <string name="reg_title_badge">DRIVER REGISTRATION</string>
+    <string name="reg_heading">Create your RideHelper account</string>
+    <string name="reg_subtitle">Enter your details once. Your dashboard opens after registration. Pro membership stays locked until your ₹299 payment is manually verified by admin.</string>
+    <string name="reg_hint_name">Full name</string>
+    <string name="reg_hint_email">Google email</string>
+    <string name="reg_hint_mobile">Mobile number</string>
+    <string name="reg_hint_vehicle">Vehicle registration number</string>
+    <string name="reg_submit">Register and open dashboard</string>
+    <string name="reg_back">Back to sign in</string>
+
+    <!-- Home / Dashboard -->
+    <string name="welcome_driver">Welcome, Driver</string>
+    <string name="welcome_driver_fmt">Welcome, %1$s</string>
+    <string name="subtitle_smart_cab">RIDEHELPER • SMART CAB ASSISTANT</string>
+    <string name="status_ready">● READY</string>
+    <string name="status_active">● ACTIVE</string>
+    <string name="status_paused">● PAUSED</string>
+    <string name="min_fare_title">Minimum Fare</string>
+    <string name="active_fare_fmt">Active: ₹%1$s</string>
+    <string name="enter_min_fare_hint">Enter minimum fare (₹)</string>
+    <string name="btn_set">Set</string>
+    <string name="ride_helper_on">Ride Helper ON</string>
+    <string name="ride_helper_off">Ride Helper OFF</string>
+    <string name="pro_title">RideHelper Pro</string>
+    <string name="check_membership">Check membership status</string>
+    <string name="pay_299_upi">Pay ₹299 with UPI</string>
+    <string name="msg_from_ridehelper">MESSAGE FROM RIDEHELPER</string>
+
+    <!-- Rides & Revenue -->
+    <string name="rides_title">Rides</string>
+    <string name="your_ride_history">Your ride history</string>
+    <string name="no_rides_title">No rides captured yet</string>
+    <string name="no_rides_sub">Your rides will appear here after they are detected.</string>
+    <string name="todays_revenue">TODAY\'S REVENUE</string>
+    <string name="this_week">This week</string>
+    <string name="this_month">This month</string>
+    <string name="view_in_map">View in map</string>
+
+    <!-- Settings -->
+    <string name="driver_apps">Driver Apps</string>
+    <string name="real_touch_helper">Real-Touch Helper</string>
+    <string name="standby">STANDBY</string>
+    <string name="not_paired_sub">Not paired • using Accessibility fallback</string>
+    <string name="dev_options">Developer options</string>
+    <string name="checking_dev_status">Checking device status…</string>
+    <string name="auto_hide_dev_ola">Auto-hide Developer option for Ola</string>
+    <string name="auto_hide_dev_sub">ON by default · applies after successful wireless pairing.</string>
+    <string name="dev_needed_title">Developer options needed for optional Real-Touch setup</string>
+    <string name="dev_needed_sub">About phone → Software information → tap Build number 7 times. RideHelper will not switch Developer options for you.</string>
+    <string name="open_about_phone">Open About phone</string>
+    <string name="pair_wireless">Pair wireless</string>
+    <string name="enter_code">Enter code</string>
+    <string name="start_helper">Start helper</string>
+    <string name="disable_anim">Disable animations (faster cards)</string>
+    <string name="permissions_title">Permissions</string>
+    <string name="permissions_sub">Accessibility is restricted to supported driver apps. UPI and other apps are excluded.</string>
+    <string name="btn_grant">Grant</string>
+    <string name="btn_granted">Granted</string>
+    <string name="grant_notifications">Grant notifications</string>
+    <string name="btn_save_settings">Save settings</string>
+    <string name="app_update_title">App Update</string>
+    <string name="app_update_sub">Check for the latest Ride Helper update.</string>
+    <string name="btn_check_update">Check for Update</string>
+    <string name="developed_by">Developed by Garje Vasant</string>
+    <string name="contact_number">Contact: 8622006644</string>
+    <string name="btn_sign_out">Sign out</string>
+    <string name="signed_in_as_fmt">Signed in as %1$s (%2$s)</string>
+
+    <!-- Dialogs -->
+    <string name="dialog_update_title">Update Available</string>
+    <string name="dialog_update_ready_title">Ready to Install</string>
+    <string name="dialog_update_notes_default">A new version of Ride Helper is ready.\nTap Download &amp; Install to update.</string>
+    <string name="dialog_update_downloading">Downloading update...</string>
+    <string name="dialog_update_preparing">Preparing download...</string>
+    <string name="btn_download_install">Download &amp; Install</string>
+    <string name="btn_downloading">Downloading...</string>
+    <string name="btn_install_now">Install Now</string>
+    <string name="btn_retry_download">Retry Download</string>
+    <string name="btn_skip">Skip</string>
+    <string name="btn_later">Later</string>
+    <string name="dialog_upi_badge">PRO ACTIVATION  •  ₹299</string>
+    <string name="dialog_upi_title">Pay ₹299 via UPI</string>
+    <string name="dialog_upi_sub">Scan QR or copy UPI ID / Mobile to pay safely</string>
+    <string name="btn_download_qr">Download QR</string>
+    <string name="btn_copy_upi">Copy UPI ID</string>
+    <string name="btn_copy_mobile">Copy Mobile</string>
+    <string name="btn_open_upi_app">Open UPI App</string>
+    <string name="btn_close">Close</string>
+    <string name="dialog_logout_title">SIGN OUT?</string>
+    <string name="dialog_logout_sub">You can sign in again anytime.</string>
+    <string name="btn_stay_signed_in">Stay signed in</string>
+    <string name="dialog_alert_title">Account Not Registered</string>
+    <string name="btn_try_another_account">Try Another Account</string>
 </resources>

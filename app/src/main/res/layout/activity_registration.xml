@@ -23,7 +23,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="DRIVER REGISTRATION"
+                android:text="@string/reg_title_badge"
                 android:textColor="@color/turbo_accent"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -32,7 +32,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Create your RideHelper account"
+                android:text="@string/reg_heading"
                 android:textColor="@color/turbo_text"
                 android:textSize="23sp"
                 android:textStyle="bold" />
@@ -41,7 +41,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="7dp"
-                android:text="Enter your details once. Your dashboard opens after registration. Pro membership stays locked until your ₹299 payment is manually verified by admin."
+                android:text="@string/reg_subtitle"
                 android:textColor="@color/turbo_text_dim"
                 android:textSize="14sp" />
 
@@ -49,7 +49,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:hint="Full name"
+                android:hint="@string/reg_hint_name"
                 app:boxBackgroundMode="outline"
                 app:boxStrokeColor="@color/turbo_accent"
                 app:hintTextColor="@color/turbo_text_dim">
@@ -67,7 +67,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:hint="Google email"
+                android:hint="@string/reg_hint_email"
                 app:boxBackgroundMode="outline"
                 app:boxStrokeColor="@color/turbo_stroke"
                 app:hintTextColor="@color/turbo_text_dim">
@@ -84,7 +84,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:hint="Mobile number"
+                android:hint="@string/reg_hint_mobile"
                 app:boxBackgroundMode="outline"
                 app:boxStrokeColor="@color/turbo_accent"
                 app:hintTextColor="@color/turbo_text_dim">
@@ -102,7 +102,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:hint="Vehicle registration number"
+                android:hint="@string/reg_hint_vehicle"
                 app:boxBackgroundMode="outline"
                 app:boxStrokeColor="@color/turbo_accent"
                 app:hintTextColor="@color/turbo_text_dim">
@@ -130,7 +130,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
                 android:layout_marginTop="18dp"
-                android:text="Register and open dashboard"
+                android:text="@string/reg_submit"
                 android:textAllCaps="false"
                 android:textSize="15sp"
                 android:textStyle="bold"
@@ -143,7 +143,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="4dp"
-                android:text="Back to sign in"
+                android:text="@string/reg_back"
                 android:textAllCaps="false"
                 android:textColor="@color/turbo_text_dim" />
         </LinearLayout>

@@ -18,7 +18,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:gravity="center"
-        android:text="MESSAGE FROM RIDEHELPER"
+        android:text="@string/msg_from_ridehelper"
         android:textColor="#77F3D8"
         android:textSize="12sp"
         android:textStyle="bold" />

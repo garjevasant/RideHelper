@@ -288,7 +288,7 @@ object AppUpdater {
             }
             clearSkipped(activity)
             actionBtn.isEnabled = false
-            actionBtn.text = "Downloading..."
+            actionBtn.text = activity.getString(R.string.btn_downloading)
             skipBtn.isEnabled = false
             laterBtn.isEnabled = false
             progressGroup.visibility = View.VISIBLE
@@ -315,9 +315,9 @@ object AppUpdater {
                     progressBar.progress = 100
                     progressPercent.text = "100%"
                     progressStatus.text = "Download complete!"
-                    title.text = "Ready to Install"
+                    title.text = activity.getString(R.string.dialog_update_ready_title)
                     actionBtn.isEnabled = true
-                    actionBtn.text = "Install Now"
+                    actionBtn.text = activity.getString(R.string.btn_install_now)
                     skipBtn.isEnabled = true
                     laterBtn.isEnabled = true
                     installApk(activity, apkFile)
@@ -326,7 +326,7 @@ object AppUpdater {
                     progressStatus.text = "Download failed"
                     sizeText.text = errMsg
                     actionBtn.isEnabled = true
-                    actionBtn.text = "Retry Download"
+                    actionBtn.text = activity.getString(R.string.btn_retry_download)
                     skipBtn.isEnabled = true
                     laterBtn.isEnabled = true
                 }

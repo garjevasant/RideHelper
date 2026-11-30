@@ -179,7 +179,7 @@
         android:layout_width="match_parent"
         android:layout_height="40dp"
         android:layout_marginTop="10dp"
-        android:text="View in map"
+        android:text="@string/view_in_map"
         android:textAllCaps="false"
         android:textColor="@color/turbo_text"
         android:textSize="13sp"

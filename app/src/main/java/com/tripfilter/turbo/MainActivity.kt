@@ -126,14 +126,14 @@ class MainActivity : ComponentActivity() {
     private fun bindState() {
         val displayUser = AuthSession.username(this)
         val userEmail = AuthSession.email(this)
-        b.welcomeTitle.text = "Welcome, $displayUser"
-        b.welcomeSubtitle.text = userEmail.ifBlank { "RIDEHELPER • SMART CAB ASSISTANT" }
-        b.signedInAccountText.text = if (userEmail.isNotBlank()) "Signed in as $displayUser ($userEmail)" else ""
+        b.welcomeTitle.text = getString(R.string.welcome_driver_fmt, displayUser)
+        b.welcomeSubtitle.text = userEmail.ifBlank { getString(R.string.subtitle_smart_cab) }
+        b.signedInAccountText.text = if (userEmail.isNotBlank()) getString(R.string.signed_in_as_fmt, displayUser, userEmail) else ""
         b.appVersionText.text = appVersionLabel()
 
         val fareInt = TurboRuntime.minFare.toInt().toString()
         b.dashboardMinFare.setText(fareInt)
-        b.activeFareBadge.text = "Active: ₹$fareInt"
+        b.activeFareBadge.text = getString(R.string.active_fare_fmt, fareInt)
         b.masterSwitch.isChecked = TurboRuntime.enabled
 
         b.minFare.setText(fareInt)
@@ -157,6 +157,8 @@ class MainActivity : ComponentActivity() {
 
         b.historyLogs.layoutManager = LinearLayoutManager(this)
         b.historyLogs.adapter = historyAdapter
+
+        setupLanguageSelector()
 
         refreshLogs()
         refreshPermissionState()
@@ -732,14 +734,36 @@ class MainActivity : ComponentActivity() {
         if (pageId == R.id.nav_rides || pageId == R.id.nav_revenue || pageId == R.id.nav_home) refreshLogs()
     }
 
+    private fun setupLanguageSelector() {
+        val current = LocaleHelper.currentLanguage(this)
+        val buttons = listOf(
+            b.langEnButton to LocaleHelper.LANG_EN,
+            b.langHiButton to LocaleHelper.LANG_HI,
+            b.langMrButton to LocaleHelper.LANG_MR
+        )
+        buttons.forEach { (btn, code) ->
+            btn.setBackgroundResource(if (current == code) R.drawable.bg_clay_btn_green else R.drawable.bg_clay_pill)
+            btn.setOnClickListener {
+                if (LocaleHelper.setLanguage(this, code)) {
+                    val msgId = when (code) {
+                        LocaleHelper.LANG_HI -> R.string.language_changed_hi
+                        LocaleHelper.LANG_MR -> R.string.language_changed_mr
+                        else -> R.string.language_changed_en
+                    }
+                    Toast.makeText(this, getString(msgId), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     private fun refreshDashboard() {
         val permissionsReady = allPermissionsReady()
         val enabled = TurboRuntime.enabled
         val active = enabled && permissionsReady
         val titleText = when {
-            enabled && permissionsReady -> "Ride Helper ON"
-            enabled -> "Ride Helper ON (Setup)"
-            else -> "Ride Helper OFF"
+            enabled && permissionsReady -> getString(R.string.ride_helper_on)
+            enabled -> "${getString(R.string.ride_helper_on)} (Setup)"
+            else -> getString(R.string.ride_helper_off)
         }
         if (b.heroTitle.text != titleText) b.heroTitle.text = titleText
 
@@ -750,8 +774,8 @@ class MainActivity : ComponentActivity() {
         }
 
         val badgeText = when {
-            active -> "● ACTIVE"
-            permissionsReady -> "● READY"
+            active -> getString(R.string.status_active)
+            permissionsReady -> getString(R.string.status_ready)
             else -> "● SETUP"
         }
         if (b.headerBadge.text != badgeText) b.headerBadge.text = badgeText

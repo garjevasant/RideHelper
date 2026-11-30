@@ -6,6 +6,7 @@ import android.util.Log
 class TurboApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        LocaleHelper.applySavedLocale(this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             if (getSharedPreferences("turbo_settings", MODE_PRIVATE).getBoolean("crash_reporting_opt_in", false)) {

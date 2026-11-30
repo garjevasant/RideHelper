@@ -19,7 +19,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:gravity="center"
-        android:text="SIGN OUT?"
+        android:text="@string/dialog_logout_title"
         android:textColor="#FF9BAD"
         android:textSize="18sp"
         android:textStyle="bold" />
@@ -38,7 +38,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="7dp"
         android:gravity="center"
-        android:text="You can sign in again anytime."
+        android:text="@string/dialog_logout_sub"
         android:textColor="#C6CBE0"
         android:textSize="12sp" />
 
@@ -47,7 +47,7 @@
         android:layout_width="match_parent"
         android:layout_height="46dp"
         android:layout_marginTop="16dp"
-        android:text="Stay signed in"
+        android:text="@string/btn_stay_signed_in"
         android:textAllCaps="false"
         android:textColor="#E8ECFA"
         app:backgroundTint="#2A3555" />
@@ -57,7 +57,7 @@
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:layout_marginTop="8dp"
-        android:text="Sign out"
+        android:text="@string/btn_sign_out"
         android:textAllCaps="false"
         android:textColor="#FFFFFF"
         android:textStyle="bold"

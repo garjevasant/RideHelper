@@ -128,7 +128,7 @@ open class TripAccessibilityService : AccessibilityService() {
             if (prev == null || prev != rect) {
                 winBounds[id] = rect
                 synchronized(winChangedAt) { winChangedAt[id] = SystemClock.uptimeMillis() }
-                if (win.type != AccessibilityWindowInfo.TYPE_SYSTEM &&
+                if (win.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
                     win.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
                 ) {
                     val root = runCatching { win.root }.getOrNull() ?: continue
@@ -165,7 +165,7 @@ open class TripAccessibilityService : AccessibilityService() {
                         val startedNs = System.nanoTime()
                         val byPkg = LinkedHashMap<String, MutableList<AccessibilityNodeInfo>>()
                         for (win in windowList) {
-                            if (win.type == AccessibilityWindowInfo.TYPE_SYSTEM ||
+                            if (win.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
                                 win.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
                             ) continue
                             val root = runCatching { win.root }.getOrNull() ?: continue
@@ -215,6 +215,13 @@ open class TripAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         try {
             if (event == null || !TurboRuntime.enabled || TurboRuntime.pause) return
+            val eventType = event.eventType
+            if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+                if (winKickQueued.compareAndSet(false, true)) {
+                    engHandler.post(winKick)
+                }
+                return
+            }
             val pkg = event.packageName?.toString() ?: return
             if (pkg in UPI_PACKAGES) {
                 TurboRuntime.lastError = "Accessibility paused for UPI safety"
@@ -228,13 +235,6 @@ open class TripAccessibilityService : AccessibilityService() {
             }
             if (!TurboRuntime.isTarget(pkg)) return
             FloatingOverlayController.setTargetDriverAppForeground(true)
-            val eventType = event.eventType
-            if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-                if (winKickQueued.compareAndSet(false, true)) {
-                    engHandler.post(winKick)
-                }
-                return
-            }
             if (eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return
 
             @Suppress("DEPRECATION")

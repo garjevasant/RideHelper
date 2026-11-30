@@ -74,8 +74,8 @@ class SuperAdminActivity : ComponentActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderUsers()
             override fun afterTextChanged(s: Editable?) = Unit
         })
-        b.adminRefreshBookings.setOnClickListener { refreshBookings() }
-        b.adminRefreshRevenue.setOnClickListener { refreshBookings() }
+        b.adminRefreshBookings.setOnClickListener { refreshBookings(userTriggered = true) }
+        b.adminRefreshRevenue.setOnClickListener { refreshBookings(userTriggered = true) }
         b.adminBookingsArchiveToggle.setOnClickListener {
             bookingsArchiveExpanded = !bookingsArchiveExpanded
             renderBookingLists()
@@ -132,8 +132,16 @@ class SuperAdminActivity : ComponentActivity() {
 
     private fun withToken(action: (String) -> Unit) {
         FirebaseUserRepo.freshIdToken { token ->
-            if (token.isNullOrBlank()) runOnUiThread { toast("Admin session expired. Sign in again.") }
-            else action(token)
+            if (token.isNullOrBlank()) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    b.adminRefreshBookings.isEnabled = true
+                    b.adminRefreshRevenue.isEnabled = true
+                    b.adminRefreshBookings.text = "Refresh bookings"
+                    b.adminRefreshRevenue.text = "Refresh revenue"
+                    toast("Admin session expired. Sign in again.")
+                }
+            } else action(token)
         }
     }
 
@@ -449,11 +457,21 @@ class SuperAdminActivity : ComponentActivity() {
         } }
     }
 
-    private fun refreshBookings() {
+    private fun refreshBookings(userTriggered: Boolean = false) {
+        if (userTriggered) {
+            b.adminRefreshBookings.isEnabled = false
+            b.adminRefreshRevenue.isEnabled = false
+            b.adminRefreshBookings.text = "Refreshing..."
+            b.adminRefreshRevenue.text = "Refreshing..."
+        }
         withToken { token -> io.execute {
             val result = FirebaseUserRepo.listBookings(token, AuthSession.email(this))
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                b.adminRefreshBookings.isEnabled = true
+                b.adminRefreshRevenue.isEnabled = true
+                b.adminRefreshBookings.text = "Refresh bookings"
+                b.adminRefreshRevenue.text = "Refresh revenue"
                 result.onSuccess { list ->
                     confirmedBookings = list.sortedByDescending { it.bookedAt }
                     b.adminBookingCount.text = list.size.toString()
@@ -461,6 +479,11 @@ class SuperAdminActivity : ComponentActivity() {
                     revenueArchiveExpanded = false
                     renderBookingLists()
                     renderDriverRevenue(confirmedBookings)
+                    if (userTriggered) {
+                        val today = dayStart(System.currentTimeMillis())
+                        val todayCount = confirmedBookings.count { it.bookedAt > 0L && dayStart(it.bookedAt) == today }
+                        toast("Refreshed: $todayCount today · ${confirmedBookings.size} total bookings")
+                    }
                 }.onFailure {
                     confirmedBookings = emptyList()
                     b.adminBookingCount.text = "0"
@@ -469,6 +492,7 @@ class SuperAdminActivity : ComponentActivity() {
                     b.adminBookingsEmpty.text = "Could not load bookings: ${it.message}"
                     b.adminBookingsEmpty.visibility = View.VISIBLE
                     renderDriverRevenue(emptyList(), "Could not load revenue: ${it.message}")
+                    if (userTriggered) toast("Refresh failed: ${it.message}")
                 }
             }
         } }

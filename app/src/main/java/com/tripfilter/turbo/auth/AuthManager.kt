@@ -435,27 +435,43 @@ object FirebaseUserRepo {
 
     fun listBookings(idToken: String, actingEmail: String): Result<List<BookingSummary>> {
         if (!AuthValidator.isSuperAdmin(actingEmail)) return Result.failure(IllegalAccessException("Only superadmin can view bookings."))
-        val conn = (URL("$BOOKINGS_URL?pageSize=1000").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"; connectTimeout = 10_000; readTimeout = 10_000
-            setRequestProperty("Authorization", "Bearer $idToken")
-        }
+        val all = mutableListOf<BookingSummary>()
+        var pageToken = ""
         return try {
-            val code = conn.responseCode
-            val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
-            if (code !in 200..299) Result.failure(IllegalStateException(parseFirestoreError(code, body)))
-            else {
-                val docs = JSONObject(body).optJSONArray("documents") ?: org.json.JSONArray()
-                Result.success((0 until docs.length()).mapNotNull { i ->
-                    val doc = docs.optJSONObject(i) ?: return@mapNotNull null
+            for (page in 0 until 10) {
+                val urlStr = if (pageToken.isBlank()) {
+                    "$BOOKINGS_URL?pageSize=300"
+                } else {
+                    "$BOOKINGS_URL?pageSize=300&pageToken=${java.net.URLEncoder.encode(pageToken, "UTF-8")}"
+                }
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"; connectTimeout = 10_000; readTimeout = 10_000
+                    setRequestProperty("Authorization", "Bearer $idToken")
+                }
+                val (code, body) = try {
+                    val c = conn.responseCode
+                    val b = readBody(if (c in 200..299) conn.inputStream else conn.errorStream)
+                    c to b
+                } finally {
+                    conn.disconnect()
+                }
+                if (code !in 200..299) return Result.failure(IllegalStateException(parseFirestoreError(code, body)))
+                val json = JSONObject(body)
+                val docs = json.optJSONArray("documents") ?: org.json.JSONArray()
+                for (i in 0 until docs.length()) {
+                    val doc = docs.optJSONObject(i) ?: continue
                     val f = doc.optJSONObject("fields") ?: JSONObject()
                     fun string(name: String) = f.optJSONObject(name)?.optString("stringValue", "").orEmpty()
                     val bookedAt = f.optJSONObject("bookedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L
                     val fareField = f.optJSONObject("fare") ?: JSONObject()
                     val fare = fareField.optString("doubleValue").toDoubleOrNull() ?: fareField.optString("integerValue").toDoubleOrNull() ?: 0.0
-                    BookingSummary(doc.optString("name").substringAfterLast('/'), string("driverEmail"), string("app"), fare, bookedAt)
-                }.sortedByDescending { it.bookedAt })
+                    all.add(BookingSummary(doc.optString("name").substringAfterLast('/'), string("driverEmail"), string("app"), fare, bookedAt))
+                }
+                pageToken = json.optString("nextPageToken", "").trim()
+                if (pageToken.isBlank()) break
             }
-        } catch (t: Throwable) { Result.failure(t) } finally { conn.disconnect() }
+            Result.success(all.sortedByDescending { it.bookedAt })
+        } catch (t: Throwable) { Result.failure(t) }
     }
 
     fun deleteBooking(idToken: String, actingEmail: String, bookingId: String): String? {

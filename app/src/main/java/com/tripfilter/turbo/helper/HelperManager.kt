@@ -351,6 +351,12 @@ object Helper {
     fun shouldHideSetup(): Boolean = HelperTap.available() || (!pairing && (busy || phase == ST_STARTING))
     fun devHideWanted(): Boolean = false
     fun animDisabledWanted(): Boolean = app?.getSharedPreferences("turbo_settings", Context.MODE_PRIVATE)?.getBoolean("disable_animations", false) == true
+    fun autoDisableDeveloperOptionsAfterPairing(): Boolean = ::sp.isInitialized && sp.getBoolean("auto_disable_dev_after_pair", true)
+
+    fun setAutoDisableDeveloperOptionsAfterPairing(context: Context, enabled: Boolean) {
+        init(context)
+        sp.edit().putBoolean("auto_disable_dev_after_pair", enabled).apply()
+    }
 
     fun setAnimationsDisabled(context: Context, enabled: Boolean): Boolean {
         init(context)
@@ -446,7 +452,7 @@ object Helper {
         }
     }
 
-    fun beginPairing(context: Context): String {
+    fun beginPairing(context: Context, onPairingStarted: (() -> Unit)? = null): String {
         init(context)
         val ctx = app!!
         if (Build.VERSION.SDK_INT < 30) return "Pairing requires Android 11 or newer."
@@ -460,13 +466,15 @@ object Helper {
         pairing = true
         pairPort = 0
         sp.edit().putBoolean(ST_STOPPED, false).apply()
-        setPhase("search", "Waiting for pairing code", "Tap 'Pair device with pairing code' in Wireless debugging, then enter the 6-digit code.")
-        HelperService.start(ctx)
+        // Keep setup quiet while the user enables Wireless debugging. Android publishes
+        // the pairing mDNS service only after the pairing-code screen is opened.
+        setPhase("waiting_wireless", "Wireless debugging setup", "Turn Wireless debugging on, then tap Pair device with pairing code.")
         startDiscovery(PAIR_TYPE)
         startDiscovery(CONNECT_TYPE)
         worker.post { runCatching { keys() } }
         worker.removeCallbacks(pairTimeout)
         worker.postDelayed(pairTimeout, 600_000L)
+        onPairingStarted?.invoke()
         openWirelessDebugging(ctx)
         return ""
     }
@@ -627,6 +635,7 @@ object Helper {
                 if (!SysSettings.canWrite(ctx)) {
                     runCatching { adb.exec("pm grant ${ctx.packageName} ${SysSettings.WRITE_SECURE} 2>&1", 10_000) }
                 }
+                runCatching { adb.exec("appops set ${ctx.packageName} GET_USAGE_STATS allow 2>&1", 8_000) }
                 if (!sp.getBoolean("noTimeout", false)) {
                     runCatching {
                         adb.exec("settings put global adb_allowed_connection_time 0", 6000)
@@ -775,7 +784,14 @@ object Helper {
                 if (started) break
             }
             if (started) {
-                setPhase("done", "Helper running ✓", "Real hardware-level touches ready for Ola, Uber & Rapido.")
+                val autoOffEnabled = autoDisableDeveloperOptionsAfterPairing() &&
+                    (TurboRuntime.targetOla || TurboRuntime.targetUber)
+                val developerOptionsOff = autoOffEnabled && disableDeveloperOptionsAfterPairing()
+                when {
+                    developerOptionsOff -> setState(ST_RUNNING, "Running", "Helper started; Developer options turned off after pairing.")
+                    autoOffEnabled -> setState(ST_RUNNING, "Running", "Helper started, but Android did not turn Developer options off. You can turn it off manually in Settings.")
+                }
+                setPhase("done", "Connected & Ready", "Wireless debugging connected. RideHelper is ready for Ola and Uber.")
                 endPairing("done", stopService = false)
                 HelperService.finish(ctx, 8000L)
             } else {
@@ -806,6 +822,18 @@ object Helper {
         } else if (resultPhase.isNotEmpty()) {
             phase = resultPhase
         }
+    }
+
+    private fun disableDeveloperOptionsAfterPairing(): Boolean {
+        return runCatching {
+            val ports = findConnectPorts(4_000L)
+            if (ports.isEmpty()) return false
+            val output = openAdb(ports).use { adb ->
+                adb.exec("settings put global development_settings_enabled 0 && settings get global development_settings_enabled", 6_000).trim()
+            }
+            output.lineSequence().lastOrNull()?.trim() == "0"
+        }.onFailure { Log.w("RideHelper", "Could not turn Developer options off after pairing", it) }
+            .getOrDefault(false)
     }
 
     private fun startDiscovery(type: String) {
@@ -892,7 +920,8 @@ object Helper {
             pairPort = info.port
             pairHost = addr
             pairName = info.serviceName.orEmpty()
-            if (pairing && phase in setOf("search", "wrong", "error")) {
+            if (pairing && phase in setOf("waiting_wireless", "search", "wrong", "error")) {
+                HelperService.start(app!!)
                 setPhase("code", "Enter pairing code", "Type the 6-digit Wi-Fi pairing code shown on screen.")
             }
         } else {
@@ -1093,7 +1122,8 @@ open class HelperService : Service() {
 
     companion object {
         private const val CHANNEL = "tf_helper_status"
-        private const val CODE_CHANNEL = "tf_pair_code"
+        // Version the channel so Android applies the requested sound for existing installs too.
+        private const val CODE_CHANNEL = "tf_pair_code_v3"
         private const val NOTE_ID = 4711
         private const val CODE_NOTE_ID = 4712
         const val ACTION_CODE = "com.vasant.cab.HELPER_CODE"
@@ -1115,7 +1145,9 @@ open class HelperService : Service() {
         }
 
         fun refresh(context: Context) {
-            if (running || Helper.phase.isNotEmpty()) nm(context).notify(NOTE_ID, buildStatus(context))
+            if ((running || Helper.phase.isNotEmpty()) && Helper.phase != "waiting_wireless") {
+                nm(context).notify(NOTE_ID, buildStatus(context))
+            }
             updateCodeBox(context)
         }
 
@@ -1134,7 +1166,8 @@ open class HelperService : Service() {
             val mgr = context.getSystemService(NotificationManager::class.java)
             if (!channelsReady && Build.VERSION.SDK_INT >= 26) {
                 mgr.createNotificationChannel(NotificationChannel(CHANNEL, "Helper pairing status", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
-                mgr.createNotificationChannel(NotificationChannel(CODE_CHANNEL, "Pairing code input", NotificationManager.IMPORTANCE_HIGH).apply {
+                mgr.createNotificationChannel(NotificationChannel(CODE_CHANNEL, "Wireless pairing code", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Six-digit Wireless debugging pairing prompts"
                     setSound(null, null)
                     enableVibration(true)
                     setShowBadge(false)
@@ -1147,10 +1180,10 @@ open class HelperService : Service() {
         @Synchronized
         private fun updateCodeBox(context: Context) {
             val phase = Helper.phase
-            if (phase == "code" || phase == "wrong") {
+            if (phase in setOf("code", "wrong", "error", "pairing", "starting")) {
                 if (codeShownFor != phase) {
                     codeShownFor = phase
-                    nm(context).notify(CODE_NOTE_ID, buildCode(context, phase == "wrong"))
+                    nm(context).notify(CODE_NOTE_ID, buildCode(context, phase))
                 }
             } else if (codeShownFor.isNotEmpty()) {
                 codeShownFor = ""
@@ -1193,11 +1226,24 @@ open class HelperService : Service() {
             return b.build()
         }
 
-        private fun buildCode(context: Context, wrong: Boolean): Notification {
+        private fun buildCode(context: Context, phase: String): Notification {
             nm(context)
-            val title = if (wrong) "Wrong code • enter new pairing code" else "RideHelper • enter 6-digit pairing code"
-            val text = if (wrong) "Open 'Pair device with pairing code' again and type the new 6 digits here." else "Type the 6-digit Wi-Fi pairing code shown on screen."
+            val title = when (phase) {
+                "wrong" -> "Pairing code rejected - try again"
+                "error" -> "Pairing needs attention - enter code"
+                "pairing" -> "Connecting to Wireless debugging..."
+                "starting" -> "Connected - starting RideHelper"
+                else -> "Wireless pairing - enter 6-digit code"
+            }
+            val text = when (phase) {
+                "wrong" -> "That code was not accepted. Reopen Pair device with pairing code in Wireless debugging and enter its current code below."
+                "error" -> "Keep the Wireless debugging pairing-code screen open, then enter the 6 digits shown there."
+                "pairing" -> "Code submitted. Waiting for Wireless debugging to confirm the connection. This notification will stay until the result is known."
+                "starting" -> "Wireless debugging paired successfully. RideHelper is starting the real-touch helper."
+                else -> "Open Pair device with pairing code in Wireless debugging. Enter the 6 digits shown on that screen below."
+            }
             val codePi = PendingIntent.getBroadcast(context, 65, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CODE), remoteInputFlags())
+            val replyHint = if (phase in setOf("pairing", "starting")) "" else "\n\nUse the reply field below to enter the code."
             val openApp = PendingIntent.getActivity(
                 context, 66, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -1206,12 +1252,22 @@ open class HelperService : Service() {
             return b.setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setSubText("RIDEHELPER  •  WIRELESS SETUP")
+                .setStyle(Notification.BigTextStyle().setBigContentTitle(title).bigText(text + replyHint))
+                .setColor(context.getColor(R.color.turbo_accent))
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setShowWhen(false)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setPriority(Notification.PRIORITY_HIGH)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setContentIntent(openApp)
-                .addAction(Notification.Action.Builder(R.drawable.ic_launcher_foreground, "Enter pairing code", codePi)
-                    .addRemoteInput(RemoteInput.Builder("code").setLabel("6-digit code").build()).build())
+                .apply {
+                    if (phase !in setOf("pairing", "starting")) {
+                        addAction(Notification.Action.Builder(R.drawable.ic_launcher_foreground, "Type 6-digit code", codePi)
+                            .addRemoteInput(RemoteInput.Builder("code").setLabel("Pairing code - 6 digits").build()).build())
+                    }
+                }
                 .build()
         }
     }

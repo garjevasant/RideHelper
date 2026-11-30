@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -22,7 +24,17 @@ import androidx.core.content.ContextCompat
 open class TurboForegroundService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastAccountValidationAt = 0L
+    @Volatile private var pausedForUpi = false
+    @Volatile private var lastKnownForegroundPkg = ""
     private val expiryHandler = Handler(Looper.getMainLooper())
+    private val upiCheckRunnable = object : Runnable {
+        override fun run() {
+            if (TurboRuntime.enabled) {
+                runCatching { checkForegroundUpiState() }
+            }
+            expiryHandler.postDelayed(this, 1_500L)
+        }
+    }
     private val expiryCheck = object : Runnable {
         override fun run() {
             val expiry = TurboRuntime.proUntilAt
@@ -77,6 +89,7 @@ open class TurboForegroundService : Service() {
         runCatching { TurboRuntime.load(this) }
         TurboRuntime.proUntilAt = if (AuthSession.isSuperAdmin(this)) Long.MAX_VALUE else AuthSession.renewalAt(this)
         expiryHandler.post(expiryCheck)
+        expiryHandler.postDelayed(upiCheckRunnable, 1_500L)
         runCatching { HelperTap.init(this) }
         TurboRuntime.foregroundRunning = true
         createChannel()
@@ -111,10 +124,12 @@ open class TurboForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_UPI_PAUSED -> {
+                pausedForUpi = true
                 getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification())
                 return START_STICKY
             }
             ACTION_RESUME_ACCESSIBILITY -> {
+                pausedForUpi = false
                 resumeAccessibilityCompat()
                 getSystemService(NotificationManager::class.java).notify(7, notification())
                 return START_STICKY
@@ -124,35 +139,76 @@ open class TurboForegroundService : Service() {
         return START_STICKY
     }
 
-    private fun resumeAccessibilityCompat() {
-        val component = "${packageName}/com.core.helper.UiAssistService"
+    private fun checkForegroundUpiState() {
+        val usm = getSystemService(UsageStatsManager::class.java) ?: return
+        val now = System.currentTimeMillis()
+        val events = runCatching { usm.queryEvents(now - 10_000L, now) }.getOrNull() ?: return
+        val ev = UsageEvents.Event()
+        var latestPkg = lastKnownForegroundPkg
+        var latestTs = 0L
+        @Suppress("DEPRECATION")
+        while (events.hasNextEvent()) {
+            events.getNextEvent(ev)
+            val isForegroundEv = ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+            if (isForegroundEv && ev.timeStamp >= latestTs) {
+                val pkg = ev.packageName.orEmpty()
+                if (pkg.isNotBlank() && pkg != "com.android.systemui") {
+                    latestTs = ev.timeStamp
+                    latestPkg = pkg
+                }
+            }
+        }
+        if (latestPkg.isBlank()) return
+        lastKnownForegroundPkg = latestPkg
+
+        val inUpi = latestPkg in TripAccessibilityService.UPI_PACKAGES
+        if (inUpi && !pausedForUpi) {
+            pausedForUpi = true
+            TurboRuntime.lastError = "Accessibility paused for UPI safety"
+            setAccessibilityEnabledViaSecure(false)
+            getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification())
+        } else if (!inUpi && pausedForUpi) {
+            if (setAccessibilityEnabledViaSecure(true)) {
+                pausedForUpi = false
+                TurboRuntime.lastError = ""
+                getSystemService(NotificationManager::class.java).notify(7, notification())
+            }
+        }
+    }
+
+    private fun setAccessibilityEnabledViaSecure(enable: Boolean): Boolean {
         val hasSecure = checkCallingOrSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (hasSecure) {
-            val reenabled = runCatching {
-                val cr = contentResolver
-                val existing = android.provider.Settings.Secure.getString(
-                    cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-                ).orEmpty()
-                val updated = if (existing.split(':').any { it.equals(component, ignoreCase = true) }) {
-                    existing
-                } else if (existing.isBlank()) {
-                    component
-                } else {
-                    "$existing:$component"
-                }
-                android.provider.Settings.Secure.putString(
-                    cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, updated
-                )
-                android.provider.Settings.Secure.putInt(
-                    cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1
-                )
-                true
-            }.getOrDefault(false)
-            if (reenabled) {
-                TurboRuntime.lastError = ""
-                return
+        if (!hasSecure) return false
+        val component = "${packageName}/com.core.helper.UiAssistService"
+        return runCatching {
+            val cr = contentResolver
+            val existing = android.provider.Settings.Secure.getString(
+                cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            val parts = existing.split(':').filter { it.isNotBlank() }
+            val updated = if (enable) {
+                if (parts.any { it.equals(component, ignoreCase = true) }) existing
+                else (parts + component).joinToString(":")
+            } else {
+                parts.filterNot { it.equals(component, ignoreCase = true) }.joinToString(":")
             }
+            android.provider.Settings.Secure.putString(
+                cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, updated
+            )
+            android.provider.Settings.Secure.putInt(
+                cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED,
+                if (updated.isNotBlank()) 1 else 0
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun resumeAccessibilityCompat() {
+        if (setAccessibilityEnabledViaSecure(true)) {
+            TurboRuntime.lastError = ""
+            return
         }
         runCatching {
             startActivity(
@@ -213,6 +269,7 @@ open class TurboForegroundService : Service() {
 
     override fun onDestroy() {
         expiryHandler.removeCallbacks(expiryCheck)
+        expiryHandler.removeCallbacks(upiCheckRunnable)
         if (instance === this) instance = null
         val recover = TurboRuntime.enabled
         TurboRuntime.foregroundRunning = false

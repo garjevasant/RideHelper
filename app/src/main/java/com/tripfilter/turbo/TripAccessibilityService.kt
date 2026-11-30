@@ -1413,7 +1413,7 @@ open class TripAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile private var instance: TripAccessibilityService? = null
 
-        private val UPI_PACKAGES = setOf(
+        internal val UPI_PACKAGES = setOf(
             "com.google.android.apps.nbu.paisa.user",
             "com.phonepe.app",
             "net.one97.paytm",

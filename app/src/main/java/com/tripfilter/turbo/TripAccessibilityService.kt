@@ -74,6 +74,9 @@ open class TripAccessibilityService : AccessibilityService() {
     private var watchTick = 0
     private var overlayController: FloatingOverlayController? = null
     private val probedAt = ConcurrentHashMap<String, Long>()
+    private var acceptedSoundPool: android.media.SoundPool? = null
+    @Volatile private var acceptedSoundId = 0
+    @Volatile private var acceptedSoundReady = false
 
     private val gestureCallback = object : GestureResultCallback() {
         override fun onCompleted(gestureDescription: GestureDescription?) {
@@ -203,6 +206,7 @@ open class TripAccessibilityService : AccessibilityService() {
         engHandler.postDelayed(watchdog, 120L)
         val controller = overlayController ?: FloatingOverlayController(this).also { overlayController = it }
         controller.onServiceAttached()
+        initAcceptedSound()
         if (TurboRuntime.enabled) {
             runCatching {
                 ContextCompat.startForegroundService(this, Intent(this, com.core.helper.BackgroundKeepService::class.java))
@@ -1261,6 +1265,7 @@ open class TripAccessibilityService : AccessibilityService() {
         val fare = if (activeRideId > 0L) activeFare else lastTappedFare
         val speedMs = if (activeRideId > 0L) activeSpeedMs else lastTappedSpeedMs
         if (rideId > 0L) {
+            playAcceptedSound()
             RideStore.get(this).updateState(rideId, "ACCEPTED", "Confirmed by driver app", speedMs)
             FirebaseUserRepo.publishConfirmedBooking(
                 this,
@@ -1431,10 +1436,52 @@ open class TripAccessibilityService : AccessibilityService() {
         engHandler.removeCallbacksAndMessages(null)
         engThread?.quitSafely()
         engThread = null
+        runCatching { acceptedSoundPool?.release() }
+        acceptedSoundPool = null
+        acceptedSoundId = 0
+        acceptedSoundReady = false
         TurboRuntime.accessibilityConnected = false
         TurboRuntime.lastError = "Accessibility service disconnected"
         TurboRuntime.save(this)
         super.onDestroy()
+    }
+
+    private fun initAcceptedSound() {
+        runCatching {
+            val attrs = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val pool = android.media.SoundPool.Builder()
+                .setMaxStreams(1)
+                .setAudioAttributes(attrs)
+                .build()
+            pool.setOnLoadCompleteListener { _, sampleId, status ->
+                if (status == 0 && sampleId == acceptedSoundId) {
+                    acceptedSoundReady = true
+                }
+            }
+            acceptedSoundPool = pool
+            acceptedSoundId = pool.load(this, R.raw.rideaccepted, 1)
+        }
+    }
+
+    private fun playAcceptedSound() {
+        val pool = acceptedSoundPool
+        val sid = acceptedSoundId
+        if (pool != null && acceptedSoundReady && sid > 0) {
+            runCatching {
+                if (pool.play(sid, 1f, 1f, 1, 0, 1f) != 0) return
+            }
+        }
+        engHandler.post {
+            runCatching {
+                val mp = android.media.MediaPlayer.create(applicationContext, R.raw.rideaccepted) ?: return@runCatching
+                mp.setOnCompletionListener { runCatching { it.release() } }
+                mp.setOnErrorListener { player, _, _ -> runCatching { player.release() }; true }
+                mp.start()
+            }
+        }
     }
 
     private fun tryFastPathBharat(

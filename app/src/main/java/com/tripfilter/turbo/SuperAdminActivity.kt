@@ -173,7 +173,6 @@ class SuperAdminActivity : AppCompatActivity() {
                     val proConversionPct = if (totalDrivers > 0) (activePro * 100) / totalDrivers else 0
                     b.adminDriverCount.text = totalDrivers.toString()
                     b.adminProCount.text = activePro.toString()
-                    b.adminBlockedCount.text = users.count { !it.active }.toString()
                     b.adminOverviewUserGrowth.text = "+${userGrowthPct}% (+${new7d} in 7d)"
                     b.adminProRateLabel.text = "Active Pro conversion: $proConversionPct% ($activePro / $totalDrivers)"
                     b.adminProRateBar.progress = proConversionPct.coerceIn(0, 100)
@@ -242,16 +241,91 @@ class SuperAdminActivity : AppCompatActivity() {
             })
             card.addView(heading)
             addUserDetail(card, "✉", user.email, R.color.turbo_blue)
-            addUserDetail(card, "☎", user.mobile, R.color.turbo_success)
+            val mobileRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, dp(5), 0, dp(1))
+            }
+            mobileRow.addView(TextView(this).apply {
+                text = "☎"
+                textSize = 15f
+                gravity = android.view.Gravity.CENTER
+                setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_success))
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            })
+            mobileRow.addView(TextView(this).apply {
+                text = user.mobile
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_text_dim))
+                setPadding(dp(7), 0, dp(8), 0)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            val dialNumber = user.mobile.filter { it.isDigit() || it == '+' }
+            if (dialNumber.length >= 6) {
+                mobileRow.addView(MaterialButton(this).apply {
+                    text = "Call"
+                    isAllCaps = false
+                    textSize = 11f
+                    setTextColor(android.graphics.Color.WHITE)
+                    minWidth = 0
+                    minHeight = 0
+                    setPadding(dp(12), dp(2), dp(12), dp(2))
+                    setBackgroundResource(R.drawable.bg_clay_btn_green)
+                    backgroundTintList = null
+                    setOnClickListener {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$dialNumber")))
+                        }.onFailure {
+                            toast("No dialer app found")
+                        }
+                    }
+                }, LinearLayout.LayoutParams(-2, dp(32)))
+            }
+            card.addView(mobileRow)
             addUserDetail(card, "🚘", user.vehicleNo.ifBlank { "Vehicle not added" }, R.color.turbo_warning)
             val registeredLabel = user.registeredAt.takeIf { it > 0L }?.let { "Registered ${date(it)}" }
                 ?: "Registration date unavailable"
             addUserDetail(card, "◷", registeredLabel, R.color.turbo_purple)
+            val planRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(4))
+            }
+            val planLabels = ProPlans.ALL.map { "${it.label} · ₹${it.priceRs}" }
+            val planSpinner = android.widget.Spinner(this).apply {
+                adapter = android.widget.ArrayAdapter(
+                    this@SuperAdminActivity,
+                    android.R.layout.simple_spinner_dropdown_item,
+                    planLabels
+                ).apply {
+                    setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                }
+                setSelection(ProPlans.ALL.lastIndex)
+                setBackgroundResource(R.drawable.bg_clay_pill)
+                setPadding(dp(8), 0, dp(8), 0)
+            }
+            planRow.addView(planSpinner, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                rightMargin = dp(6)
+            })
+            planRow.addView(MaterialButton(this).apply {
+                text = "Activate"
+                isAllCaps = false
+                textSize = 11f
+                setTextColor(android.graphics.Color.WHITE)
+                minWidth = 0
+                setPadding(dp(14), 0, dp(14), 0)
+                setBackgroundResource(R.drawable.bg_clay_btn_green)
+                backgroundTintList = null
+                setOnClickListener {
+                    val plan = ProPlans.ALL.getOrElse(planSpinner.selectedItemPosition) { ProPlans.defaultPlan() }
+                    activatePlanForUser(user, plan)
+                }
+            }, LinearLayout.LayoutParams(-2, dp(40)))
+            card.addView(planRow)
             val rowOne = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val rowTwo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             addAction(rowOne, "Edit") { beginEdit(user) }
-            addAction(rowOne, "Renew plan") { showPlanPickerForUser(user) }
-            addAction(rowTwo, "Set expiry") {
+            addAction(rowOne, "Set expiry") {
                 chooseDate(user.renewalAt.takeIf { it > 0 } ?: System.currentTimeMillis()) { setMembership(user, it) }
             }
             addAction(rowTwo, if (user.active) "Block" else "Unblock") { setBlocked(user, !user.active) }
@@ -407,24 +481,16 @@ class SuperAdminActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPlanPickerForUser(user: RegisteredUser) {
-        val labels = ProPlans.ALL.map { "${it.label} · ₹${it.priceRs}" }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Activate Pro plan for ${user.username}")
-            .setItems(labels) { _, which ->
-                val plan = ProPlans.ALL[which]
-                val start = midnightNow()
-                val expiry = ProPlans.expiryFrom(start, plan.days)
-                withToken { token -> io.execute {
-                    val error = FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
-                    runOnUiThread {
-                        toast(error ?: "${plan.label} (₹${plan.priceRs}) activated for ${user.email}")
-                        refreshUsers()
-                    }
-                } }
+    private fun activatePlanForUser(user: RegisteredUser, plan: ProPlan) {
+        val start = midnightNow()
+        val expiry = ProPlans.expiryFrom(start, plan.days)
+        withToken { token -> io.execute {
+            val error = FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
+            runOnUiThread {
+                toast(error ?: "${plan.label} (₹${plan.priceRs}) activated for ${user.email}")
+                refreshUsers()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        } }
     }
 
     private fun updateProStartText() {
@@ -668,6 +734,12 @@ class SuperAdminActivity : AppCompatActivity() {
                 else -> 0
             }
             val growthSign = if (incomeGrowthPct >= 0) "+$incomeGrowthPct%" else "$incomeGrowthPct%"
+            val overviewIncomeText = when {
+                yesterdayTotal > 0.0 && todayTotal == 0.0 -> "-100% (Yest: ${money(yesterdayTotal)})"
+                yesterdayTotal > 0.0 -> "$growthSign vs yest. (${money(yesterdayTotal)})"
+                todayTotal > 0.0 -> "+100% (Today: ${money(todayTotal)})"
+                else -> "₹0 today · ₹0 yest."
+            }
             val avgPerRide = if (weekCount > 0) weekTotal / weekCount else 0.0
             val todaySharePct = if (weekCount > 0) ((todayCount * 100) / weekCount).coerceIn(0, 100) else 0
 
@@ -683,16 +755,16 @@ class SuperAdminActivity : AppCompatActivity() {
             b.adminRevenueToday.text = "Today · ${money(todayTotal)} · $todayCount rides"
             b.adminRevenueWeek.text = "Last 7 days · ${money(weekTotal)} · $weekCount rides"
             b.adminRevenueMonth.text = "This month · ${money(monthTotal)} · $monthCount rides"
-            b.adminRevenueGrowth.text = "Income growth: $growthSign vs yesterday  ·  User growth: +$userGrowthPct% (7d)"
+            b.adminRevenueGrowth.text = "Income: $overviewIncomeText  ·  Users: +$userGrowthPct% (7d)"
 
-            b.adminOverviewIncomeGrowth.text = "$growthSign vs yesterday"
+            b.adminOverviewIncomeGrowth.text = overviewIncomeText
             b.adminOverviewIncomeGrowth.setTextColor(
                 ContextCompat.getColor(
                     this,
                     if (incomeGrowthPct >= 0) R.color.turbo_accent else R.color.turbo_pink
                 )
             )
-            b.adminOverviewRevenueSummary.text = "Today: ${money(todayTotal)}  ·  7d: ${money(weekTotal)}  ·  Avg/ride: ${money(avgPerRide)}"
+            b.adminOverviewRevenueSummary.text = "Today: ${money(todayTotal)}  ·  Yest: ${money(yesterdayTotal)}  ·  7d: ${money(weekTotal)}  ·  Avg: ${money(avgPerRide)}"
             b.adminTodayShareLabel.text = "Today share of 7d rides: $todaySharePct% ($todayCount / $weekCount)"
             b.adminTodayShareBar.progress = todaySharePct
 
@@ -700,7 +772,7 @@ class SuperAdminActivity : AppCompatActivity() {
             val uberCount = bookings.count { it.app.equals("Uber", ignoreCase = true) }
             val rapidoCount = bookings.count { it.app.equals("Rapido", ignoreCase = true) }
             val bharatCount = bookings.count { it.app.equals("BharatTaxi", ignoreCase = true) }
-            b.adminOverviewAppMix.text = "App mix: Ola $olaCount · Uber $uberCount · Rapido $rapidoCount · BharatTaxi $bharatCount"
+            b.adminOverviewAppMix.text = "Ola $olaCount  •  Uber $uberCount  •  Rapido $rapidoCount  •  BharatTaxi $bharatCount"
         }
 
         val dailyTotals = bookings.asSequence()

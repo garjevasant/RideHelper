@@ -19,7 +19,23 @@
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="SUPERADMIN · RIDEHELPER" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:letterSpacing="0.08" />
         </LinearLayout>
         <TextView android:id="@+id/adminRoleBadge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/bg_clay_pill" android:paddingHorizontal="12dp" android:paddingVertical="8dp" android:text="● ADMIN" android:textColor="@color/turbo_accent" android:textStyle="bold" android:textSize="11sp" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/adminLogout" android:layout_width="wrap_content" android:layout_height="40dp" android:layout_marginStart="6dp" android:background="@drawable/bg_clay_btn_coral" android:text="Exit" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/adminLogout"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_clay_btn_coral"
+            android:contentDescription="Sign out"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            app:backgroundTint="@null"
+            app:icon="@drawable/ic_logout"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconSize="18dp"
+            app:iconTint="#FFFFFF" />
     </LinearLayout>
 
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
@@ -29,24 +45,18 @@
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Platform overview" android:textColor="#FFFFFF" android:textSize="21sp" android:textStyle="bold" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="Manage driver access, Pro renewals, booking summaries and announcements." android:textColor="#D8DDF1" android:textSize="13sp" />
                 </LinearLayout>
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
-                    <LinearLayout android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:background="@drawable/bg_clay_surface" android:gravity="center_vertical" android:orientation="vertical" android:padding="16dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="DRIVERS" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:textStyle="bold" />
-                        <TextView android:id="@+id/adminDriverCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="—" android:textColor="@color/turbo_text" android:textSize="28sp" android:textStyle="bold" />
-                    </LinearLayout>
-                    <LinearLayout android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1" android:layout_marginStart="6dp" android:background="@drawable/bg_clay_surface" android:gravity="center_vertical" android:orientation="vertical" android:padding="16dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ACTIVE PRO" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:textStyle="bold" />
-                        <TextView android:id="@+id/adminProCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="—" android:textColor="@color/turbo_accent" android:textSize="28sp" android:textStyle="bold" />
-                    </LinearLayout>
-                </LinearLayout>
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal">
-                    <LinearLayout android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:background="@drawable/bg_clay_surface" android:gravity="center_vertical" android:orientation="vertical" android:padding="16dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BLOCKED" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:textStyle="bold" />
-                        <TextView android:id="@+id/adminBlockedCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="—" android:textColor="#FF8299" android:textSize="28sp" android:textStyle="bold" />
+                    <LinearLayout android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginEnd="5dp" android:background="@drawable/bg_clay_surface" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="DRIVERS" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/adminDriverCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="—" android:textColor="@color/turbo_text" android:textSize="22sp" android:textStyle="bold" />
                     </LinearLayout>
-                    <LinearLayout android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1" android:layout_marginStart="6dp" android:background="@drawable/bg_clay_surface" android:gravity="center_vertical" android:orientation="vertical" android:padding="16dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BOOKINGS" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:textStyle="bold" />
-                        <TextView android:id="@+id/adminBookingCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="—" android:textColor="@color/turbo_blue" android:textSize="28sp" android:textStyle="bold" />
+                    <LinearLayout android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginHorizontal="3dp" android:background="@drawable/bg_clay_surface" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ACTIVE PRO" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/adminProCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="—" android:textColor="@color/turbo_accent" android:textSize="22sp" android:textStyle="bold" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginStart="5dp" android:background="@drawable/bg_clay_surface" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BOOKINGS" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/adminBookingCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="—" android:textColor="@color/turbo_blue" android:textSize="22sp" android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
                 <LinearLayout

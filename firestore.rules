@@ -23,8 +23,9 @@ service cloud.firestore {
         ])
         && request.resource.data.keys().hasOnly([
           'email', 'username', 'mobile', 'vehicleNo', 'deviceId', 'role',
-          'active', 'subscriptionStartAt', 'renewalAt', 'registeredAt', 'updatedBy', 'updatedAt'
+          'active', 'subscriptionStartAt', 'renewalAt', 'registeredAt', 'updatedBy', 'updatedAt', 'appVersion'
         ])
+        && (!('appVersion' in request.resource.data) || (request.resource.data.appVersion is string && request.resource.data.appVersion.size() <= 32))
         && request.resource.data.email == request.auth.token.email.lower()
         && request.resource.data.username is string
         && request.resource.data.username.size() >= 2
@@ -62,6 +63,12 @@ service cloud.firestore {
         && request.resource.data.get('deviceId', '') is string
         && request.resource.data.get('deviceId', '').matches('^[a-f0-9]{24}$')
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceId', 'updatedAt'])
+      ) || (
+        ownsUser(userId)
+        && resource.data.get('active', true) == true
+        && request.resource.data.get('appVersion', '') is string
+        && request.resource.data.get('appVersion', '').size() <= 32
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['appVersion', 'updatedAt'])
       );
     }
 

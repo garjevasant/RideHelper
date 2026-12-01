@@ -241,13 +241,13 @@ object AppUpdater {
         return true
     }
 
-    fun showUpdateDialog(activity: ComponentActivity, info: UpdateInfo) {
+    fun showUpdateDialog(activity: ComponentActivity, info: UpdateInfo, mandatory: Boolean = false) {
         if (activity.isFinishing || activity.isDestroyed) return
         val dialog = Dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_clay_update)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.setCancelable(true)
+        dialog.setCancelable(!mandatory)
 
         val localVersion = currentVersionName(activity)
         val halo = dialog.findViewById<FrameLayout>(R.id.updateIconHalo)
@@ -262,6 +262,10 @@ object AppUpdater {
         val actionBtn = dialog.findViewById<MaterialButton>(R.id.updateActionButton)
         val skipBtn = dialog.findViewById<MaterialButton>(R.id.updateSkipButton)
         val laterBtn = dialog.findViewById<MaterialButton>(R.id.updateLaterButton)
+        if (mandatory) {
+            skipBtn.visibility = View.GONE
+            laterBtn.visibility = View.GONE
+        }
 
         versionPill.text = "v$localVersion  →  ${info.tagName}"
         notesText.text = info.releaseNotes

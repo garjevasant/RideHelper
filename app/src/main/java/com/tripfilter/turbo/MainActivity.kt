@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private var changingPage = false
     private var pinUnlocked = false
     private var proReminderShownThisLaunch = false
+    private var mandatoryUpdateShownThisLaunch = false
     private var lastHeroActive: Boolean? = null
     private var selectedProStartAt: Long = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -70,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private var accountRevokedReceiverRegistered = false
     private val accountCheckHandler = Handler(Looper.getMainLooper())
     private var proCountdownAnimator: android.animation.ObjectAnimator? = null
+    private var validTillGlowAnimator: android.animation.ObjectAnimator? = null
     private var engineGlowAnimator: android.animation.ObjectAnimator? = null
     private val proCountdownRunnable = object : Runnable {
         override fun run() {
@@ -109,6 +111,18 @@ class MainActivity : AppCompatActivity() {
         HelperTap.init(this)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        b.announcementText.movementMethod = android.text.method.ScrollingMovementMethod()
+        b.announcementText.setOnTouchListener { v, event ->
+            if (v.canScrollVertically(1) || v.canScrollVertically(-1)) {
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN,
+                    android.view.MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+            }
+            false
+        }
         if (intent.getBooleanExtra(EXTRA_FIRST_TIME_WELCOME, false)) {
             val celebKey = "first_reg_celebration_${AuthSession.email(this)}"
             if (!reminderPrefs.getBoolean(celebKey, false)) {
@@ -362,6 +376,18 @@ class MainActivity : AppCompatActivity() {
             }.onFailure {
                 Toast.makeText(this, getString(R.string.toast_whatsapp_error), Toast.LENGTH_SHORT).show()
             }
+        }
+        b.creditWebsiteButton.setOnClickListener {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://garjevasant.github.io/RideHelper/")))
+            }.onFailure {
+                Toast.makeText(this, getString(R.string.toast_website_error), Toast.LENGTH_SHORT).show()
+            }
+        }
+        b.driverAppsHeader.setOnClickListener {
+            val expanding = b.driverAppsContent.visibility != View.VISIBLE
+            b.driverAppsContent.visibility = if (expanding) View.VISIBLE else View.GONE
+            b.driverAppsArrow.animate().rotation(if (expanding) 180f else 0f).setDuration(200L).start()
         }
         b.proRenewToggleButton.setOnClickListener {
             renewExpanded = true
@@ -643,7 +669,7 @@ class MainActivity : AppCompatActivity() {
         val expiry = AuthSession.renewalAt(this)
         val pro = AuthSession.hasPro(this)
         val isAdmin = AuthSession.isSuperAdmin(this)
-        val timeLeft = expiry - System.currentTimeMillis()
+        val timeLeft = expiry - TrustedClock.nowMs(this)
         val renewalWindow = pro && !isAdmin && timeLeft in 1L..TimeUnit.HOURS.toMillis(2)
         val lastHour = pro && !isAdmin && timeLeft in 1L..TimeUnit.HOURS.toMillis(1)
         if (!pro || !renewalWindow) renewExpanded = false
@@ -674,6 +700,26 @@ class MainActivity : AppCompatActivity() {
             b.headerBadge.text = "👑 PRO"
             b.headerBadge.setTextColor(android.graphics.Color.parseColor("#FBBF24"))
         }
+        if (pro && !isAdmin && expiry > 0L) {
+            b.headerValidTillText.visibility = View.VISIBLE
+            b.headerValidTillText.text = getString(R.string.pro_valid_till_fmt, formatDateTime(expiry))
+            if (validTillGlowAnimator == null) {
+                validTillGlowAnimator = android.animation.ObjectAnimator.ofFloat(b.headerValidTillText, View.ALPHA, 1f, 0.72f).apply {
+                    duration = 1400L
+                    repeatMode = android.animation.ValueAnimator.REVERSE
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                    start()
+                }
+            }
+        } else {
+            b.headerValidTillText.visibility = View.GONE
+            validTillGlowAnimator?.cancel()
+            validTillGlowAnimator = null
+            b.headerValidTillText.alpha = 1f
+        }
+        val showProCard = !pro || renewalWindow || lastHour
+        b.proMembershipCard.visibility = if (showProCard) View.VISIBLE else View.GONE
 
         b.proMembershipTitle.text = when {
             pro -> "👑  ${getString(R.string.pro_active_title)}"
@@ -983,7 +1029,7 @@ class MainActivity : AppCompatActivity() {
     private fun showProReminderIfNeeded() {
         if (AuthSession.isSuperAdmin(this) || proReminderShownThisLaunch) return
         val expires = AuthSession.renewalAt(this)
-        val left = expires - System.currentTimeMillis()
+        val left = expires - TrustedClock.nowMs(this)
         if (left <= 0L || left > TimeUnit.HOURS.toMillis(2)) return
         proReminderShownThisLaunch = true
         MaterialAlertDialogBuilder(this)
@@ -1327,6 +1373,12 @@ class MainActivity : AppCompatActivity() {
             val name = AuthSession.username(this)
             adminIo.execute {
                 val outcome = FirebaseUserRepo.verifyAndBindLogin(token, email, name, mobile, AuthSession.deviceId(this))
+                if (outcome is LoginOutcome.Success) {
+                    val currentVer = AppUpdater.currentVersionName(this)
+                    if (currentVer.isNotBlank() && outcome.user.appVersion != currentVer) {
+                        FirebaseUserRepo.updateAppVersion(token, outcome.user.email, currentVer)
+                    }
+                }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     when (outcome) {
@@ -1342,6 +1394,24 @@ class MainActivity : AppCompatActivity() {
                                 if (wasOn) Toast.makeText(this, getString(R.string.pro_expired_off_toast), Toast.LENGTH_LONG).show()
                             }
                             showProReminderIfNeeded()
+                            val forcedVer = outcome.user.forceUpdateVersion.trim()
+                            val localVer = AppUpdater.currentVersionName(this)
+                            if (forcedVer.isNotBlank() && AppUpdater.isNewerVersion(forcedVer, localVer) && !mandatoryUpdateShownThisLaunch) {
+                                mandatoryUpdateShownThisLaunch = true
+                                AppUpdater.checkLatest(this) { updRes ->
+                                    updRes.onSuccess { info ->
+                                        if (!isFinishing && !isDestroyed && info.isNewer) {
+                                            AppNotifier.showHeadsUpNotification(
+                                                this,
+                                                2003,
+                                                getString(R.string.notif_update_title),
+                                                getString(R.string.update_available_msg_fmt, info.tagName)
+                                            )
+                                            AppUpdater.showUpdateDialog(this, info, mandatory = true)
+                                        }
+                                    }
+                                }
+                            }
                         }
                         is LoginOutcome.Unregistered -> {
                             AuthSession.clear(this)
@@ -1368,6 +1438,9 @@ class MainActivity : AppCompatActivity() {
         accountCheckHandler.removeCallbacks(proCountdownRunnable)
         proCountdownAnimator?.cancel()
         proCountdownAnimator = null
+        validTillGlowAnimator?.cancel()
+        validTillGlowAnimator = null
+        b.headerValidTillText.alpha = 1f
         engineGlowAnimator?.cancel()
         engineGlowAnimator = null
         FloatingOverlayController.setAppVisible(false)
@@ -1377,6 +1450,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         accountCheckHandler.removeCallbacksAndMessages(null)
         proCountdownAnimator?.cancel()
+        validTillGlowAnimator?.cancel()
         engineGlowAnimator?.cancel()
         if (accountRevokedReceiverRegistered) runCatching { unregisterReceiver(accountRevokedReceiver) }
         Helper.onStateChanged = null

@@ -163,3 +163,85 @@ fun LinearLayout.fillRows(rows: List<AdminRowModel>, onClick: ((AdminRowModel) -
         addView(row.root)
     }
 }
+
+/** Loads and caches circular Google profile pictures for admin lists and podium cards. */
+object AdminAvatarLoader {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+    private val exec = java.util.concurrent.Executors.newFixedThreadPool(3)
+
+    fun load(url: String?, target: android.widget.ImageView) {
+        val clean = url.orEmpty().trim()
+        target.tag = clean
+        if (!clean.startsWith("http")) {
+            target.visibility = View.GONE
+            return
+        }
+        cache[clean]?.let {
+            target.setImageBitmap(it)
+            target.visibility = View.VISIBLE
+            return
+        }
+        target.visibility = View.GONE
+        exec.execute {
+            val bmp = runCatching {
+                val conn = (java.net.URL(clean).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    instanceFollowRedirects = true
+                }
+                try {
+                    if (conn.responseCode !in 200..299) return@runCatching null
+                    val raw = conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                        ?: return@runCatching null
+                    val size = minOf(raw.width, raw.height).coerceAtLeast(1)
+                    val out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+                    val canvas = android.graphics.Canvas(out)
+                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                    val shader = android.graphics.BitmapShader(
+                        raw,
+                        android.graphics.Shader.TileMode.CLAMP,
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                    val matrix = android.graphics.Matrix()
+                    matrix.setTranslate(-((raw.width - size) / 2f), -((raw.height - size) / 2f))
+                    shader.setLocalMatrix(matrix)
+                    paint.shader = shader
+                    val r = size / 2f
+                    canvas.drawCircle(r, r, r, paint)
+                    out
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull() ?: return@execute
+            cache[clean] = bmp
+            target.post {
+                if (target.tag == clean) {
+                    target.setImageBitmap(bmp)
+                    target.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+}
+
+/** Loads and caches small driver-app icons from app/src/main/assets/. */
+object AdminAssetIcons {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+
+    fun assetFileFor(app: String?): String? = when (AdminAnalytics.canonicalApp(app.orEmpty()).lowercase()) {
+        "ola" -> "ola.png"
+        "uber" -> "uber.png"
+        "rapido" -> "rapido.png"
+        "bharattaxi", "bharat taxi" -> "bharat_taxi.png"
+        else -> null
+    }
+
+    fun get(context: Context, fileName: String): android.graphics.Bitmap? {
+        cache[fileName]?.let { return it }
+        val bmp = runCatching {
+            context.assets.open(fileName).use { android.graphics.BitmapFactory.decodeStream(it) }
+        }.getOrNull() ?: return null
+        cache[fileName] = bmp
+        return bmp
+    }
+}

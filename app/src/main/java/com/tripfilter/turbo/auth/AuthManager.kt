@@ -1,6 +1,7 @@
 package com.vasant.cab
 
 import android.content.Context
+import android.os.SystemClock
 import android.provider.Settings
 import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONObject
@@ -22,7 +23,10 @@ data class RegisteredUser(
     val active: Boolean = true,
     val subscriptionStartAt: Long = 0L,
     val renewalAt: Long = 0L,
-    val registeredAt: Long = 0L
+    val registeredAt: Long = 0L,
+    val appVersion: String = "",
+    val forceUpdateVersion: String = "",
+    val photoUrl: String = ""
 )
 
 sealed class LoginOutcome {
@@ -155,8 +159,87 @@ object AuthSession {
 
     fun renewalAt(context: Context): Long = prefs(context).getLong("pro_renewal_at", 0L)
 
-    fun hasPro(context: Context, now: Long = System.currentTimeMillis()): Boolean =
+    fun hasPro(context: Context, now: Long = TrustedClock.nowMs(context)): Boolean =
         isSuperAdmin(context) || renewalAt(context) > now
+}
+
+/**
+ * Tamper-resistant clock anchored to Firestore/Google HTTP server `Date` headers
+ * and monotonic `SystemClock.elapsedRealtime()`, plus a server-only high-water mark.
+ * Rolling the phone's date/time backward cannot extend an expired Pro subscription.
+ */
+object TrustedClock {
+    private const val PREFS = "tf_auth"
+    private const val KEY_ANCHOR_SERVER = "trusted_anchor_server_ms"
+    private const val KEY_ANCHOR_ELAPSED = "trusted_anchor_elapsed_ms"
+    private const val KEY_HIGH_WATER = "trusted_high_water_ms"
+
+    @Volatile private var initialized = false
+    @Volatile private var anchorServerMs = 0L
+    @Volatile private var anchorElapsedMs = -1L
+    @Volatile private var highWaterMs = 0L
+    @Volatile private var appContext: Context? = null
+
+    private fun safeElapsedRealtime(): Long = try {
+        SystemClock.elapsedRealtime()
+    } catch (_: Throwable) {
+        -1L
+    }
+
+    @Synchronized
+    fun init(context: Context?) {
+        val ctx = context?.applicationContext ?: return
+        appContext = ctx
+        if (initialized) return
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        anchorServerMs = p.getLong(KEY_ANCHOR_SERVER, 0L)
+        anchorElapsedMs = p.getLong(KEY_ANCHOR_ELAPSED, -1L)
+        highWaterMs = p.getLong(KEY_HIGH_WATER, 0L)
+        initialized = true
+    }
+
+    @Synchronized
+    fun recordFromConnection(conn: HttpURLConnection?) {
+        val serverMs = runCatching { conn?.date ?: 0L }.getOrDefault(0L)
+        if (serverMs > 1_700_000_000_000L) {
+            recordServerTime(appContext, serverMs)
+        }
+    }
+
+    @Synchronized
+    fun recordServerTime(context: Context?, serverMs: Long) {
+        if (serverMs <= 1_700_000_000_000L) return
+        if (context != null) init(context)
+        val elapsed = safeElapsedRealtime()
+        anchorServerMs = serverMs
+        anchorElapsedMs = elapsed
+        if (serverMs > highWaterMs) highWaterMs = serverMs
+        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
+            ?.putLong(KEY_ANCHOR_SERVER, anchorServerMs)
+            ?.putLong(KEY_ANCHOR_ELAPSED, anchorElapsedMs)
+            ?.putLong(KEY_HIGH_WATER, highWaterMs)
+            ?.apply()
+    }
+
+    fun nowMs(context: Context? = null): Long {
+        if (context != null) init(context)
+        val elapsed = safeElapsedRealtime()
+        val aServer = anchorServerMs
+        val aElapsed = anchorElapsedMs
+        val hw = highWaterMs
+        if (aServer > 0L && aElapsed >= 0L && elapsed >= aElapsed) {
+            return maxOf(aServer + (elapsed - aElapsed), hw)
+        }
+        return maxOf(hw, System.currentTimeMillis())
+    }
+
+    @Synchronized
+    internal fun resetForTest() {
+        initialized = false
+        anchorServerMs = 0L
+        anchorElapsedMs = -1L
+        highWaterMs = 0L
+    }
 }
 
 /**
@@ -317,6 +400,7 @@ object FirebaseUserRepo {
         }
         return try {
             val code = conn.responseCode
+            TrustedClock.recordFromConnection(conn)
             val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
             if (code !in 200..299) Result.failure(IllegalStateException(parseFirestoreError(code, body)))
             else {
@@ -346,7 +430,8 @@ object FirebaseUserRepo {
         usernameRaw: String,
         mobileRaw: String,
         vehicleNoRaw: String,
-        deviceId: String
+        deviceId: String,
+        appVersion: String = ""
     ): Result<RegisteredUser> {
         val email = AuthValidator.normalizeEmail(emailRaw)
         if (AuthValidator.isSuperAdmin(email)) {
@@ -387,11 +472,32 @@ object FirebaseUserRepo {
             active = true,
             subscriptionStartAt = 0L,
             renewalAt = 0L,
-            registeredAt = System.currentTimeMillis()
+            registeredAt = System.currentTimeMillis(),
+            appVersion = appVersion.trim()
         )
         val error = writeUser(idToken, user, email)
         return if (error == null) Result.success(user)
         else Result.failure(IllegalStateException(error))
+    }
+
+    fun sendMandatoryUpdate(idToken: String, actingEmail: String, targetEmail: String, targetVersion: String): String? {
+        if (!AuthValidator.isSuperAdmin(actingEmail)) return "Only superadmin can send update prompts."
+        val cleanVer = targetVersion.trim()
+        if (cleanVer.isBlank()) return "Target version is empty."
+        val fields = JSONObject()
+            .put("forceUpdateVersion", strField(cleanVer))
+            .put("updatedBy", strField(AuthValidator.normalizeEmail(actingEmail)))
+            .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+        return patchFields(idToken, AuthValidator.normalizeEmail(targetEmail), fields)
+    }
+
+    fun updateAppVersion(idToken: String, email: String, appVersion: String): String? {
+        val cleanVer = appVersion.trim()
+        if (cleanVer.isBlank()) return null
+        val fields = JSONObject()
+            .put("appVersion", strField(cleanVer))
+            .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+        return patchFields(idToken, AuthValidator.normalizeEmail(email), fields)
     }
 
     fun setUserActive(idToken: String, actingEmail: String, targetEmail: String, active: Boolean): String? {
@@ -418,6 +524,7 @@ object FirebaseUserRepo {
         }
         return try {
             val code = conn.responseCode
+            TrustedClock.recordFromConnection(conn)
             val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
             if (code == 404) Result.success(Announcement())
             else if (code !in 200..299) Result.failure(IllegalStateException(parseFirestoreError(code, body)))
@@ -446,12 +553,14 @@ object FirebaseUserRepo {
         freshIdToken { token ->
             if (token.isNullOrBlank()) return@freshIdToken
             bookingIo.execute {
+                val safeApp = AdminAnalytics.canonicalApp(app).ifBlank { app }.trim().take(32)
+                val safeBookedAt = if (bookedAt > 0L) bookedAt else TrustedClock.nowMs(appCtx)
                 val fields = JSONObject()
                     .put("bookingId", strField(id))
                     .put("driverEmail", strField(AuthValidator.normalizeEmail(email)))
-                    .put("app", strField(app.take(40)))
+                    .put("app", strField(safeApp))
                     .put("fare", JSONObject().put("doubleValue", fare))
-                    .put("bookedAt", JSONObject().put("integerValue", bookedAt.toString()))
+                    .put("bookedAt", JSONObject().put("integerValue", safeBookedAt.toString()))
                 val err = patchDocument(token, "$BOOKINGS_URL/$id", fields)
                 if (err == null) {
                     syncPrefs.edit().putBoolean(id, true).apply()
@@ -563,6 +672,7 @@ object FirebaseUserRepo {
         }
         return try {
             val code = conn.responseCode
+            TrustedClock.recordFromConnection(conn)
             val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
             when (code) {
                 200 -> FetchResult(user = parseDoc(body, email))
@@ -589,8 +699,15 @@ object FirebaseUserRepo {
             .put("subscriptionStartAt", JSONObject().put("integerValue", user.subscriptionStartAt.toString()))
             .put("renewalAt", JSONObject().put("integerValue", user.renewalAt.toString()))
             .put("registeredAt", JSONObject().put("integerValue", user.registeredAt.toString()))
+            .put("appVersion", strField(user.appVersion.trim()))
             .put("updatedBy", strField(AuthValidator.normalizeEmail(actorEmail)))
             .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+        // Self-registration rules allow only the profile fields above. The
+        // force-update flag is an admin-only patch and must not be sent as an
+        // empty field during registration.
+        if (user.forceUpdateVersion.trim().isNotBlank()) {
+            fields.put("forceUpdateVersion", strField(user.forceUpdateVersion.trim()))
+        }
         val payload = JSONObject().put("fields", fields).toString()
 
         val conn = (URL("$BASE_URL/$docId").openConnection() as HttpURLConnection).apply {
@@ -639,7 +756,10 @@ object FirebaseUserRepo {
             active = active,
             subscriptionStartAt = long("subscriptionStartAt"),
             renewalAt = long("renewalAt"),
-            registeredAt = long("registeredAt").takeIf { it > 0L } ?: long("updatedAt")
+            registeredAt = long("registeredAt").takeIf { it > 0L } ?: long("updatedAt"),
+            appVersion = str("appVersion"),
+            forceUpdateVersion = str("forceUpdateVersion"),
+            photoUrl = str("photoUrl")
         )
     }
 

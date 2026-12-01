@@ -12,13 +12,13 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_adm_header"
-        android:elevation="3dp"
+        android:elevation="6dp"
         android:gravity="center_vertical"
-        android:minHeight="76dp"
+        android:minHeight="72dp"
         android:orientation="horizontal"
-        android:paddingStart="20dp"
+        android:paddingStart="18dp"
         android:paddingTop="10dp"
-        android:paddingEnd="10dp"
+        android:paddingEnd="14dp"
         android:paddingBottom="10dp">
 
         <LinearLayout
@@ -33,8 +33,8 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Welcome"
-                android:textColor="@color/adm_text"
+                android:text="Welcome Admin"
+                android:textColor="#FFFFFF"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -43,35 +43,43 @@
                 style="@style/AdmCaption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:text="Syncing…" />
+                android:visibility="gone" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/adminAppVersionText"
-            style="@style/AdmCaption"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
-            android:text="v1.0" />
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_adm_chip"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="5dp"
+            android:text="v1.0"
+            android:textColor="#93C5FD"
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
         <ImageButton
             android:id="@+id/adminRefreshAll"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_clay_btn_cyan"
             android:contentDescription="Refresh all data"
+            android:padding="8dp"
+            android:scaleType="centerInside"
             android:src="@android:drawable/ic_popup_sync"
-            app:tint="@color/adm_text" />
+            app:tint="#FFFFFF" />
 
         <ImageButton
             android:id="@+id/adminLogout"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_clay_pill"
             android:contentDescription="Sign out"
-            android:src="@android:drawable/ic_lock_power_off"
-            app:tint="@color/adm_red" />
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_logout" />
     </LinearLayout>
 
     <com.google.android.material.progressindicator.LinearProgressIndicator
@@ -146,144 +154,133 @@
                         android:textColor="#CFD6FF" />
                 </LinearLayout>
 
-                <!-- KPI row 1 -->
+                <!-- KPI single row (3 compact cards: Drivers, Active Pro, Bookings Today) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
+                    android:baselineAligned="false"
                     android:orientation="horizontal">
 
                     <LinearLayout
                         style="@style/AdmCard"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1">
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="5dp"
+                        android:layout_weight="1"
+                        android:padding="11dp">
 
                         <TextView
                             style="@style/AdmCaption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Drivers" />
+                            android:maxLines="1"
+                            android:text="Drivers"
+                            android:textSize="11sp" />
 
                         <TextView
                             android:id="@+id/adminKpiDrivers"
-                            style="@style/AdmKpiValue"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0" />
+                            android:layout_marginTop="2dp"
+                            android:text="0"
+                            android:textColor="@color/adm_text"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/adminKpiDriversSub"
                             style="@style/AdmCaption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:textSize="11sp" />
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textSize="9.5sp" />
                     </LinearLayout>
 
                     <LinearLayout
                         style="@style/AdmCard"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1">
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="3dp"
+                        android:layout_marginEnd="3dp"
+                        android:layout_weight="1"
+                        android:padding="11dp">
 
                         <TextView
                             style="@style/AdmCaption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Active Pro" />
+                            android:maxLines="1"
+                            android:text="Active Pro"
+                            android:textSize="11sp" />
 
                         <TextView
                             android:id="@+id/adminKpiPro"
-                            style="@style/AdmKpiValue"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
                             android:text="0"
-                            android:textColor="@color/adm_green" />
+                            android:textColor="@color/adm_green"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/adminKpiProSub"
                             style="@style/AdmCaption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:textSize="11sp" />
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textSize="9.5sp" />
                     </LinearLayout>
-                </LinearLayout>
-
-                <!-- KPI row 2 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
 
                     <LinearLayout
                         style="@style/AdmCard"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1">
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="5dp"
+                        android:layout_weight="1"
+                        android:padding="11dp">
 
                         <TextView
                             style="@style/AdmCaption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Bookings today" />
+                            android:maxLines="1"
+                            android:text="Bookings Today"
+                            android:textSize="11sp" />
 
                         <TextView
                             android:id="@+id/adminKpiBookings"
-                            style="@style/AdmKpiValue"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
                             android:text="0"
-                            android:textColor="@color/adm_blue" />
+                            android:textColor="@color/adm_blue"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/adminKpiBookingsSub"
                             style="@style/AdmCaption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        style="@style/AdmCard"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1">
-
-                        <TextView
-                            style="@style/AdmCaption"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Average per ride" />
-
-                        <TextView
-                            android:id="@+id/adminKpiAvg"
-                            style="@style/AdmKpiValue"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="₹0"
-                            android:textColor="@color/adm_amber" />
-
-                        <TextView
-                            android:id="@+id/adminKpiAvgSub"
-                            style="@style/AdmCaption"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Last 7 days"
-                            android:textSize="11sp" />
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textSize="9.5sp" />
                     </LinearLayout>
                 </LinearLayout>
 
                 <!-- 7-day chart -->
                 <LinearLayout
-                    style="@style/AdmCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp">
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_adm_chart_card"
+                    android:elevation="6dp"
+                    android:orientation="vertical"
+                    android:padding="16dp">
 
                     <TextView
                         style="@style/AdmSectionTitle"
@@ -583,7 +580,9 @@
             android:id="@+id/adminUsersPanel"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@drawable/bg_adm_drivers_bg"
             android:orientation="vertical"
+            android:paddingTop="8dp"
             android:visibility="gone">
 
             <LinearLayout
@@ -599,7 +598,7 @@
                     android:layout_width="0dp"
                     android:layout_height="46dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_adm_chip"
+                    android:background="@drawable/bg_adm_search_box"
                     android:hint="Search name, email or mobile"
                     android:imeOptions="actionSearch"
                     android:importantForAutofill="no"
@@ -979,6 +978,270 @@
                         android:layout_marginTop="4dp"
                         android:layout_marginBottom="12dp" />
 
+                    <!-- Game-style Top 1-3 Podium with Colorful Flying Fireworks Overlay -->
+                    <FrameLayout
+                        android:id="@+id/adminDriverPodiumContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/adminDriverPodiumLayout"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:baselineAligned="false"
+                            android:gravity="bottom"
+                            android:orientation="horizontal"
+                            android:paddingTop="8dp">
+
+                            <!-- #2 SILVER -->
+                            <LinearLayout
+                                android:id="@+id/adminPodium2Card"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_podium_silver"
+                                android:elevation="4dp"
+                                android:gravity="center_horizontal"
+                                android:orientation="vertical"
+                                android:paddingStart="6dp"
+                                android:paddingTop="10dp"
+                                android:paddingEnd="6dp"
+                                android:paddingBottom="12dp">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="🥈 2ND"
+                                    android:textColor="#E2E8F0"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold" />
+
+                                <FrameLayout
+                                    android:layout_width="40dp"
+                                    android:layout_height="40dp"
+                                    android:layout_marginTop="6dp">
+
+                                    <TextView
+                                        android:id="@+id/adminPodium2Avatar"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:background="@drawable/bg_podium_avatar_silver"
+                                        android:gravity="center"
+                                        android:textColor="#0F172A"
+                                        android:textSize="14sp"
+                                        android:textStyle="bold" />
+
+                                    <ImageView
+                                        android:id="@+id/adminPodium2Photo"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:contentDescription="2nd place driver photo"
+                                        android:scaleType="centerCrop"
+                                        android:visibility="gone" />
+                                </FrameLayout>
+
+                                <TextView
+                                    android:id="@+id/adminPodium2Name"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:ellipsize="end"
+                                    android:gravity="center"
+                                    android:maxLines="1"
+                                    android:textColor="#F8FAFC"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/adminPodium2Rides"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:textColor="#94A3B8"
+                                    android:textSize="10sp" />
+
+                                <TextView
+                                    android:id="@+id/adminPodium2Total"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:textColor="#E2E8F0"
+                                    android:textSize="13.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <!-- #1 GOLD (CHAMPION) -->
+                            <LinearLayout
+                                android:id="@+id/adminPodium1Card"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1.15"
+                                android:background="@drawable/bg_podium_gold"
+                                android:elevation="8dp"
+                                android:gravity="center_horizontal"
+                                android:orientation="vertical"
+                                android:paddingStart="6dp"
+                                android:paddingTop="12dp"
+                                android:paddingEnd="6dp"
+                                android:paddingBottom="18dp">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="🥇 #1 WINNER"
+                                    android:textColor="#FFD21C"
+                                    android:textSize="11.5sp"
+                                    android:textStyle="bold" />
+
+                                <FrameLayout
+                                    android:layout_width="48dp"
+                                    android:layout_height="48dp"
+                                    android:layout_marginTop="6dp">
+
+                                    <TextView
+                                        android:id="@+id/adminPodium1Avatar"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:background="@drawable/bg_podium_avatar_gold"
+                                        android:gravity="center"
+                                        android:textColor="#1E1402"
+                                        android:textSize="16sp"
+                                        android:textStyle="bold" />
+
+                                    <ImageView
+                                        android:id="@+id/adminPodium1Photo"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:contentDescription="1st place driver photo"
+                                        android:scaleType="centerCrop"
+                                        android:visibility="gone" />
+                                </FrameLayout>
+
+                                <TextView
+                                    android:id="@+id/adminPodium1Name"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="7dp"
+                                    android:ellipsize="end"
+                                    android:gravity="center"
+                                    android:maxLines="1"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="13sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/adminPodium1Rides"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:textColor="#FDE68A"
+                                    android:textSize="10.5sp" />
+
+                                <TextView
+                                    android:id="@+id/adminPodium1Total"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="5dp"
+                                    android:shadowColor="#B3FFD21C"
+                                    android:shadowDx="0"
+                                    android:shadowDy="0"
+                                    android:shadowRadius="8"
+                                    android:textColor="#FFD21C"
+                                    android:textSize="15.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <!-- #3 BRONZE -->
+                            <LinearLayout
+                                android:id="@+id/adminPodium3Card"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_podium_bronze"
+                                android:elevation="4dp"
+                                android:gravity="center_horizontal"
+                                android:orientation="vertical"
+                                android:paddingStart="6dp"
+                                android:paddingTop="10dp"
+                                android:paddingEnd="6dp"
+                                android:paddingBottom="10dp">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="🥉 3RD"
+                                    android:textColor="#FBBF24"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold" />
+
+                                <FrameLayout
+                                    android:layout_width="38dp"
+                                    android:layout_height="38dp"
+                                    android:layout_marginTop="6dp">
+
+                                    <TextView
+                                        android:id="@+id/adminPodium3Avatar"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:background="@drawable/bg_podium_avatar_bronze"
+                                        android:gravity="center"
+                                        android:textColor="#1F1003"
+                                        android:textSize="13sp"
+                                        android:textStyle="bold" />
+
+                                    <ImageView
+                                        android:id="@+id/adminPodium3Photo"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:contentDescription="3rd place driver photo"
+                                        android:scaleType="centerCrop"
+                                        android:visibility="gone" />
+                                </FrameLayout>
+
+                                <TextView
+                                    android:id="@+id/adminPodium3Name"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:ellipsize="end"
+                                    android:gravity="center"
+                                    android:maxLines="1"
+                                    android:textColor="#FEF3C7"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/adminPodium3Rides"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:textColor="#FCD34D"
+                                    android:textSize="10sp" />
+
+                                <TextView
+                                    android:id="@+id/adminPodium3Total"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:textColor="#F59E0B"
+                                    android:textSize="13.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <com.vasant.cab.FireworksCelebrationView
+                            android:id="@+id/adminPodiumFireworks"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:elevation="16dp" />
+                    </FrameLayout>
+
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/adminDriverRevenueList"
                         android:layout_width="match_parent"
@@ -1144,15 +1407,11 @@
         </androidx.core.widget.NestedScrollView>
     </FrameLayout>
 
-    <!-- ═════════ Bottom navigation ═════════ -->
-    <com.google.android.material.bottomnavigation.BottomNavigationView
+    <!-- ═════════ Bottom navigation (Driver-style Premium Capsule) ═════════ -->
+    <com.vasant.cab.PremiumBottomNavBar
         android:id="@+id/adminBottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/adm_surface"
-        android:elevation="8dp"
-        app:itemIconTint="@color/adm_nav_tint"
-        app:itemTextColor="@color/adm_nav_tint"
-        app:labelVisibilityMode="labeled"
-        app:menu="@menu/adm_bottom_nav_menu" />
+        android:background="@color/adm_bg"
+        android:paddingTop="4dp" />
 </LinearLayout>

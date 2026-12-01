@@ -61,6 +61,7 @@ class FireworksCelebrationView @JvmOverloads constructor(
     private var animator: ValueAnimator? = null
     private var progress = 0f
     private var bannerText = ""
+    private var ambientLoop = false
 
     init {
         isClickable = false
@@ -68,7 +69,78 @@ class FireworksCelebrationView @JvmOverloads constructor(
         visibility = GONE
     }
 
+    fun startAmbientLoop() {
+        ambientLoop = true
+        bannerText = ""
+        visibility = VISIBLE
+        if (animator?.isRunning == true) return
+        post { spawnAmbientBurst() }
+    }
+
+    fun stopAmbientLoop() {
+        ambientLoop = false
+        animator?.cancel()
+        animator = null
+        particles.clear()
+        visibility = GONE
+    }
+
+    private fun spawnAmbientBurst() {
+        if (!ambientLoop || !isAttachedToWindow) return
+        val w = width.toFloat().coerceAtLeast(320f)
+        val h = height.toFloat().coerceAtLeast(220f)
+        val dp = resources.displayMetrics.density
+        particles.clear()
+        val rng = Random(System.currentTimeMillis())
+        val origins = listOf(
+            w * (0.14f + rng.nextFloat() * 0.14f) to h * (0.18f + rng.nextFloat() * 0.18f),
+            w * (0.44f + rng.nextFloat() * 0.12f) to h * (0.10f + rng.nextFloat() * 0.16f),
+            w * (0.72f + rng.nextFloat() * 0.14f) to h * (0.18f + rng.nextFloat() * 0.18f)
+        )
+        origins.forEach { (ox, oy) ->
+            repeat(20) { idx ->
+                val angle = rng.nextFloat() * (2f * Math.PI.toFloat())
+                val speed = (2.0f + rng.nextFloat() * 5.2f) * dp
+                particles.add(
+                    Particle(
+                        x = ox,
+                        y = oy,
+                        vx = cos(angle) * speed,
+                        vy = sin(angle) * speed - 1.4f * dp,
+                        size = (if (idx % 2 == 0) 3.6f else 5.2f) * dp,
+                        color = palette[rng.nextInt(palette.size)],
+                        isSpark = idx % 2 == 0,
+                        rot = rng.nextFloat() * 360f,
+                        vRot = (rng.nextFloat() - 0.5f) * 14f
+                    )
+                )
+            }
+        }
+        animator?.cancel()
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1750L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                progress = anim.animatedValue as Float
+                val g = 0.14f * dp
+                particles.forEach { p ->
+                    p.x += p.vx
+                    p.y += p.vy
+                    p.vy += g
+                    p.vx *= 0.985f
+                    p.rot += p.vRot
+                }
+                invalidate()
+                if (progress >= 0.99f && ambientLoop) {
+                    postDelayed({ spawnAmbientBurst() }, 220L)
+                }
+            }
+            start()
+        }
+    }
+
     fun startCelebration(message: String) {
+        ambientLoop = false
         bannerText = message
         visibility = VISIBLE
         post {
@@ -136,7 +208,8 @@ class FireworksCelebrationView @JvmOverloads constructor(
             progress < 0.7f -> 1f
             else -> ((1f - progress) / 0.3f).coerceIn(0f, 1f)
         }
-        val a = (alphaFactor * 255).toInt().coerceIn(0, 255)
+        val maxAlpha = if (ambientLoop) 195f else 255f
+        val a = (alphaFactor * maxAlpha).toInt().coerceIn(0, 255)
 
         particles.forEach { p ->
             paint.color = p.color

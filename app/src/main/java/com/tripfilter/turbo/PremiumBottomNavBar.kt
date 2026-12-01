@@ -34,10 +34,16 @@ class PremiumBottomNavBar @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : FrameLayout(context, attrs) {
 
+    data class NavTabSpec(
+        val id: Int,
+        val iconRes: Int,
+        val title: CharSequence
+    )
+
     private data class TabItem(
         val id: Int,
         val iconRes: Int,
-        val titleRes: Int,
+        val title: CharSequence,
         val container: LinearLayout,
         val icon: ImageView,
         val label: TextView
@@ -48,6 +54,7 @@ class PremiumBottomNavBar @JvmOverloads constructor(
 
     private val tabs = mutableListOf<TabItem>()
     private val pocketCanvas: NavPocketCanvasView
+    private val row: LinearLayout
 
     private var onItemSelected: ((Int) -> Boolean)? = null
     private var currentId: Int = R.id.nav_home
@@ -79,28 +86,49 @@ class PremiumBottomNavBar @JvmOverloads constructor(
         pocketCanvas = NavPocketCanvasView(context)
         capsule.addView(pocketCanvas, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        val row = LinearLayout(context).apply {
+        row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         capsule.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        row.addView(createTab(R.id.nav_home, R.drawable.ic_home, R.string.nav_home, dp))
-        row.addView(createTab(R.id.nav_rides, R.drawable.ic_rides, R.string.nav_rides, dp))
-        row.addView(createTab(R.id.nav_revenue, R.drawable.ic_nav_revenue_chart, R.string.nav_revenue, dp))
-        row.addView(createTab(R.id.nav_settings, R.drawable.ic_settings, R.string.nav_settings, dp))
+        setTabs(
+            listOf(
+                NavTabSpec(R.id.nav_home, R.drawable.ic_home, context.getString(R.string.nav_home)),
+                NavTabSpec(R.id.nav_rides, R.drawable.ic_rides, context.getString(R.string.nav_rides)),
+                NavTabSpec(R.id.nav_revenue, R.drawable.ic_nav_revenue_chart, context.getString(R.string.nav_revenue)),
+                NavTabSpec(R.id.nav_settings, R.drawable.ic_settings, context.getString(R.string.nav_settings))
+            ),
+            R.id.nav_home
+        )
+    }
 
+    fun setTabs(items: List<NavTabSpec>, initialSelectedId: Int = items.firstOrNull()?.id ?: 0) {
+        val dp = resources.displayMetrics.density
+        tabs.clear()
+        row.removeAllViews()
+        val labelSizeSp = if (items.size >= 5) 10f else 11f
+        items.forEach { spec ->
+            row.addView(createTab(spec.id, spec.iconRes, spec.title, dp, labelSizeSp))
+        }
+        currentId = initialSelectedId
         post { selectTab(currentId, notify = false, animate = false) }
     }
 
-    private fun createTab(id: Int, iconRes: Int, titleRes: Int, dp: Float): LinearLayout {
+    private fun createTab(
+        id: Int,
+        iconRes: Int,
+        title: CharSequence,
+        dp: Float,
+        labelSizeSp: Float = 11f
+    ): LinearLayout {
         val container = LinearLayout(context).apply {
             this.id = id
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
-            setPadding((4 * dp).toInt(), (4 * dp).toInt(), (4 * dp).toInt(), (7 * dp).toInt())
+            setPadding((2 * dp).toInt(), (4 * dp).toInt(), (2 * dp).toInt(), (7 * dp).toInt())
             layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
         }
         val icon = ImageView(context).apply {
@@ -110,9 +138,9 @@ class PremiumBottomNavBar @JvmOverloads constructor(
         container.addView(icon, LinearLayout.LayoutParams((22 * dp).toInt(), (22 * dp).toInt()))
 
         val label = TextView(context).apply {
-            setText(titleRes)
+            text = title
             setTextColor(colorWhite)
-            textSize = 11f
+            textSize = labelSizeSp
             maxLines = 1
             gravity = Gravity.CENTER
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -122,7 +150,7 @@ class PremiumBottomNavBar @JvmOverloads constructor(
         }
         container.addView(label, labelLp)
 
-        val item = TabItem(id, iconRes, titleRes, container, icon, label)
+        val item = TabItem(id, iconRes, title, container, icon, label)
         tabs.add(item)
         container.setOnClickListener {
             selectTab(id, notify = true, animate = true)

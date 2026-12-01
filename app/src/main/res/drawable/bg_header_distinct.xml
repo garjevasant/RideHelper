@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Subtle cyan-purple-amber glowing bottom separator -->
+    <item android:top="4dp">
+        <shape>
+            <gradient
+                android:angle="0"
+                android:startColor="#38BDF8"
+                android:centerColor="#C084FC"
+                android:endColor="#FBBF24" />
+            <corners
+                android:bottomLeftRadius="26dp"
+                android:bottomRightRadius="26dp" />
+        </shape>
+    </item>
+    <!-- Soft outer shadow/halo -->
+    <item android:bottom="2dp">
+        <shape>
+            <solid android:color="#441E1B4B" />
+            <corners
+                android:bottomLeftRadius="25dp"
+                android:bottomRightRadius="25dp" />
+        </shape>
+    </item>
+    <!-- Main Royal Blue + Deep Purple Header Gradient -->
+    <item android:bottom="2.5dp">
+        <shape>
+            <gradient
+                android:angle="135"
+                android:startColor="#0D2B7A"
+                android:centerColor="#1E1B6E"
+                android:endColor="#3B0E6E" />
+            <corners
+                android:bottomLeftRadius="24dp"
+                android:bottomRightRadius="24dp" />
+        </shape>
+    </item>
+</layer-list>

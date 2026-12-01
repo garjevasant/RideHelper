@@ -22,13 +22,21 @@
             android:textSize="22sp"
             android:textStyle="bold" />
 
+        <ImageView
+            android:id="@+id/bookingAppIcon"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:contentDescription="App icon"
+            android:scaleType="fitCenter" />
+
         <TextView
             android:id="@+id/bookingApp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Ola"
             android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

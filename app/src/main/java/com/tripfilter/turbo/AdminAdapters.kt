@@ -17,7 +17,8 @@ import com.vasant.cab.databinding.ItemAdminUserBinding
 class AdminUserAdapter(
     private val onCall: (RegisteredUser) -> Unit,
     private val onWhatsApp: (RegisteredUser) -> Unit,
-    private val onManage: (RegisteredUser) -> Unit
+    private val onManage: (RegisteredUser) -> Unit,
+    private val onSendUpdate: (RegisteredUser) -> Unit
 ) : ListAdapter<RegisteredUser, AdminUserAdapter.Holder>(DIFF) {
 
     class Holder(val b: ItemAdminUserBinding) : RecyclerView.ViewHolder(b.root)
@@ -35,12 +36,32 @@ class AdminUserAdapter(
 
         b.userAvatar.text = AdminFormat.initial(user.username)
         b.userAvatar.styleAvatar(accent)
+        AdminAvatarLoader.load(user.photoUrl, b.userPhoto)
         b.userName.text = user.username.ifBlank { "Driver" }
         b.userEmail.text = user.email
         b.userState.text = state.label
         b.userState.stylePill(accent)
         b.userMobile.text = "☎  ${user.mobile.ifBlank { "—" }}"
         b.userVehicle.text = "🚘  ${user.vehicleNo.ifBlank { "Vehicle not added" }}"
+
+        val latestVer = runCatching {
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
+        val userVer = user.appVersion.trim()
+        when {
+            userVer.isBlank() -> {
+                b.userAppVersion.text = "App: —"
+                b.userAppVersion.stylePill(ctx.color(R.color.adm_text_dim))
+            }
+            userVer == latestVer -> {
+                b.userAppVersion.text = "📱 v$userVer ✓"
+                b.userAppVersion.stylePill(ctx.color(R.color.adm_green))
+            }
+            else -> {
+                b.userAppVersion.text = "📱 v$userVer (Old)"
+                b.userAppVersion.stylePill(ctx.color(R.color.adm_amber))
+            }
+        }
 
         val joined = user.registeredAt.takeIf { it > 0L }?.let { "Joined ${AdminFormat.date(it)}" }
             ?: "Join date unavailable"
@@ -56,6 +77,7 @@ class AdminUserAdapter(
         b.userManage.setOnClickListener { onManage(user) }
         b.userCall.setOnClickListener { onCall(user) }
         b.userWhatsapp.setOnClickListener { onWhatsApp(user) }
+        b.userAppVersion.setOnClickListener { onSendUpdate(user) }
     }
 
     companion object {
@@ -97,8 +119,18 @@ class AdminBookingAdapter : ListAdapter<BookingRow, RecyclerView.ViewHolder>(DIF
                 val ctx = root.context
                 val booking = row.booking
                 bookingFare.text = AdminFormat.money(booking.fare)
-                bookingApp.text = AdminAnalytics.canonicalApp(booking.app)
-                bookingApp.stylePill(AdminPalette.forApp(booking.app))
+                val assetFile = AdminAssetIcons.assetFileFor(booking.app)
+                val appBmp = assetFile?.let { AdminAssetIcons.get(ctx, it) }
+                if (appBmp != null) {
+                    bookingAppIcon.setImageBitmap(appBmp)
+                    bookingAppIcon.visibility = android.view.View.VISIBLE
+                    bookingApp.visibility = android.view.View.GONE
+                } else {
+                    bookingAppIcon.visibility = android.view.View.GONE
+                    bookingApp.visibility = android.view.View.VISIBLE
+                    bookingApp.text = AdminAnalytics.canonicalApp(booking.app)
+                    bookingApp.stylePill(AdminPalette.forApp(booking.app))
+                }
                 bookingDriver.text = row.driver
                 bookingTime.text = if (booking.bookedAt > 0L) "Confirmed at ${AdminFormat.time(booking.bookedAt)}"
                 else "Confirmed · time unavailable"

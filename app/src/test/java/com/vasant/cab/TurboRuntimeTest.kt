@@ -248,4 +248,31 @@ class TurboRuntimeTest {
         assertFalse(com.vasant.cab.update.AppUpdater.isNewerVersion("v2.3", "2.3"))
         assertFalse(com.vasant.cab.update.AppUpdater.isNewerVersion("v2.2", "2.3"))
     }
+
+    @Test
+    fun trustedClockBlocksClockRollbackForExpiredPro() {
+        try {
+            val futureServerMs = System.currentTimeMillis() + 10L * 86_400_000L
+            TrustedClock.recordServerTime(null, futureServerMs)
+            assertTrue(TrustedClock.nowMs() >= futureServerMs)
+
+            TurboRuntime.enabled = true
+            TurboRuntime.pause = false
+            TurboRuntime.dryRun = false
+            TurboRuntime.manualConfirm = false
+            TurboRuntime.targetOla = true
+            TurboRuntime.minFare = 100.0
+            TurboRuntime.perAppFareRulesCustom = false
+            TurboRuntime.workingStartHour = 0
+            TurboRuntime.workingEndHour = 0
+            TurboRuntime.proUntilAt = futureServerMs - 1_000L
+
+            // Even though System.currentTimeMillis() is 10 days earlier than proUntilAt,
+            // TrustedClock keeps the server high-water mark and rejects the expired Pro.
+            assertFalse(TurboRuntime.shouldAccept(TurboRuntime.OLA, 500.0, 1.0, false, false, false))
+        } finally {
+            TurboRuntime.proUntilAt = Long.MAX_VALUE
+            TrustedClock.resetForTest()
+        }
+    }
 }

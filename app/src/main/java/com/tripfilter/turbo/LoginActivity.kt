@@ -158,6 +158,14 @@ class LoginActivity : AppCompatActivity() {
                             enteredMobile = "",
                             currentDeviceId = devId
                         )
+                        if (outcome is LoginOutcome.Success) {
+                            val currentVer = runCatching {
+                                packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+                            }.getOrDefault("")
+                            if (currentVer.isNotBlank() && outcome.user.appVersion != currentVer) {
+                                FirebaseUserRepo.updateAppVersion(fbToken, outcome.user.email, currentVer)
+                            }
+                        }
                         runOnUiThread { handleOutcome(outcome) }
                     }
                 }

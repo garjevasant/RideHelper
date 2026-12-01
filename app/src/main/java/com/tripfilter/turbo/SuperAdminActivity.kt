@@ -109,7 +109,7 @@ class SuperAdminActivity : AppCompatActivity() {
         setContentView(b.root)
 
         selectedTab = savedInstanceState?.getInt(KEY_TAB) ?: R.id.admin_nav_dashboard
-        b.adminWelcome.text = "Welcome, ${AuthSession.username(this)}"
+        b.adminWelcome.text = "Welcome Admin"
         b.adminAppVersionText.text = appVersionLabel()
         b.adminUpdateStatusPill.text = appVersionLabel()
 
@@ -162,7 +162,8 @@ class SuperAdminActivity : AppCompatActivity() {
         userAdapter = AdminUserAdapter(
             onCall = { dial(it) },
             onWhatsApp = { openWhatsApp(it) },
-            onManage = { showManageSheet(it) }
+            onManage = { showManageSheet(it) },
+            onSendUpdate = { confirmSendMandatoryUpdate(it) }
         )
         b.adminUsersList.layoutManager = LinearLayoutManager(this)
         b.adminUsersList.adapter = userAdapter
@@ -177,11 +178,24 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     private fun bindActions() {
-        b.adminBottomNav.setOnItemSelectedListener { item ->
-            if (!changingTab) showTab(item.itemId)
+        b.adminBottomNav.setTabs(
+            listOf(
+                PremiumBottomNavBar.NavTabSpec(R.id.admin_nav_dashboard, R.drawable.ic_adm_dashboard, "Home"),
+                PremiumBottomNavBar.NavTabSpec(R.id.admin_nav_users, R.drawable.ic_adm_users, "Drivers"),
+                PremiumBottomNavBar.NavTabSpec(R.id.admin_nav_bookings, R.drawable.ic_adm_bookings, "Bookings"),
+                PremiumBottomNavBar.NavTabSpec(R.id.admin_nav_revenue, R.drawable.ic_adm_revenue, "Revenue"),
+                PremiumBottomNavBar.NavTabSpec(R.id.admin_nav_messages, R.drawable.ic_adm_messages, "Alerts")
+            ),
+            selectedTab
+        )
+        b.adminBottomNav.setOnItemSelectedListener { id ->
+            if (!changingTab) showTab(id)
             true
         }
-        b.adminRefreshAll.setOnClickListener { refreshAll(userTriggered = true) }
+        b.adminRefreshAll.setOnClickListener {
+            b.adminRefreshAll.animate().rotationBy(360f).setDuration(550L).start()
+            refreshAll(userTriggered = true)
+        }
         b.adminGoUsers.setOnClickListener { showTab(R.id.admin_nav_users) }
         b.adminGoBookings.setOnClickListener { showTab(R.id.admin_nav_bookings) }
         b.adminGoRevenue.setOnClickListener { showTab(R.id.admin_nav_revenue) }
@@ -258,6 +272,11 @@ class SuperAdminActivity : AppCompatActivity() {
         if (now - usersLoadedAt > STALE_MS) refreshUsers()
         if (now - bookingsLoadedAt > STALE_MS) refreshBookings()
         if (id == R.id.admin_nav_messages) loadAnnouncement()
+        if (id == R.id.admin_nav_revenue && b.adminDriverPodiumContainer.visibility == View.VISIBLE) {
+            b.adminPodiumFireworks.startAmbientLoop()
+        } else {
+            b.adminPodiumFireworks.stopAmbientLoop()
+        }
     }
 
     // ════════════════════════════════════════════════════════
@@ -379,7 +398,6 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminKpiProSub.text = "${s.proConversionPct}% of drivers"
         b.adminKpiBookings.text = s.todayRides.toString()
         b.adminKpiBookingsSub.text = "${s.weekRides} in 7 days"
-        b.adminKpiAvg.text = AdminFormat.money(s.avgPerRide)
 
         // 7-day chart
         b.adminWeekChart.setBars(s.last7Days.mapIndexed { index, day ->
@@ -544,6 +562,37 @@ class SuperAdminActivity : AppCompatActivity() {
                 renderUsers()
             }
         })
+    }
+
+    private fun confirmSendMandatoryUpdate(user: RegisteredUser) {
+        val latestVer = appVersionLabel().removePrefix("v")
+        val currentVer = user.appVersion.trim().ifBlank { "unknown" }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Send Mandatory Update")
+            .setMessage("Send a mandatory update popup to ${user.username.ifBlank { user.email }} (current: $currentVer) to install v$latestVer?")
+            .setPositiveButton("Send Update") { _, _ ->
+                b.adminLoading.visibility = View.VISIBLE
+                FirebaseUserRepo.freshIdToken { token ->
+                    if (token.isNullOrBlank()) {
+                        runUi { b.adminLoading.visibility = View.INVISIBLE; toast("Session expired.") }
+                        return@freshIdToken
+                    }
+                    io.execute {
+                        val err = FirebaseUserRepo.sendMandatoryUpdate(token, AuthSession.email(this), user.email, latestVer)
+                        runUi {
+                            b.adminLoading.visibility = View.INVISIBLE
+                            if (err == null) {
+                                toast("Mandatory update sent to ${user.username.ifBlank { user.email }}")
+                                refreshUsers()
+                            } else {
+                                toast(err)
+                            }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showManageSheet(user: RegisteredUser) {
@@ -844,13 +893,56 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminRevMonth.text = AdminFormat.money(month)
         b.adminRevMonthSub.text = AdminFormat.plural(monthRides, "ride")
 
-        // Ranking for the chosen period
+        // Ranking for the chosen period: Game-style Top 1-3 Podium + #4..50 rows
         val totals = AdminAnalytics.driverTotals(bookings, revenuePeriod, now, resolver)
         val best = totals.firstOrNull()?.total?.coerceAtLeast(1.0) ?: 1.0
-        val medals = listOf("🥇", "🥈", "🥉")
-        rankAdapter.submitList(totals.take(50).mapIndexed { i, d ->
+        fun initialsOf(name: String): String {
+            val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            return when {
+                parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
+                parts.size == 1 -> parts[0].take(2).uppercase()
+                else -> "DR"
+            }
+        }
+        fun bindPodiumSlot(
+            card: View,
+            avatar: TextView,
+            photo: android.widget.ImageView,
+            nameView: TextView,
+            ridesView: TextView,
+            totalView: TextView,
+            driver: DriverTotal?
+        ) {
+            if (driver == null) {
+                card.visibility = View.INVISIBLE
+            } else {
+                card.visibility = View.VISIBLE
+                avatar.text = initialsOf(driver.name)
+                val photoUrl = users.firstOrNull {
+                    AuthValidator.normalizeEmail(it.email) == AuthValidator.normalizeEmail(driver.email)
+                }?.photoUrl.orEmpty()
+                AdminAvatarLoader.load(photoUrl, photo)
+                nameView.text = driver.name
+                ridesView.text = AdminFormat.plural(driver.rides, "ride")
+                totalView.text = AdminFormat.money(driver.total)
+            }
+        }
+        if (totals.isEmpty()) {
+            b.adminDriverPodiumContainer.visibility = View.GONE
+            b.adminPodiumFireworks.stopAmbientLoop()
+        } else {
+            b.adminDriverPodiumContainer.visibility = View.VISIBLE
+            bindPodiumSlot(b.adminPodium1Card, b.adminPodium1Avatar, b.adminPodium1Photo, b.adminPodium1Name, b.adminPodium1Rides, b.adminPodium1Total, totals.getOrNull(0))
+            bindPodiumSlot(b.adminPodium2Card, b.adminPodium2Avatar, b.adminPodium2Photo, b.adminPodium2Name, b.adminPodium2Rides, b.adminPodium2Total, totals.getOrNull(1))
+            bindPodiumSlot(b.adminPodium3Card, b.adminPodium3Avatar, b.adminPodium3Photo, b.adminPodium3Name, b.adminPodium3Rides, b.adminPodium3Total, totals.getOrNull(2))
+            if (selectedTab == R.id.admin_nav_revenue) {
+                b.adminPodiumFireworks.startAmbientLoop()
+            }
+        }
+        val remaining = totals.drop(3).take(47)
+        rankAdapter.submitList(remaining.mapIndexed { i, d ->
             AdminRowModel(
-                key = d.email, rank = medals.getOrElse(i) { "${i + 1}" }, title = d.name,
+                key = d.email, rank = "#${i + 4}", title = d.name,
                 subtitle = AdminFormat.plural(d.rides, "ride"), value = AdminFormat.money(d.total),
                 valueColor = color(R.color.adm_green), fraction = (d.total / best * 100).toInt()
             )
@@ -859,7 +951,7 @@ class SuperAdminActivity : AppCompatActivity() {
         val periodRides = totals.sumOf { it.rides }
         b.adminRevenueRankSummary.text = "${revenuePeriod.label}: ${AdminFormat.money(periodTotal)} · " +
             "${AdminFormat.plural(periodRides, "ride")} · ${AdminFormat.plural(totals.size, "driver")}"
-        b.adminDriverRevenueList.visibility = if (totals.isEmpty()) View.GONE else View.VISIBLE
+        b.adminDriverRevenueList.visibility = if (remaining.isEmpty()) View.GONE else View.VISIBLE
         b.adminRevenueEmpty.visibility = if (totals.isEmpty()) View.VISIBLE else View.GONE
         b.adminRevenueEmpty.text = bookingsError?.let { "Could not load revenue: $it" }
             ?: "No confirmed rides for ${revenuePeriod.label.lowercase()}."

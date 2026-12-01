@@ -89,7 +89,10 @@
     <string name="app_update_title">अ‍ॅप अपडेट</string>
     <string name="app_update_sub">नवीनतम Ride Helper अपडेट तपासा.</string>
     <string name="btn_check_update">अपडेट तपासा</string>
-    <string name="developed_by">निर्माता: Garje Vasant</string>
+    <string name="developed_by">❤️ सह Vasant तर्फे निर्मित</string>
+    <string name="help_contact_title">मदत आणि संपर्क</string>
+    <string name="website_btn">🌐  Ride Helper वेबसाइट</string>
+    <string name="toast_website_error">Ride Helper वेबसाइट उघडता आली नाही.</string>
     <string name="contact_number">संपर्क: 8622006644</string>
     <string name="whatsapp_channel_btn">WhatsApp चॅनेल जॉइन करा (मदत आणि सपोर्ट)</string>
     <string name="btn_sign_out">साइन आउट</string>

@@ -3,13 +3,18 @@ package com.vasant.cab
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import kotlin.math.max
 import kotlin.math.min
 
@@ -51,15 +56,28 @@ class AdminBarChartView @JvmOverloads constructor(
     private val rect = RectF()
 
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x1A60A5FA
+    }
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AdminPalette.GRID; strokeWidth = d
+        color = 0x2994A3B8
+        strokeWidth = d
+        pathEffect = DashPathEffect(floatArrayOf(6f * d, 5f * d), 0f)
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AdminPalette.TEXT_DIM; textSize = 11 * sp; textAlign = Paint.Align.CENTER
     }
-    private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AdminPalette.TEXT; textSize = 11 * sp; textAlign = Paint.Align.CENTER
+    private val activeLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFD21C"); textSize = 11 * sp; textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AdminPalette.TEXT; textSize = 10.5f * sp; textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    private val dimValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xB3CBD5E1.toInt(); textSize = 9.5f * sp; textAlign = Paint.Align.CENTER
     }
 
     fun setBars(newBars: List<Bar>) {
@@ -68,9 +86,9 @@ class AdminBarChartView @JvmOverloads constructor(
         contentDescription = bars.joinToString(". ") { "${it.label}: ${AdminFormat.money(it.value)}" }
         animator?.cancel()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 550
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { progress = it.animatedValue as Float; invalidate() }
+            duration = 700
+            interpolator = OvershootInterpolator(0.85f)
+            addUpdateListener { progress = (it.animatedValue as Float).coerceAtLeast(0f); invalidate() }
             start()
         }
     }
@@ -87,8 +105,8 @@ class AdminBarChartView @JvmOverloads constructor(
         if (bars.isEmpty()) return
         val left = paddingLeft + 4 * d
         val right = width - paddingRight - 4 * d
-        val top = paddingTop + 22 * d
-        val bottom = height - paddingBottom - 24 * d
+        val top = paddingTop + 24 * d
+        val bottom = height - paddingBottom - 26 * d
         val chartH = bottom - top
         val maxValue = bars.maxOf { it.value }.coerceAtLeast(1.0)
 
@@ -98,18 +116,45 @@ class AdminBarChartView @JvmOverloads constructor(
         }
 
         val slot = slotWidth()
-        val barW = slot * 0.5f
+        val barW = slot * 0.48f
         bars.forEachIndexed { i, bar ->
             val cx = left + slot * i + slot / 2f
-            val h = (bar.value / maxValue).toFloat() * chartH * progress
-            val barTop = bottom - max(h, 3 * d)
+            val isSel = i == selected
+            // Subtle background track capsule
+            rect.set(cx - barW / 2f, top, cx + barW / 2f, bottom)
+            canvas.drawRoundRect(rect, 9 * d, 9 * d, trackPaint)
+
+            val h = ((bar.value / maxValue).toFloat() * chartH * progress).coerceIn(0f, chartH)
+            val barTop = bottom - max(h, 4 * d)
             rect.set(cx - barW / 2f, barTop, cx + barW / 2f, bottom)
-            barPaint.color = if (i == selected) AdminPalette.BAR_SELECTED else AdminPalette.BAR
-            canvas.drawRoundRect(rect, 8 * d, 8 * d, barPaint)
-            if (i == selected && bar.value > 0.0) {
-                canvas.drawText(AdminFormat.short(bar.value), cx, barTop - 6 * d, valuePaint)
+
+            if (isSel) {
+                glowPaint.color = 0x385CF29B
+                val halo = RectF(rect.left - 3 * d, rect.top - 3 * d, rect.right + 3 * d, rect.bottom)
+                canvas.drawRoundRect(halo, 11 * d, 11 * d, glowPaint)
+                barPaint.shader = LinearGradient(
+                    cx, barTop, cx, bottom,
+                    intArrayOf(Color.parseColor("#FFD21C"), Color.parseColor("#5CF29B"), Color.parseColor("#0EA5E9")),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            } else {
+                barPaint.shader = LinearGradient(
+                    cx, barTop, cx, bottom,
+                    intArrayOf(Color.parseColor("#38BDF8"), Color.parseColor("#3B82F6"), Color.parseColor("#1E40AF")),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
             }
-            canvas.drawText(bar.label, cx, height - paddingBottom - 6 * d, labelPaint)
+            canvas.drawRoundRect(rect, 9 * d, 9 * d, barPaint)
+            barPaint.shader = null
+
+            if (bar.value > 0.0) {
+                val p = if (isSel) valuePaint else dimValuePaint
+                if (isSel) valuePaint.color = Color.parseColor("#FFD21C")
+                canvas.drawText(AdminFormat.short(bar.value), cx, barTop - 6 * d, p)
+            }
+            canvas.drawText(bar.label, cx, height - paddingBottom - 6 * d, if (isSel) activeLabelPaint else labelPaint)
         }
     }
 

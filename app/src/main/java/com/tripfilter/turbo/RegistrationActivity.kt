@@ -66,13 +66,15 @@ class RegistrationActivity : AppCompatActivity() {
                 return@freshIdToken
             }
             io.execute {
+                val currentVer = runCatching { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }.getOrDefault("")
                 val result = FirebaseUserRepo.registerSelf(
                     idToken = token,
                     emailRaw = email,
                     usernameRaw = name,
                     mobileRaw = mobile,
                     vehicleNoRaw = vehicle,
-                    deviceId = AuthSession.deviceId(this)
+                    deviceId = AuthSession.deviceId(this),
+                    appVersion = currentVer
                 )
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread

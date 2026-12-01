@@ -38,7 +38,7 @@ open class TurboForegroundService : Service() {
     private val expiryCheck = object : Runnable {
         override fun run() {
             val expiry = TurboRuntime.proUntilAt
-            val now = System.currentTimeMillis()
+            val now = TrustedClock.nowMs(this@TurboForegroundService)
             if (!AuthSession.isSuperAdmin(this@TurboForegroundService) && expiry <= now) {
                 TurboRuntime.enabled = false
                 TurboRuntime.save(this@TurboForegroundService)

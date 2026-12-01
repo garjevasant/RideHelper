@@ -239,8 +239,10 @@ object TurboRuntime {
         return shouldAccept(packageName, fare, pickupKm, airport, longTrip, surge, -1.0)
     }
 
+    fun trustedNowMs(): Long = TrustedClock.nowMs(lastContext)
+
     fun shouldAccept(packageName: String, fare: Double, pickupKm: Double, airport: Boolean, longTrip: Boolean, surge: Boolean, displayedFarePerKm: Double): Boolean {
-        if (!enabled || pause || System.currentTimeMillis() >= proUntilAt || !isTarget(packageName) || dryRun || manualConfirm) return false
+        if (!enabled || pause || trustedNowMs() >= proUntilAt || !isTarget(packageName) || dryRun || manualConfirm) return false
         if (fare < minFareFor(packageName) || !isWithinWorkingHours()) return false
         if (dailyLimit > 0 && acceptedToday >= dailyLimit) return false
         if (maxPickupKm > 0 && pickupKm >= 0 && pickupKm > maxPickupKm) return false
@@ -263,6 +265,7 @@ object TurboRuntime {
 
     fun load(context: Context) {
         lastContext = context.applicationContext
+        TrustedClock.init(lastContext)
         proUntilAt = if (AuthSession.isSuperAdmin(context)) Long.MAX_VALUE else AuthSession.renewalAt(context)
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         enabled = p.getBoolean("enabled", false)

@@ -618,10 +618,30 @@ object OutcomeText {
         return PENDING.any { lower.contains(it) }
     }
 
+    private val STRONG_POST_ACCEPT = arrayOf(
+        "client located", "open external navigation", "go to pickup", "start ride", "start trip",
+        "enter otp", "ask customer for the otp", "picking up", "pin required", "waybill",
+        "slide to arrive", "slide to start", "slide to complete", "cancel ride", "cancel trip",
+        "call customer", "call rider", "contact customer", "navigate to pickup", "ride accepted",
+        "trip accepted", "booking accepted", "ride confirmed", "trip confirmed", "booking confirmed",
+        "driver has been assigned", "you have been assigned", "ride has been assigned",
+        "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी टाका", "ओटीपी दर्ज करें"
+    )
+
     fun isPostAccept(text: String?): Boolean {
         if (text.isNullOrBlank() || isLost(text)) return false
         val lower = text.lowercase(Locale.ROOT)
         return POST_ACCEPT.any { lower.contains(it) }
+    }
+
+    fun hasStrongPostAccept(lines: List<String>): Boolean {
+        return lines.any { raw ->
+            if (raw.isBlank() || isLost(raw)) false
+            else {
+                val lower = raw.lowercase(Locale.ROOT)
+                STRONG_POST_ACCEPT.any { lower.contains(it) }
+            }
+        }
     }
 
     fun isRouteLine(text: String?): Boolean {
@@ -656,6 +676,9 @@ object TapPolicy {
     const val GIVE_UP_MS = 12_000L
     const val UBER_BLIND_MS = 6_000L
     const val UBER_TAP_WINDOW_MS = 8_000L
+    const val UBER_ONE_WAIT_MS = 640L
+    const val UBER_ONE_BACKUPS = 3
+    val UBER_ONE_GAPS_MS = longArrayOf(300L, 500L, 1000L)
     val RAPIDO_SPOTS = arrayOf(
         intArrayOf(0, 0), intArrayOf(-25, 0), intArrayOf(25, 0),
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),

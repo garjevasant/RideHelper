@@ -90,7 +90,10 @@
     <string name="app_update_title">App Update</string>
     <string name="app_update_sub">Check for the latest Ride Helper update.</string>
     <string name="btn_check_update">Check for Update</string>
-    <string name="developed_by">Developed by Garje Vasant</string>
+    <string name="developed_by">Developed with ❤️ by Vasant</string>
+    <string name="help_contact_title">Help &amp; Contact Us</string>
+    <string name="website_btn">🌐  Ride Helper Website</string>
+    <string name="toast_website_error">Could not open Ride Helper website.</string>
     <string name="contact_number">Contact: 8622006644</string>
     <string name="whatsapp_channel_btn">Join WhatsApp Channel (Help &amp; Support)</string>
     <string name="btn_sign_out">Sign out</string>
@@ -183,8 +186,8 @@
     <string name="auto_booking_on_sub">Auto Booking is currently ON</string>
     <string name="auto_booking_off_sub">Auto Booking is currently OFF</string>
     <string name="btn_renew_pro">Renew Pro</string>
-    <string name="pro_valid_till_fmt">Valid till: %1$s</string>
-    <string name="pro_valid_expiring_fmt">Valid till: %1$s · Expiring soon</string>
+    <string name="pro_valid_till_fmt">Recharge Expire on: %1$s</string>
+    <string name="pro_valid_expiring_fmt">Recharge Expire on: %1$s · Expiring soon</string>
     <string name="pro_countdown_fmt">⏳ %1$02d:%2$02d left</string>
     <string name="pro_expired_title">Pro Membership Expired</string>
     <string name="pro_reminder_title">RideHelper Pro Renewal</string>

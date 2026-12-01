@@ -115,11 +115,17 @@
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_clay_btn_blue"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
             android:text="@string/btn_copy_upi"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold"
+            app:autoSizeMaxTextSize="13sp"
+            app:autoSizeMinTextSize="10sp"
+            app:autoSizeStepGranularity="1sp"
+            app:autoSizeTextType="uniform"
             app:backgroundTint="@null" />
 
         <com.google.android.material.button.MaterialButton
@@ -129,11 +135,17 @@
             android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_clay_btn_blue"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
             android:text="@string/btn_copy_mobile"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold"
+            app:autoSizeMaxTextSize="13sp"
+            app:autoSizeMinTextSize="10sp"
+            app:autoSizeStepGranularity="1sp"
+            app:autoSizeTextType="uniform"
             app:backgroundTint="@null" />
     </LinearLayout>
 

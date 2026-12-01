@@ -15,7 +15,7 @@
         android:paddingEnd="14dp"
         android:paddingBottom="14dp">
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/adminWelcome" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Control Center" android:textColor="@color/turbo_text" android:textSize="24sp" android:textStyle="bold" />
+            <TextView android:id="@+id/adminWelcome" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="Control Center" android:textColor="@color/turbo_text" android:textSize="24sp" android:textStyle="bold" app:autoSizeMaxTextSize="24sp" app:autoSizeMinTextSize="16sp" app:autoSizeStepGranularity="1sp" app:autoSizeTextType="uniform" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="SUPERADMIN · RIDEHELPER" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:letterSpacing="0.08" />
         </LinearLayout>
         <TextView android:id="@+id/adminRoleBadge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/bg_clay_pill" android:paddingHorizontal="12dp" android:paddingVertical="8dp" android:text="● ADMIN" android:textColor="@color/turbo_accent" android:textStyle="bold" android:textSize="11sp" />
@@ -47,16 +47,16 @@
                 </LinearLayout>
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal">
                     <LinearLayout android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginEnd="5dp" android:background="@drawable/bg_clay_surface" android:gravity="center" android:orientation="vertical" android:padding="8dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="DRIVERS" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" />
-                        <TextView android:id="@+id/adminDriverCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="—" android:textColor="@color/turbo_text" android:textSize="22sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="DRIVERS" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" app:autoSizeMaxTextSize="10sp" app:autoSizeMinTextSize="8sp" app:autoSizeStepGranularity="1sp" app:autoSizeTextType="uniform" />
+                        <TextView android:id="@+id/adminDriverCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="—" android:textColor="@color/turbo_text" android:textSize="22sp" android:textStyle="bold" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginHorizontal="3dp" android:background="@drawable/bg_clay_surface" android:gravity="center" android:orientation="vertical" android:padding="8dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ACTIVE PRO" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" />
-                        <TextView android:id="@+id/adminProCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="—" android:textColor="@color/turbo_accent" android:textSize="22sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="ACTIVE PRO" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" app:autoSizeMaxTextSize="10sp" app:autoSizeMinTextSize="8sp" app:autoSizeStepGranularity="1sp" app:autoSizeTextType="uniform" />
+                        <TextView android:id="@+id/adminProCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="—" android:textColor="@color/turbo_accent" android:textSize="22sp" android:textStyle="bold" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginStart="5dp" android:background="@drawable/bg_clay_surface" android:gravity="center" android:orientation="vertical" android:padding="8dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BOOKINGS" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" />
-                        <TextView android:id="@+id/adminBookingCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="—" android:textColor="@color/turbo_blue" android:textSize="22sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="BOOKINGS" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" app:autoSizeMaxTextSize="10sp" app:autoSizeMinTextSize="8sp" app:autoSizeStepGranularity="1sp" app:autoSizeTextType="uniform" />
+                        <TextView android:id="@+id/adminBookingCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="—" android:textColor="@color/turbo_blue" android:textSize="22sp" android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
                 <LinearLayout
@@ -114,13 +114,18 @@
                                 android:textStyle="bold" />
                             <TextView
                                 android:id="@+id/adminOverviewUserGrowth"
-                                android:layout_width="wrap_content"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
+                                android:maxLines="1"
                                 android:text="0% (7d)"
                                 android:textColor="#5CF29B"
-                                android:textSize="16sp"
-                                android:textStyle="bold" />
+                                android:textSize="15sp"
+                                android:textStyle="bold"
+                                app:autoSizeMaxTextSize="15sp"
+                                app:autoSizeMinTextSize="10sp"
+                                app:autoSizeStepGranularity="1sp"
+                                app:autoSizeTextType="uniform" />
                         </LinearLayout>
                         <LinearLayout
                             android:layout_width="0dp"
@@ -139,13 +144,18 @@
                                 android:textStyle="bold" />
                             <TextView
                                 android:id="@+id/adminOverviewIncomeGrowth"
-                                android:layout_width="wrap_content"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
+                                android:maxLines="1"
                                 android:text="0% vs yest."
                                 android:textColor="#38BDF8"
-                                android:textSize="16sp"
-                                android:textStyle="bold" />
+                                android:textSize="15sp"
+                                android:textStyle="bold"
+                                app:autoSizeMaxTextSize="15sp"
+                                app:autoSizeMinTextSize="10sp"
+                                app:autoSizeStepGranularity="1sp"
+                                app:autoSizeTextType="uniform" />
                         </LinearLayout>
                     </LinearLayout>
 

@@ -126,13 +126,19 @@
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_clay_pill"
+                    android:maxLines="1"
                     android:minHeight="0dp"
+                    android:paddingHorizontal="4dp"
                     android:paddingVertical="0dp"
                     android:text="English"
                     android:textAllCaps="false"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold"
+                    app:autoSizeMaxTextSize="12sp"
+                    app:autoSizeMinTextSize="9sp"
+                    app:autoSizeStepGranularity="1sp"
+                    app:autoSizeTextType="uniform"
                     app:backgroundTint="@null" />
 
                 <com.google.android.material.button.MaterialButton
@@ -142,13 +148,19 @@
                     android:layout_marginHorizontal="2dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_clay_pill"
+                    android:maxLines="1"
                     android:minHeight="0dp"
+                    android:paddingHorizontal="4dp"
                     android:paddingVertical="0dp"
                     android:text="हिन्दी"
                     android:textAllCaps="false"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold"
+                    app:autoSizeMaxTextSize="12sp"
+                    app:autoSizeMinTextSize="9sp"
+                    app:autoSizeStepGranularity="1sp"
+                    app:autoSizeTextType="uniform"
                     app:backgroundTint="@null" />
 
                 <com.google.android.material.button.MaterialButton
@@ -158,13 +170,19 @@
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_clay_pill"
+                    android:maxLines="1"
                     android:minHeight="0dp"
+                    android:paddingHorizontal="4dp"
                     android:paddingVertical="0dp"
                     android:text="मराठी"
                     android:textAllCaps="false"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold"
+                    app:autoSizeMaxTextSize="12sp"
+                    app:autoSizeMinTextSize="9sp"
+                    app:autoSizeStepGranularity="1sp"
+                    app:autoSizeTextType="uniform"
                     app:backgroundTint="@null" />
             </LinearLayout>
         </LinearLayout>

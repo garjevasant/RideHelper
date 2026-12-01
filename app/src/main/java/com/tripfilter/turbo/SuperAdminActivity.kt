@@ -223,7 +223,9 @@ class SuperAdminActivity : AppCompatActivity() {
             heading.addView(TextView(this).apply {
                 text = user.username.ifBlank { "Driver" }
                 setTextColor(android.graphics.Color.WHITE)
-                textSize = 17f
+                textSize = 16f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(10), 0, dp(5), 0)
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -231,6 +233,8 @@ class SuperAdminActivity : AppCompatActivity() {
             heading.addView(TextView(this).apply {
                 text = state
                 textSize = 10f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(when {
                     !user.active -> android.graphics.Color.rgb(255, 138, 155)
@@ -365,7 +369,12 @@ class SuperAdminActivity : AppCompatActivity() {
             text = label
             isAllCaps = false
             textSize = 10f
-            setPadding(dp(3), 0, dp(3), 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                this, 8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+            )
+            setPadding(dp(4), 0, dp(4), 0)
             minWidth = 0
             setOnClickListener { action() }
             if (danger) setBackgroundColor(android.graphics.Color.rgb(127, 48, 72))

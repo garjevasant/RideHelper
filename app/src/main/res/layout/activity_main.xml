@@ -61,10 +61,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_clay_pill"
+            android:maxLines="1"
             android:paddingStart="12dp"
             android:paddingTop="6dp"
             android:paddingEnd="12dp"
             android:paddingBottom="6dp"
+            android:singleLine="true"
             android:text="@string/status_ready"
             android:textColor="#5CF29B"
             android:textSize="12sp"
@@ -597,11 +599,17 @@
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_clay_pill"
+                            android:maxLines="1"
+                            android:paddingHorizontal="6dp"
                             android:text="English"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textSize="13sp"
                             android:textStyle="bold"
+                            app:autoSizeMaxTextSize="13sp"
+                            app:autoSizeMinTextSize="9sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform"
                             app:backgroundTint="@null" />
 
                         <com.google.android.material.button.MaterialButton
@@ -611,11 +619,17 @@
                             android:layout_marginHorizontal="3dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_clay_pill"
+                            android:maxLines="1"
+                            android:paddingHorizontal="6dp"
                             android:text="हिन्दी"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textSize="13sp"
                             android:textStyle="bold"
+                            app:autoSizeMaxTextSize="13sp"
+                            app:autoSizeMinTextSize="9sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform"
                             app:backgroundTint="@null" />
 
                         <com.google.android.material.button.MaterialButton
@@ -625,11 +639,17 @@
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_clay_pill"
+                            android:maxLines="1"
+                            android:paddingHorizontal="6dp"
                             android:text="मराठी"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textSize="13sp"
                             android:textStyle="bold"
+                            app:autoSizeMaxTextSize="13sp"
+                            app:autoSizeMinTextSize="9sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform"
                             app:backgroundTint="@null" />
                     </LinearLayout>
                 </LinearLayout>
@@ -898,10 +918,16 @@
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:background="@drawable/bg_clay_btn_blue"
+                            android:maxLines="1"
+                            android:paddingHorizontal="6dp"
                             android:text="@string/pair_wireless"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textStyle="bold"
+                            app:autoSizeMaxTextSize="14sp"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform"
                             app:backgroundTint="@null" />
 
                         <com.google.android.material.button.MaterialButton
@@ -911,10 +937,16 @@
                             android:layout_weight="1"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_clay_btn_blue"
+                            android:maxLines="1"
+                            android:paddingHorizontal="6dp"
                             android:text="@string/enter_code"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textStyle="bold"
+                            app:autoSizeMaxTextSize="14sp"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform"
                             app:backgroundTint="@null" />
                     </LinearLayout>
 
@@ -1416,7 +1448,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="v4.1"
+                            android:text="v4.2"
                             android:textColor="#69F0AE"
                             android:textSize="11sp"
                             android:textStyle="bold" />

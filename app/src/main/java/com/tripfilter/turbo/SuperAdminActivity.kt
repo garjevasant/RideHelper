@@ -58,6 +58,8 @@ class SuperAdminActivity : AppCompatActivity() {
         refreshUsers()
         refreshBookings()
         loadAnnouncement()
+        b.adminUpdateStatusPill.text = appVersionLabel()
+        checkAdminAppUpdate(autoPrompt = true)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (selectedTab != R.id.admin_nav_dashboard) showTab(R.id.admin_nav_dashboard) else finish()
@@ -107,6 +109,7 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminCancelEdit.setOnClickListener { clearForm() }
         b.adminSendMessage.setOnClickListener { saveMessage(true) }
         b.adminRemovePublishedMessage.setOnClickListener { saveMessage(false) }
+        b.adminCheckUpdateButton.setOnClickListener { checkAdminAppUpdate(autoPrompt = false) }
         b.adminLogout.setOnClickListener {
             LogoutDialog.show(this, AuthSession.email(this)) {
                 AuthSession.clear(this)
@@ -876,6 +879,44 @@ class SuperAdminActivity : AppCompatActivity() {
     private fun money(value: Double) = String.format(Locale.US, "₹%,.0f", value)
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private fun checkAdminAppUpdate(autoPrompt: Boolean) {
+        val current = com.vasant.cab.update.AppUpdater.currentVersionName(this)
+        if (!autoPrompt) {
+            b.adminCheckUpdateButton.isEnabled = false
+            b.adminCheckUpdateButton.text = "Checking..."
+            b.adminUpdateMessage.text = "Checking for updates..."
+        }
+        com.vasant.cab.update.AppUpdater.checkLatest(this) { result ->
+            if (isFinishing || isDestroyed) return@checkLatest
+            if (!autoPrompt) {
+                b.adminCheckUpdateButton.isEnabled = true
+                b.adminCheckUpdateButton.text = "Check for Update"
+            }
+            result.onSuccess { info ->
+                if (info.isNewer) {
+                    b.adminUpdateStatusPill.text = "NEW ${info.tagName}"
+                    b.adminUpdateStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
+                    b.adminUpdateMessage.text = "Update ${info.tagName} is available."
+                    b.adminCheckUpdateButton.text = "Download & Install (${info.tagName})"
+                    if (!autoPrompt || !com.vasant.cab.update.AppUpdater.isSkipped(this, info.tagName)) {
+                        com.vasant.cab.update.AppUpdater.showUpdateDialog(this, info)
+                    }
+                } else {
+                    b.adminUpdateStatusPill.text = "v$current"
+                    b.adminUpdateStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_accent))
+                    b.adminUpdateMessage.text = "You are on the latest version (v$current)."
+                    b.adminCheckUpdateButton.text = "Check for Update"
+                    if (!autoPrompt) toast("App is up to date (v$current)")
+                }
+            }.onFailure { err ->
+                if (!autoPrompt) {
+                    b.adminUpdateMessage.text = "Could not check update: ${err.message ?: "Network error"}"
+                    toast("Update check failed: ${err.message ?: "Network error"}")
+                }
+            }
+        }
+    }
 
     @Suppress("DEPRECATION")
     private fun appVersionLabel(): String = runCatching {

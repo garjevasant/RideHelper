@@ -326,6 +326,16 @@ class MainActivity : AppCompatActivity() {
         }
         b.helperDeveloperButton.setOnClickListener { openAboutPhone() }
         b.checkUpdateButton.setOnClickListener { checkAppUpdate(autoPrompt = false) }
+        b.creditContactRow.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:8622006644"))) }
+        }
+        b.creditWhatsappButton.setOnClickListener {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://whatsapp.com/channel/0029VbEOOM4GpLHOkjZ9uW1W")))
+            }.onFailure {
+                Toast.makeText(this, "Could not open WhatsApp channel", Toast.LENGTH_SHORT).show()
+            }
+        }
         b.bottomNav.setOnItemSelectedListener { item ->
             if (!changingPage) showPage(item.itemId)
             true

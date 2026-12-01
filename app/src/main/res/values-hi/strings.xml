@@ -91,6 +91,7 @@
     <string name="btn_check_update">अपडेट जांचें</string>
     <string name="developed_by">निर्माता: Garje Vasant</string>
     <string name="contact_number">संपर्क: 8622006644</string>
+    <string name="whatsapp_channel_btn">WhatsApp चैनल से जुड़ें (हेल्प और सपोर्ट)</string>
     <string name="btn_sign_out">साइन आउट</string>
     <string name="signed_in_as_fmt">लॉगिन: %1$s (%2$s)</string>
 

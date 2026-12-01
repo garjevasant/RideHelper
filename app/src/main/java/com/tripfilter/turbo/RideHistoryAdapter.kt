@@ -58,10 +58,10 @@ class RideHistoryAdapter : RecyclerView.Adapter<RideHistoryAdapter.Holder>() {
             )
 
             val (badgeLabel, badgeColor) = when (item.state) {
-                "ACCEPTED" -> "Accepted" to R.color.turbo_accent
-                "TAPPED" -> "Tapped" to R.color.turbo_blue
-                "MISSED" -> "Missed" to R.color.turbo_pink
-                else -> "Skipped" to R.color.turbo_warning
+                "ACCEPTED" -> ctx.getString(R.string.state_accepted) to R.color.turbo_accent
+                "TAPPED" -> ctx.getString(R.string.state_tapped) to R.color.turbo_blue
+                "MISSED" -> ctx.getString(R.string.state_missed) to R.color.turbo_pink
+                else -> ctx.getString(R.string.state_skipped) to R.color.turbo_warning
             }
             b.rideStateBadge.text = badgeLabel
             b.rideStateBadge.setTextColor(ContextCompat.getColor(ctx, badgeColor))
@@ -70,7 +70,7 @@ class RideHistoryAdapter : RecyclerView.Adapter<RideHistoryAdapter.Holder>() {
             val dAddr = item.dropAddr?.takeIf { it.isNotBlank() }
             if (pAddr != null || item.pickupKm >= 0.0) {
                 b.pickupRow.visibility = View.VISIBLE
-                b.pickupAddr.text = pAddr ?: "Pickup location"
+                b.pickupAddr.text = pAddr ?: ctx.getString(R.string.pickup_location_default)
                 val metaParts = ArrayList<String>()
                 metaParts.add("Pickup")
                 if (item.pickupKm >= 0.0) metaParts.add("${fmtKm(item.pickupKm)} km away")
@@ -82,7 +82,7 @@ class RideHistoryAdapter : RecyclerView.Adapter<RideHistoryAdapter.Holder>() {
 
             if (dAddr != null || item.tripKm >= 0.0) {
                 b.dropRow.visibility = View.VISIBLE
-                b.dropAddr.text = dAddr ?: "Drop location"
+                b.dropAddr.text = dAddr ?: ctx.getString(R.string.drop_location_default)
                 val metaParts = ArrayList<String>()
                 metaParts.add("Drop")
                 if (item.tripKm >= 0.0) metaParts.add("${fmtKm(item.tripKm)} km")

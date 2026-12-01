@@ -194,19 +194,19 @@ class MainActivity : AppCompatActivity() {
         b.setMinFareButton.setOnClickListener {
             val parsed = b.dashboardMinFare.text?.toString()?.trim()?.toDoubleOrNull()?.coerceAtLeast(0.0)
             if (parsed == null) {
-                Toast.makeText(this, "Enter a valid minimum fare", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.toast_enter_valid_fare), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             applyMinFare(parsed)
             hideKeyboard()
-            Toast.makeText(this, "Minimum fare set to ₹${parsed.toInt()}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.toast_min_fare_set_fmt, parsed.toInt()), Toast.LENGTH_SHORT).show()
         }
 
         b.masterSwitch.setOnCheckedChangeListener { _, checked ->
             val changed = checked != TurboRuntime.enabled
             if (checked && !AuthSession.hasPro(this)) {
                 b.masterSwitch.isChecked = false
-                Toast.makeText(this, "RideHelper Pro is required. Use Pay ₹299 to request activation.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, getString(R.string.pro_required_toast), Toast.LENGTH_LONG).show()
                 return@setOnCheckedChangeListener
             }
             if (changed) SoundChime.playToggle(checked)
@@ -233,7 +233,7 @@ class MainActivity : AppCompatActivity() {
 
         b.saveButton.setOnClickListener {
             readAndSave()
-            Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.toast_settings_saved), Toast.LENGTH_SHORT).show()
         }
 
         b.olaSwitch.setOnCheckedChangeListener { _, value -> TurboRuntime.targetOla = value; TurboRuntime.save(this) }
@@ -346,36 +346,36 @@ class MainActivity : AppCompatActivity() {
         val current = AppUpdater.currentVersionName(this)
         if (!autoPrompt) {
             b.checkUpdateButton.isEnabled = false
-            b.checkUpdateButton.text = "Checking..."
-            b.updateCardMessage.text = "Checking for updates..."
+            b.checkUpdateButton.text = getString(R.string.update_checking_btn)
+            b.updateCardMessage.text = getString(R.string.update_checking_msg)
         }
         AppUpdater.checkLatest(this) { result ->
             if (isFinishing || isDestroyed) return@checkLatest
             if (!autoPrompt) {
                 b.checkUpdateButton.isEnabled = true
-                b.checkUpdateButton.text = "Check for Update"
+                b.checkUpdateButton.text = getString(R.string.btn_check_update)
             }
             result.onSuccess { info ->
                 if (info.isNewer) {
                     b.updateCardStatusPill.text = "NEW ${info.tagName}"
                     b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
-                    b.updateCardMessage.text = "Update ${info.tagName} is available."
-                    b.checkUpdateButton.text = "Download & Install (${info.tagName})"
+                    b.updateCardMessage.text = getString(R.string.update_available_msg_fmt, info.tagName)
+                    b.checkUpdateButton.text = getString(R.string.update_download_btn_fmt, info.tagName)
                     if (!autoPrompt || !AppUpdater.isSkipped(this, info.tagName)) {
                         AppUpdater.showUpdateDialog(this, info)
                     }
                 } else {
                     b.updateCardStatusPill.text = "v$current"
                     b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_accent))
-                    b.updateCardMessage.text = "You are using the latest version (v$current)."
+                    b.updateCardMessage.text = getString(R.string.update_latest_msg_fmt, current)
                     if (!autoPrompt) {
-                        Toast.makeText(this, "You are using the latest version (v$current).", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, getString(R.string.update_latest_msg_fmt, current), Toast.LENGTH_SHORT).show()
                     }
                 }
             }.onFailure {
                 if (!autoPrompt) {
-                    b.updateCardMessage.text = "Unable to check for updates. Please check your internet connection."
-                    Toast.makeText(this, "Unable to check for updates.", Toast.LENGTH_SHORT).show()
+                    b.updateCardMessage.text = getString(R.string.update_error_msg)
+                    Toast.makeText(this, getString(R.string.update_error_toast), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -388,7 +388,7 @@ class MainActivity : AppCompatActivity() {
         TurboRuntime.uberMinFare = value
         TurboRuntime.rapidoMinFare = value
         TurboRuntime.bharatTaxiMinFare = value
-        b.activeFareBadge.text = "Active: ₹${value.toInt()}"
+        b.activeFareBadge.text = getString(R.string.active_fare_fmt, value.toInt().toString())
         b.minFare.setText(value.toInt().toString())
         saveAndService()
         refreshDashboard()
@@ -463,9 +463,9 @@ class MainActivity : AppCompatActivity() {
         dialog.setCancelable(true)
 
         dialog.findViewById<TextView>(R.id.upiPayBadge).text =
-            "PRO ACTIVATION  •  ${selectedProPlan.label.uppercase(Locale.getDefault())} · ₹${selectedProPlan.priceRs}"
+            getString(R.string.upi_badge_fmt, selectedProPlan.label.uppercase(Locale.getDefault()), selectedProPlan.priceRs)
         dialog.findViewById<TextView>(R.id.upiPayTitle).text =
-            "Pay ₹${selectedProPlan.priceRs} via UPI"
+            getString(R.string.upi_title_fmt, selectedProPlan.priceRs)
 
         val clipboard = getSystemService(android.content.ClipboardManager::class.java)
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.copyUpiIdButton).setOnClickListener {
@@ -604,15 +604,15 @@ class MainActivity : AppCompatActivity() {
         val timeLeft = expiry - System.currentTimeMillis()
         val renewalWindow = pro && !AuthSession.isSuperAdmin(this) &&
             timeLeft > 0L && timeLeft <= TimeUnit.HOURS.toMillis(24)
-        b.proMembershipTitle.text = if (pro) "Ride Helper Pro Active" else "RideHelper Pro · Choose Plan"
+        b.proMembershipTitle.text = if (pro) getString(R.string.pro_active_title) else getString(R.string.pro_choose_plan_title)
         b.proMembershipStatus.visibility = View.VISIBLE
         b.proMembershipStatus.text = when {
-            AuthSession.isSuperAdmin(this) -> "Superadmin account · full access"
-            pro && renewalWindow && expiry > 0L -> "Expires On: ${formatDate(expiry)} • 12:00 AM · renew to keep Ride Helper active"
-            pro && expiry > 0L -> "Expires On: ${formatDate(expiry)} • 12:00 AM"
-            pro -> "Pro membership active"
-            expiry > 0L -> "Membership expired on ${formatDate(expiry)}. Select a plan and pay via UPI to renew."
-            else -> "Select a plan below and pay via UPI. Admin verifies payment manually, then Pro access is activated."
+            AuthSession.isSuperAdmin(this) -> getString(R.string.pro_superadmin_status)
+            pro && renewalWindow && expiry > 0L -> getString(R.string.pro_expires_renew_fmt, formatDate(expiry))
+            pro && expiry > 0L -> getString(R.string.pro_expires_on_fmt, formatDate(expiry))
+            pro -> getString(R.string.pro_active_status)
+            expiry > 0L -> getString(R.string.pro_expired_fmt, formatDate(expiry))
+            else -> getString(R.string.pro_select_plan_msg)
         }
         val showPayment = !AuthSession.isSuperAdmin(this) && (!pro || renewalWindow)
         b.proPlansContainer.visibility = if (showPayment) View.VISIBLE else View.GONE
@@ -620,9 +620,9 @@ class MainActivity : AppCompatActivity() {
         if (showPayment) {
             renderProPlans()
             b.proPayButton.text = if (pro) {
-                "Renew ${selectedProPlan.label} · ₹${selectedProPlan.priceRs}"
+                getString(R.string.pro_renew_btn_fmt, selectedProPlan.label, selectedProPlan.priceRs)
             } else {
-                "Pay ₹${selectedProPlan.priceRs} (${selectedProPlan.label}) with UPI"
+                getString(R.string.pro_pay_btn_fmt, selectedProPlan.priceRs, selectedProPlan.label)
             }
         }
     }
@@ -943,11 +943,11 @@ class MainActivity : AppCompatActivity() {
         val overlay = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
         val battery = isIgnoringBatteryOptimizations()
         val postNotifications = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        setPermissionRow(b.permissionAccessibilityStatus, b.accessibilityButton, "Accessibility service", accessibility, "Open accessibility settings")
-        setPermissionRow(b.permissionPostNotificationsStatus, b.postNotificationsButton, "App notifications", postNotifications, "Allow notifications")
-        setPermissionRow(b.permissionNotificationStatus, b.notificationButton, "Notification access", notification, "Open notification access")
-        setPermissionRow(b.permissionOverlayStatus, b.overlayButton, "Floating status overlay", overlay, "Allow overlay")
-        setPermissionRow(b.permissionBatteryStatus, b.batteryButton, "Background battery access", battery, "Allow background running")
+        setPermissionRow(b.permissionAccessibilityStatus, b.accessibilityButton, getString(R.string.perm_acc_label), accessibility, getString(R.string.perm_acc_btn))
+        setPermissionRow(b.permissionPostNotificationsStatus, b.postNotificationsButton, getString(R.string.perm_post_notif_label), postNotifications, getString(R.string.perm_post_notif_btn))
+        setPermissionRow(b.permissionNotificationStatus, b.notificationButton, getString(R.string.perm_notif_access_label), notification, getString(R.string.perm_notif_access_btn))
+        setPermissionRow(b.permissionOverlayStatus, b.overlayButton, getString(R.string.perm_overlay_label), overlay, getString(R.string.perm_overlay_btn))
+        setPermissionRow(b.permissionBatteryStatus, b.batteryButton, getString(R.string.perm_battery_label), battery, getString(R.string.perm_battery_btn))
         b.permissionPostNotificationsStatus.visibility = if (Build.VERSION.SDK_INT >= 33 && !postNotifications) View.VISIBLE else View.GONE
         b.postNotificationsButton.visibility = if (Build.VERSION.SDK_INT >= 33 && !postNotifications) View.VISIBLE else View.GONE
         b.permissionSetupCard.visibility = if (missingPermissions().isEmpty()) View.GONE else View.VISIBLE
@@ -956,7 +956,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setPermissionRow(status: android.widget.TextView, button: com.google.android.material.button.MaterialButton,
                                  label: String, granted: Boolean, actionText: String) {
-        status.text = "$label needs setup"
+        status.text = getString(R.string.perm_needs_setup_fmt, label)
         status.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
         status.visibility = if (granted) View.GONE else View.VISIBLE
         button.text = actionText
@@ -981,10 +981,10 @@ class MainActivity : AppCompatActivity() {
         permissionDialogShown = true
         preferences.edit().putBoolean("permission_intro_shown", true).apply()
         MaterialAlertDialogBuilder(this)
-            .setTitle("Finish RideHelper setup")
-            .setMessage("${missing.size} permission${if (missing.size == 1) " is" else "s are"} needed: ${missing.joinToString(", ")}. Granted permissions will be skipped automatically.")
-            .setNegativeButton("Later", null)
-            .setPositiveButton("Start setup") { _, _ -> openFirstMissingPermission() }
+            .setTitle(getString(R.string.setup_dialog_title))
+            .setMessage("${missing.size} permission${if (missing.size == 1) " is" else "s are"} needed: ${missing.joinToString(", ")}.")
+            .setNegativeButton(getString(R.string.btn_later), null)
+            .setPositiveButton(getString(R.string.setup_dialog_start)) { _, _ -> openFirstMissingPermission() }
             .show()
     }
 
@@ -1099,7 +1099,12 @@ class MainActivity : AppCompatActivity() {
         b.revenueToday.text = money(sum.todayEarned)
         b.revenueWeek.text = money(sum.weekEarned)
         b.revenueMonth.text = money(sum.monthEarned)
-        b.revenueBookings.text = "${sum.todayConfirmedCount} confirmed today  •  ${String.format(Locale.US, "%.1f", sum.totalConfirmedKm)} km  •  ${sum.totalDetected} requests logged"
+        b.revenueBookings.text = getString(
+            R.string.revenue_stats_fmt,
+            sum.todayConfirmedCount,
+            String.format(Locale.US, "%.1f", sum.totalConfirmedKm),
+            sum.totalDetected
+        )
         val latestAccepted = allRides.firstOrNull { it.state == "ACCEPTED" }
         b.revenueLatest.text = latestAccepted?.let {
             "Latest confirmed: ${it.app} • ${money(it.fare)} • ${it.pickupAddr ?: "Pickup"} → ${it.dropAddr ?: "Drop"}"
@@ -1214,9 +1219,9 @@ class MainActivity : AppCompatActivity() {
             b.helperDeveloperSwitch.isChecked = developerOptionsOn
         }
         b.helperDeveloperStatusText.text = when {
-            developerOptionsOn -> "ON · required for Wireless debugging pairing"
-            Helper.paired() && Helper.canWriteSecureSettings(this) -> "OFF (Hidden) · Start helper will auto-connect"
-            else -> "OFF · tap here to open the Android setting"
+            developerOptionsOn -> getString(R.string.dev_status_on)
+            Helper.paired() && Helper.canWriteSecureSettings(this) -> getString(R.string.dev_status_hidden)
+            else -> getString(R.string.dev_status_off)
         }
         b.helperDeveloperStatusText.setTextColor(
             ContextCompat.getColor(this, if (developerOptionsOn) R.color.turbo_success else R.color.turbo_warning)
@@ -1231,15 +1236,15 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.getColor(this, if (running) R.color.turbo_accent else R.color.turbo_warning)
         )
         val pill = when {
-            running -> "ACTIVE • RT"
-            Helper.paired() -> "STANDBY"
-            else -> "NOT PAIRED"
+            running -> getString(R.string.helper_pill_active)
+            Helper.paired() -> getString(R.string.helper_pill_standby)
+            else -> getString(R.string.helper_pill_not_paired)
         }
         if (b.helperStatePill.text != pill) b.helperStatePill.text = pill
         b.helperStatePill.setTextColor(
             ContextCompat.getColor(this, if (running) R.color.turbo_accent else R.color.turbo_warning)
         )
-        val toggleText = if (running) "Stop helper" else "Start helper"
+        val toggleText = if (running) getString(R.string.stop_helper) else getString(R.string.start_helper)
         if (b.helperToggleButton.text != toggleText) b.helperToggleButton.text = toggleText
         b.helperToggleButton.isEnabled = Helper.paired()
     }

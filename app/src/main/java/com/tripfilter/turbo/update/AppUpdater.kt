@@ -226,7 +226,7 @@ object AppUpdater {
 
     fun installApk(context: Context, apkFile: File): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(context, "Allow 'Install unknown apps' for Ride Helper, then tap Install.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, context.getString(R.string.update_allow_install_toast), Toast.LENGTH_LONG).show()
             val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
@@ -314,7 +314,7 @@ object AppUpdater {
                     downloadedFile = apkFile
                     progressBar.progress = 100
                     progressPercent.text = "100%"
-                    progressStatus.text = "Download complete!"
+                    progressStatus.text = activity.getString(R.string.update_download_complete)
                     title.text = activity.getString(R.string.dialog_update_ready_title)
                     actionBtn.isEnabled = true
                     actionBtn.text = activity.getString(R.string.btn_install_now)
@@ -323,7 +323,7 @@ object AppUpdater {
                     installApk(activity, apkFile)
                 },
                 onError = { errMsg ->
-                    progressStatus.text = "Download failed"
+                    progressStatus.text = activity.getString(R.string.update_download_failed)
                     sizeText.text = errMsg
                     actionBtn.isEnabled = true
                     actionBtn.text = activity.getString(R.string.btn_retry_download)
@@ -335,7 +335,7 @@ object AppUpdater {
 
         skipBtn.setOnClickListener {
             skipVersion(activity, info.tagName)
-            Toast.makeText(activity, "Skipped ${info.tagName}. You can still update from Settings.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, activity.getString(R.string.update_skipped_toast_fmt, info.tagName), Toast.LENGTH_SHORT).show()
             dialog.dismiss()
         }
         laterBtn.setOnClickListener { dialog.dismiss() }

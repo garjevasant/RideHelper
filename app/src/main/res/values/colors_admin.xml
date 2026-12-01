@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Calm charcoal-indigo foundation: less saturated, easier on the eyes at night. -->
+    <color name="adm_bg">#0B1020</color>
+    <color name="adm_surface">#141B2F</color>
+    <color name="adm_surface_alt">#1C2740</color>
+    <color name="adm_stroke">#2B3958</color>
+    <color name="adm_text">#F5F7FF</color>
+    <color name="adm_text_dim">#AAB6D4</color>
+    <color name="adm_green">#A8F06A</color>
+    <color name="adm_blue">#75CFFF</color>
+    <color name="adm_amber">#FFC766</color>
+    <color name="adm_red">#FF91A2</color>
+    <color name="adm_purple">#C0A1FF</color>
+</resources>

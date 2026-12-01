@@ -1,45 +1,101 @@
 package com.vasant.cab
 
 import android.app.DatePickerDialog
+import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
+import android.text.InputFilter
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.util.Patterns
 import android.view.View
-import android.widget.LinearLayout
+import android.view.WindowManager
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.core.content.ContextCompat
-import com.google.android.material.button.MaterialButton
+import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.vasant.cab.databinding.ActivitySuperadminBinding
-import java.text.SimpleDateFormat
+import com.vasant.cab.databinding.SheetAdminUserFormBinding
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/** Filters shown as chips on the Drivers tab. */
+internal enum class UserFilter(val label: String) {
+    ALL("All"), ACTIVE("Active Pro"), EXPIRING("Expiring"),
+    EXPIRED("Expired"), PENDING("No plan"), BLOCKED("Blocked");
+
+    fun matches(state: UserState): Boolean = when (this) {
+        ALL -> true
+        ACTIVE -> state == UserState.PRO || state == UserState.EXPIRING
+        EXPIRING -> state == UserState.EXPIRING
+        EXPIRED -> state == UserState.EXPIRED
+        PENDING -> state == UserState.PENDING
+        BLOCKED -> state == UserState.BLOCKED
+    }
+}
+
+internal enum class UserSort(val label: String) {
+    NEWEST("Newest first"), NAME("Name A–Z"), EXPIRY("Expiring first")
+}
+
 class SuperAdminActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: android.content.Context) {
+
+    override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrapContext(newBase))
     }
 
+    // ── View + threading ────────────────────────────────────
     private lateinit var b: ActivitySuperadminBinding
-    private val io = Executors.newSingleThreadExecutor()
+    private val io = Executors.newFixedThreadPool(3)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingLoads = 0
+
+    // ── Data ────────────────────────────────────────────────
     private var users: List<RegisteredUser> = emptyList()
-    private var editingUser: RegisteredUser? = null
-    private var selectedProDays: Int = 30
-    private var selectedProStartAt: Long = midnightNow()
-    private var selectedProExpiryAt: Long = ProPlans.expiryFrom(selectedProStartAt, 30)
+    private var bookings: List<Booking> = emptyList()
+    private var bookingsError: String? = null
+    private var snapshot: DashboardSnapshot? = null
+    private var usersLoadedAt = 0L
+    private var bookingsLoadedAt = 0L
+
+    // ── UI state ────────────────────────────────────────────
     private var selectedTab = R.id.admin_nav_dashboard
     private var changingTab = false
-    private var confirmedBookings: List<FirebaseUserRepo.BookingSummary> = emptyList()
-    private var bookingsArchiveExpanded = false
-    private var revenueArchiveExpanded = false
+    private var userFilter = UserFilter.ALL
+    private var userSort = UserSort.NEWEST
+    private var bookingPeriod = Period.TODAY
+    private var revenuePeriod = Period.TODAY
+    private var archiveExpanded = false
 
+    // ── Adapters ────────────────────────────────────────────
+    private lateinit var userAdapter: AdminUserAdapter
+    private lateinit var bookingAdapter: AdminBookingAdapter
+    private lateinit var rankAdapter: AdminRowAdapter
+
+    private val autoRefresh = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            refreshUsers()
+            refreshBookings()
+            mainHandler.postDelayed(this, AUTO_REFRESH_MS)
+        }
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  Lifecycle
+    // ════════════════════════════════════════════════════════
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!AuthSession.isLoggedIn(this) || !AuthSession.isSuperAdmin(this)) {
@@ -47,19 +103,26 @@ class SuperAdminActivity : AppCompatActivity() {
             finish()
             return
         }
-        window.navigationBarColor = android.graphics.Color.rgb(16, 22, 42)
+        window.navigationBarColor = color(R.color.adm_surface)
+        window.statusBarColor = color(R.color.adm_bg)
         b = ActivitySuperadminBinding.inflate(layoutInflater)
         setContentView(b.root)
+
+        selectedTab = savedInstanceState?.getInt(KEY_TAB) ?: R.id.admin_nav_dashboard
         b.adminWelcome.text = "Welcome, ${AuthSession.username(this)}"
         b.adminAppVersionText.text = appVersionLabel()
-        updateProStartText()
-        bindActions()
-        showTab(R.id.admin_nav_dashboard)
-        refreshUsers()
-        refreshBookings()
-        loadAnnouncement()
         b.adminUpdateStatusPill.text = appVersionLabel()
+
+        setupLists()
+        bindActions()
+        renderBookingChips()
+        renderRevenueChips()
+        renderTemplateChips()
+        showTab(selectedTab)
+        refreshAll()
+        loadAnnouncement()
         checkAdminAppUpdate(autoPrompt = true)
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (selectedTab != R.id.admin_nav_dashboard) showTab(R.id.admin_nav_dashboard) else finish()
@@ -67,49 +130,62 @@ class SuperAdminActivity : AppCompatActivity() {
         })
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(KEY_TAB, selectedTab)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!::b.isInitialized) return
+        val age = System.currentTimeMillis() - maxOf(usersLoadedAt, bookingsLoadedAt)
+        if (age > STALE_MS) refreshAll()
+        mainHandler.removeCallbacks(autoRefresh)
+        mainHandler.postDelayed(autoRefresh, AUTO_REFRESH_MS)
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(autoRefresh)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(autoRefresh)
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  Setup
+    // ════════════════════════════════════════════════════════
+    private fun setupLists() {
+        userAdapter = AdminUserAdapter(
+            onCall = { dial(it) },
+            onWhatsApp = { openWhatsApp(it) },
+            onManage = { showManageSheet(it) }
+        )
+        b.adminUsersList.layoutManager = LinearLayoutManager(this)
+        b.adminUsersList.adapter = userAdapter
+
+        bookingAdapter = AdminBookingAdapter()
+        b.adminBookingsList.layoutManager = LinearLayoutManager(this)
+        b.adminBookingsList.adapter = bookingAdapter
+
+        rankAdapter = AdminRowAdapter()
+        b.adminDriverRevenueList.layoutManager = LinearLayoutManager(this)
+        b.adminDriverRevenueList.adapter = rankAdapter
+    }
+
     private fun bindActions() {
         b.adminBottomNav.setOnItemSelectedListener { item ->
             if (!changingTab) showTab(item.itemId)
             true
         }
+        b.adminRefreshAll.setOnClickListener { refreshAll(userTriggered = true) }
         b.adminGoUsers.setOnClickListener { showTab(R.id.admin_nav_users) }
         b.adminGoBookings.setOnClickListener { showTab(R.id.admin_nav_bookings) }
         b.adminGoRevenue.setOnClickListener { showTab(R.id.admin_nav_revenue) }
-        b.adminRefreshUsers.setOnClickListener { refreshUsers() }
-        b.adminUserSearch.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderUsers()
-            override fun afterTextChanged(s: Editable?) = Unit
-        })
-        b.adminRefreshBookings.setOnClickListener { refreshBookings(userTriggered = true) }
-        b.adminRefreshRevenue.setOnClickListener { refreshBookings(userTriggered = true) }
-        b.adminBookingsArchiveToggle.setOnClickListener {
-            bookingsArchiveExpanded = !bookingsArchiveExpanded
-            renderBookingLists()
-        }
-        b.adminRevenueArchiveToggle.setOnClickListener {
-            revenueArchiveExpanded = !revenueArchiveExpanded
-            renderDriverRevenue(confirmedBookings)
-        }
-        b.adminProStartButton.setOnClickListener {
-            chooseDate(selectedProStartAt) {
-                selectedProStartAt = it
-                selectedProExpiryAt = ProPlans.expiryFrom(it, selectedProDays)
-                updateProStartText()
-            }
-        }
-        renderAdminPlanChips()
-        b.adminProExpiryButton.setOnClickListener {
-            chooseDate(selectedProExpiryAt) {
-                selectedProExpiryAt = endOfDay(it)
-                updateProStartText()
-            }
-        }
-        b.adminSaveUser.setOnClickListener { saveUser() }
-        b.adminCancelEdit.setOnClickListener { clearForm() }
-        b.adminSendMessage.setOnClickListener { saveMessage(true) }
-        b.adminRemovePublishedMessage.setOnClickListener { saveMessage(false) }
-        b.adminCheckUpdateButton.setOnClickListener { checkAdminAppUpdate(autoPrompt = false) }
+        b.adminGoMessages.setOnClickListener { showTab(R.id.admin_nav_messages) }
         b.adminLogout.setOnClickListener {
             LogoutDialog.show(this, AuthSession.email(this)) {
                 AuthSession.clear(this)
@@ -117,435 +193,559 @@ class SuperAdminActivity : AppCompatActivity() {
                 finish()
             }
         }
+
+        // Dashboard
+        b.adminWeekChart.onBarSelected = { index, _ ->
+            snapshot?.last7Days?.getOrNull(index)?.let { day ->
+                b.adminWeekSummary.text = "${AdminFormat.date(day.dayStart)} · " +
+                    "${AdminFormat.money(day.total)} · ${AdminFormat.plural(day.rides, "ride")}"
+            }
+        }
+        b.adminCheckUpdateButton.setOnClickListener { checkAdminAppUpdate(autoPrompt = false) }
+
+        // Drivers
+        b.adminAddUser.setOnClickListener { showUserForm(null) }
+        b.adminUserSearch.addTextChangedListener(afterChange { renderUsers() })
+        b.adminUserSort.setOnClickListener { pickUserSort() }
+        b.adminExportUsers.setOnClickListener {
+            shareText("Drivers", AdminExport.usersCsv(users, System.currentTimeMillis()))
+        }
+
+        // Bookings
+        b.adminBookingSearch.addTextChangedListener(afterChange { renderBookings() })
+        b.adminExportBookings.setOnClickListener { exportVisibleBookings() }
+
+        // Revenue
+        b.adminRevenueArchiveToggle.setOnClickListener {
+            archiveExpanded = !archiveExpanded
+            renderRevenue()
+        }
+
+        // Alerts
+        b.adminMessageInput.filters = arrayOf(InputFilter.LengthFilter(MESSAGE_LIMIT))
+        b.adminMessageInput.addTextChangedListener(afterChange {
+            b.adminMessageCounter.text = "${b.adminMessageInput.text?.length ?: 0}/$MESSAGE_LIMIT"
+        })
+        b.adminSendMessage.setOnClickListener { saveMessage(true) }
+        b.adminRemovePublishedMessage.setOnClickListener { saveMessage(false) }
     }
 
+    private fun afterChange(block: () -> Unit) = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+        override fun afterTextChanged(s: Editable?) = block()
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  Tabs
+    // ════════════════════════════════════════════════════════
     private fun showTab(id: Int) {
         selectedTab = id
-        b.adminDashboardPanel.visibility = if (id == R.id.admin_nav_dashboard) View.VISIBLE else View.GONE
-        b.adminUsersPanel.visibility = if (id == R.id.admin_nav_users) View.VISIBLE else View.GONE
-        b.adminBookingsPanel.visibility = if (id == R.id.admin_nav_bookings) View.VISIBLE else View.GONE
-        b.adminRevenuePanel.visibility = if (id == R.id.admin_nav_revenue) View.VISIBLE else View.GONE
-        b.adminMessagesPanel.visibility = if (id == R.id.admin_nav_messages) View.VISIBLE else View.GONE
+        val panels: List<Pair<Int, View>> = listOf(
+            R.id.admin_nav_dashboard to b.adminDashboardPanel,
+            R.id.admin_nav_users to b.adminUsersPanel,
+            R.id.admin_nav_bookings to b.adminBookingsPanel,
+            R.id.admin_nav_revenue to b.adminRevenuePanel,
+            R.id.admin_nav_messages to b.adminMessagesPanel
+        )
+        panels.forEach { (tabId, view) -> view.visibility = if (tabId == id) View.VISIBLE else View.GONE }
         if (b.adminBottomNav.selectedItemId != id) {
             changingTab = true
             b.adminBottomNav.selectedItemId = id
             changingTab = false
         }
-        when (id) {
-            R.id.admin_nav_users -> refreshUsers()
-            R.id.admin_nav_bookings -> refreshBookings()
-            R.id.admin_nav_revenue -> refreshBookings()
-            R.id.admin_nav_messages -> loadAnnouncement()
+        val now = System.currentTimeMillis()
+        if (now - usersLoadedAt > STALE_MS) refreshUsers()
+        if (now - bookingsLoadedAt > STALE_MS) refreshBookings()
+        if (id == R.id.admin_nav_messages) loadAnnouncement()
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  Networking helpers
+    // ════════════════════════════════════════════════════════
+    private fun runUi(block: () -> Unit) = runOnUiThread {
+        if (!isFinishing && !isDestroyed) block()
+    }
+
+    private fun beginLoad() {
+        pendingLoads++
+        b.adminLoading.visibility = View.VISIBLE
+    }
+
+    private fun endLoad() {
+        pendingLoads = (pendingLoads - 1).coerceAtLeast(0)
+        if (pendingLoads == 0) b.adminLoading.visibility = View.INVISIBLE
+    }
+
+    /** Gets a fresh Firebase token, then runs [work] on the IO pool. */
+    private fun authed(onError: (() -> Unit)? = null, work: (String) -> Unit) {
+        FirebaseUserRepo.freshIdToken { token ->
+            if (token.isNullOrBlank()) {
+                runUi { onError?.invoke(); toast("Admin session expired. Sign in again.") }
+            } else if (!io.isShutdown) {
+                io.execute { work(token) }
+            }
         }
     }
 
-    private fun withToken(action: (String) -> Unit) {
-        FirebaseUserRepo.freshIdToken { token ->
-            if (token.isNullOrBlank()) {
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    b.adminRefreshBookings.isEnabled = true
-                    b.adminRefreshRevenue.isEnabled = true
-                    b.adminRefreshBookings.text = "Refresh bookings"
-                    b.adminRefreshRevenue.text = "Refresh revenue"
-                    toast("Admin session expired. Sign in again.")
-                }
-            } else action(token)
+    /** Runs a write call that returns an error string (or null on success), then reloads drivers. */
+    private fun mutate(success: String, call: (String) -> String?) {
+        beginLoad()
+        authed(onError = { endLoad() }) { token ->
+            val error = call(token)
+            runUi {
+                endLoad()
+                toast(error ?: success)
+                refreshUsers()
+            }
         }
+    }
+
+    private fun refreshAll(userTriggered: Boolean = false) {
+        refreshUsers()
+        refreshBookings(userTriggered)
     }
 
     private fun refreshUsers() {
-        withToken { token -> io.execute {
+        beginLoad()
+        authed(onError = { endLoad() }) { token ->
             val result = FirebaseUserRepo.listUsers(token, AuthSession.email(this))
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+            runUi {
+                endLoad()
                 result.onSuccess { list ->
                     users = list.filterNot { AuthValidator.isSuperAdmin(it.email) }
-                    renderUsers()
-                    val now = System.currentTimeMillis()
-                    val sevenDaysAgo = now - java.util.concurrent.TimeUnit.DAYS.toMillis(7)
-                    val totalDrivers = users.size
-                    val activePro = users.count { it.active && it.renewalAt > now }
-                    val new7d = users.count { it.registeredAt >= sevenDaysAgo }
-                    val priorDrivers = (totalDrivers - new7d).coerceAtLeast(0)
-                    val userGrowthPct = when {
-                        priorDrivers > 0 -> (new7d * 100) / priorDrivers
-                        new7d > 0 -> 100
-                        else -> 0
-                    }
-                    val proConversionPct = if (totalDrivers > 0) (activePro * 100) / totalDrivers else 0
-                    b.adminDriverCount.text = totalDrivers.toString()
-                    b.adminProCount.text = activePro.toString()
-                    b.adminOverviewUserGrowth.text = "+${userGrowthPct}% (+${new7d} in 7d)"
-                    b.adminProRateLabel.text = "Active Pro conversion: $proConversionPct% ($activePro / $totalDrivers)"
-                    b.adminProRateBar.progress = proConversionPct.coerceIn(0, 100)
-                    if (confirmedBookings.isNotEmpty()) {
-                        renderBookingLists()
-                        renderDriverRevenue(confirmedBookings)
-                    }
+                    usersLoadedAt = System.currentTimeMillis()
+                    renderUserFilterChips()
+                    renderEverything()
                 }.onFailure { toast("Could not load users: ${it.message}") }
             }
-        } }
+        }
+    }
+
+    private fun refreshBookings(userTriggered: Boolean = false) {
+        beginLoad()
+        authed(onError = { endLoad() }) { token ->
+            val result = FirebaseUserRepo.listBookings(token, AuthSession.email(this))
+            runUi {
+                endLoad()
+                result.onSuccess { list ->
+                    bookings = list.sortedByDescending { it.bookedAt }
+                    bookingsError = null
+                    bookingsLoadedAt = System.currentTimeMillis()
+                    if (userTriggered) {
+                        val today = AdminTime.dayStart(System.currentTimeMillis())
+                        val todayCount = bookings.count { it.bookedAt > 0L && AdminTime.dayStart(it.bookedAt) == today }
+                        toast("Refreshed: $todayCount today · ${bookings.size} total bookings")
+                    }
+                }.onFailure {
+                    bookings = emptyList()
+                    bookingsError = it.message ?: "Network error"
+                    if (userTriggered) toast("Refresh failed: $bookingsError")
+                }
+                renderEverything()
+            }
+        }
+    }
+
+    private fun renderEverything() {
+        renderUsers()
+        renderBookings()
+        renderRevenue()
+        renderDashboard()
+        b.adminSyncText.text = "Updated ${AdminFormat.time(System.currentTimeMillis())} · " +
+            "${AdminFormat.plural(users.size, "driver")} · ${AdminFormat.plural(bookings.size, "booking")}"
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  Dashboard
+    // ════════════════════════════════════════════════════════
+    private fun renderDashboard() {
+        val now = System.currentTimeMillis()
+        val s = AdminAnalytics.build(users, bookings, now)
+        snapshot = s
+
+        // Hero
+        b.adminHeroIncome.text = AdminFormat.money(s.todayRevenue)
+        val (growthLabel, growthColor) = growthChip(s)
+        b.adminHeroGrowth.text = growthLabel
+        b.adminHeroGrowth.stylePill(growthColor)
+        b.adminHeroSummary.text = "${AdminFormat.plural(s.todayRides, "ride")} today · " +
+            "Yesterday ${AdminFormat.money(s.yesterdayRevenue)} · Month ${AdminFormat.money(s.monthRevenue)}"
+
+        // KPI cards
+        b.adminKpiDrivers.text = s.totalDrivers.toString()
+        b.adminKpiDriversSub.text = "+${s.newUsers7d} this week (+${s.userGrowthPct}%)"
+        b.adminKpiPro.text = s.proActive.toString()
+        b.adminKpiProSub.text = "${s.proConversionPct}% of drivers"
+        b.adminKpiBookings.text = s.todayRides.toString()
+        b.adminKpiBookingsSub.text = "${s.weekRides} in 7 days"
+        b.adminKpiAvg.text = AdminFormat.money(s.avgPerRide)
+
+        // 7-day chart
+        b.adminWeekChart.setBars(s.last7Days.mapIndexed { index, day ->
+            AdminBarChartView.Bar(AdminFormat.weekday(day.dayStart), day.total, index == s.last7Days.lastIndex)
+        })
+        val best = s.last7Days.maxByOrNull { it.total }
+        b.adminWeekSummary.text = if (best != null && best.total > 0.0) {
+            "7-day total ${AdminFormat.money(s.weekRevenue)} · Best day ${AdminFormat.weekday(best.dayStart)} " +
+                AdminFormat.money(best.total)
+        } else "No confirmed rides in the last 7 days"
+
+        // App mix
+        val slices = s.appMix.map { AdminDonutChartView.Slice(it.app, it.rides.toDouble(), AdminPalette.forApp(it.app)) }
+        b.adminAppDonut.centerTitle = bookings.size.toString()
+        b.adminAppDonut.centerSubtitle = "rides"
+        b.adminAppDonut.setSlices(slices)
+        renderLegend(s.appMix)
+
+        // Pro conversion
+        b.adminProRateLabel.text = "${s.proConversionPct}% of drivers have an active plan (${s.proActive} of ${s.totalDrivers})"
+        b.adminProRateBar.setProgressCompat(s.proConversionPct.coerceIn(0, 100), true)
+        b.adminProBreakdown.text = "Active ${s.proActive - s.expiring}  ·  Expiring ${s.expiring}  ·  " +
+            "Expired ${s.expired}  ·  No plan ${s.pending}  ·  Blocked ${s.blocked}"
+
+        renderTopDrivers(s)
+        renderExpiring(s, now)
+        renderRecent(s, now)
+    }
+
+    private fun growthChip(s: DashboardSnapshot): Pair<String, Int> = when {
+        s.yesterdayRevenue > 0.0 && s.incomeGrowthPct >= 0 ->
+            "▲ ${s.incomeGrowthPct}% vs yesterday" to color(R.color.adm_green)
+        s.yesterdayRevenue > 0.0 ->
+            "▼ ${-s.incomeGrowthPct}% vs yesterday" to color(R.color.adm_red)
+        s.todayRevenue > 0.0 -> "▲ No rides yesterday" to color(R.color.adm_green)
+        else -> "No rides yet today" to Color.WHITE
+    }
+
+    private fun renderLegend(mix: List<AppSlice>) {
+        b.adminAppLegend.removeAllViews()
+        if (mix.isEmpty()) {
+            b.adminAppLegend.addView(TextView(this).apply {
+                setText("Confirmed rides will be split by app here.")
+                setTextColor(color(R.color.adm_text_dim))
+                textSize = 13f
+            })
+            return
+        }
+        val totalRides = mix.sumOf { it.rides }.coerceAtLeast(1)
+        mix.forEach { slice ->
+            val pct = slice.rides * 100 / totalRides
+            val label = SpannableStringBuilder("● ${slice.app}\n").apply {
+                append("${AdminFormat.plural(slice.rides, "ride")} · $pct% · ${AdminFormat.short(slice.total)}")
+                setSpan(ForegroundColorSpan(AdminPalette.forApp(slice.app)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            b.adminAppLegend.addView(TextView(this).apply {
+                setText(label)
+                setTextColor(color(R.color.adm_text))
+                textSize = 13f
+                setPadding(0, 0, 0, dp(8))
+            })
+        }
+    }
+
+    private fun renderTopDrivers(s: DashboardSnapshot) {
+        val medals = listOf("🥇", "🥈", "🥉")
+        val top = s.topDrivers.take(5)
+        val best = top.firstOrNull()?.total?.coerceAtLeast(1.0) ?: 1.0
+        b.adminTopDrivers.fillRows(top.mapIndexed { i, d ->
+            AdminRowModel(
+                key = d.email, rank = medals.getOrElse(i) { "${i + 1}" }, title = d.name,
+                subtitle = AdminFormat.plural(d.rides, "ride"), value = AdminFormat.money(d.total),
+                valueColor = color(R.color.adm_green), fraction = (d.total / best * 100).toInt()
+            )
+        })
+        b.adminTopDriversEmpty.visibility = if (top.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun renderExpiring(s: DashboardSnapshot, now: Long) {
+        val rows = s.expiringUsers.take(5).map { u ->
+            AdminRowModel(
+                key = u.email, rank = "⏳", title = u.username.ifBlank { u.email.substringBefore('@') },
+                subtitle = "Expires ${AdminFormat.date(u.renewalAt)} · ${u.daysLeft(now)} days left",
+                value = "Renew", valueColor = color(R.color.adm_amber)
+            )
+        }
+        b.adminExpiringList.fillRows(rows) { row ->
+            users.firstOrNull { it.email == row.key }?.let { showManageSheet(it) }
+        }
+        b.adminExpiringEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun renderRecent(s: DashboardSnapshot, now: Long) {
+        val resolver = AdminAnalytics.nameResolver(users)
+        val rows = s.recentBookings.mapIndexed { i, r ->
+            AdminRowModel(
+                key = "$i-${r.bookedAt}", rank = "🚖",
+                title = "${AdminFormat.money(r.fare)} · ${AdminAnalytics.canonicalApp(r.app)}",
+                subtitle = resolver(r.driverEmail) + if (r.bookedAt > 0L) " · ${AdminFormat.time(r.bookedAt)}" else "",
+                value = if (r.bookedAt > 0L) AdminFormat.dayLabel(AdminTime.dayStart(r.bookedAt), now).substringBefore(',') else "—",
+                valueColor = color(R.color.adm_text_dim)
+            )
+        }
+        b.adminRecentList.fillRows(rows)
+        b.adminRecentEmpty.text = bookingsError?.let { "Could not load bookings: $it" }
+            ?: "Synced confirmations will appear here."
+        b.adminRecentEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  Drivers tab
+    // ════════════════════════════════════════════════════════
+    private fun renderUserFilterChips() {
+        val now = System.currentTimeMillis()
+        val counts = users.groupingBy { it.state(now) }.eachCount()
+        b.adminUserFilterGroup.removeAllViews()
+        UserFilter.values().forEach { filter ->
+            val n = if (filter == UserFilter.ALL) users.size
+            else counts.filter { (state, _) -> filter.matches(state) }.values.sum()
+            b.adminUserFilterGroup.addView(filterChip("${filter.label} · $n", filter == userFilter) {
+                userFilter = filter
+                renderUserFilterChips()
+                renderUsers()
+            })
+        }
+        b.adminUserSort.text = "Sort: ${userSort.label}"
     }
 
     private fun renderUsers() {
-        b.adminUsersList.removeAllViews()
+        val now = System.currentTimeMillis()
         val query = b.adminUserSearch.text?.toString().orEmpty().trim()
-        val digitQuery = query.filter(Char::isDigit)
-        val visibleUsers = users
-            .sortedByDescending { it.registeredAt }
-            .filter { user ->
-                query.isBlank() || user.username.contains(query, true) ||
-                    user.email.contains(query, true) || user.mobile.contains(query, true) ||
-                    (digitQuery.isNotBlank() && user.mobile.filter(Char::isDigit).contains(digitQuery))
-            }
-        if (visibleUsers.isEmpty()) {
-            addLabel(b.adminUsersList, if (users.isEmpty()) "No driver accounts registered yet." else "No users match ‘$query’. Try another name or mobile number.")
-            return
+        val digits = query.filter(Char::isDigit)
+        val filtered = users.filter { user ->
+            userFilter.matches(user.state(now)) && (query.isBlank() ||
+                user.username.contains(query, true) || user.email.contains(query, true) ||
+                user.mobile.contains(query, true) || user.vehicleNo.contains(query, true) ||
+                (digits.isNotBlank() && user.mobile.filter(Char::isDigit).contains(digits)))
         }
-        visibleUsers.forEach { user ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(15), dp(14), dp(15), dp(12))
-                setBackgroundResource(R.drawable.bg_clay_surface)
-            }
-            val state = when {
-                !user.active -> "BLOCKED"
-                user.renewalAt > System.currentTimeMillis() -> "PRO · renew ${date(user.renewalAt)}"
-                user.renewalAt > 0L -> "PRO EXPIRED"
-                else -> "PENDING PRO"
-            }
-            val heading = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-            }
-            heading.addView(TextView(this).apply {
-                text = "👤"
-                textSize = 21f
-                gravity = android.view.Gravity.CENTER
-                setPadding(dp(9), dp(7), dp(9), dp(7))
-                setBackgroundResource(R.drawable.bg_clay_pill)
-            })
-            heading.addView(TextView(this).apply {
-                text = user.username.ifBlank { "Driver" }
-                setTextColor(android.graphics.Color.WHITE)
-                textSize = 16f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(dp(10), 0, dp(5), 0)
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            })
-            heading.addView(TextView(this).apply {
-                text = state
-                textSize = 10f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setTextColor(when {
-                    !user.active -> android.graphics.Color.rgb(255, 138, 155)
-                    user.renewalAt > System.currentTimeMillis() -> android.graphics.Color.rgb(183, 243, 107)
-                    else -> android.graphics.Color.rgb(255, 190, 91)
-                })
-                setPadding(dp(9), dp(6), dp(9), dp(6))
-                setBackgroundResource(R.drawable.bg_clay_pill)
-            })
-            card.addView(heading)
-            addUserDetail(card, "✉", user.email, R.color.turbo_blue)
-            val mobileRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, dp(5), 0, dp(1))
-            }
-            mobileRow.addView(TextView(this).apply {
-                text = "☎"
-                textSize = 15f
-                gravity = android.view.Gravity.CENTER
-                setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_success))
-                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-            })
-            mobileRow.addView(TextView(this).apply {
-                text = user.mobile
-                textSize = 12f
-                setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_text_dim))
-                setPadding(dp(7), 0, dp(8), 0)
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            })
-            val dialNumber = user.mobile.filter { it.isDigit() || it == '+' }
-            if (dialNumber.length >= 6) {
-                mobileRow.addView(MaterialButton(this).apply {
-                    text = "Call"
-                    isAllCaps = false
-                    textSize = 11f
-                    setTextColor(android.graphics.Color.WHITE)
-                    minWidth = 0
-                    minHeight = 0
-                    setPadding(dp(12), dp(2), dp(12), dp(2))
-                    setBackgroundResource(R.drawable.bg_clay_btn_green)
-                    backgroundTintList = null
-                    setOnClickListener {
-                        runCatching {
-                            startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$dialNumber")))
-                        }.onFailure {
-                            toast("No dialer app found")
-                        }
-                    }
-                }, LinearLayout.LayoutParams(-2, dp(32)))
-            }
-            card.addView(mobileRow)
-            addUserDetail(card, "🚘", user.vehicleNo.ifBlank { "Vehicle not added" }, R.color.turbo_warning)
-            val registeredLabel = user.registeredAt.takeIf { it > 0L }?.let { "Registered ${date(it)}" }
-                ?: "Registration date unavailable"
-            addUserDetail(card, "◷", registeredLabel, R.color.turbo_purple)
-            val planRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, dp(4))
-            }
-            val planLabels = ProPlans.ALL.map { "${it.label} · ₹${it.priceRs}" }
-            val planSpinner = android.widget.Spinner(this).apply {
-                adapter = android.widget.ArrayAdapter(
-                    this@SuperAdminActivity,
-                    android.R.layout.simple_spinner_dropdown_item,
-                    planLabels
-                ).apply {
-                    setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-                }
-                setSelection(ProPlans.ALL.lastIndex)
-                setBackgroundResource(R.drawable.bg_clay_pill)
-                setPadding(dp(8), 0, dp(8), 0)
-            }
-            planRow.addView(planSpinner, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-                rightMargin = dp(6)
-            })
-            planRow.addView(MaterialButton(this).apply {
-                text = "Activate"
-                isAllCaps = false
-                textSize = 11f
-                setTextColor(android.graphics.Color.WHITE)
-                minWidth = 0
-                setPadding(dp(14), 0, dp(14), 0)
-                setBackgroundResource(R.drawable.bg_clay_btn_green)
-                backgroundTintList = null
-                setOnClickListener {
-                    val plan = ProPlans.ALL.getOrElse(planSpinner.selectedItemPosition) { ProPlans.defaultPlan() }
-                    activatePlanForUser(user, plan)
-                }
-            }, LinearLayout.LayoutParams(-2, dp(40)))
-            card.addView(planRow)
-            val rowOne = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val rowTwo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            addAction(rowOne, "Edit") { beginEdit(user) }
-            addAction(rowOne, "Set expiry") {
-                chooseDate(user.renewalAt.takeIf { it > 0 } ?: System.currentTimeMillis()) { setMembership(user, it) }
-            }
-            addAction(rowTwo, if (user.active) "Block" else "Unblock") { setBlocked(user, !user.active) }
-            addAction(rowTwo, "Delete", danger = true) { confirmDelete(user) }
-            card.addView(rowOne)
-            card.addView(rowTwo)
-            val params = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) }
-            b.adminUsersList.addView(card, params)
-        }
-    }
-
-    private fun addUserDetail(parent: LinearLayout, icon: String, value: String, colorRes: Int) {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, dp(5), 0, dp(1))
-        }
-        row.addView(TextView(this).apply {
-            text = icon
-            textSize = 15f
-            gravity = android.view.Gravity.CENTER
-            setTextColor(ContextCompat.getColor(this@SuperAdminActivity, colorRes))
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-        })
-        row.addView(TextView(this).apply {
-            text = value
-            textSize = 12f
-            setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_text_dim))
-            setPadding(dp(7), 0, 0, 0)
-        })
-        parent.addView(row)
-    }
-
-    private fun addAction(parent: LinearLayout, label: String, danger: Boolean = false, action: () -> Unit) {
-        val button = MaterialButton(this).apply {
-            text = label
-            isAllCaps = false
-            textSize = 10f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                this, 8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+        val sorted = when (userSort) {
+            UserSort.NEWEST -> filtered.sortedByDescending { it.registeredAt }
+            UserSort.NAME -> filtered.sortedBy { it.username.lowercase() }
+            UserSort.EXPIRY -> filtered.sortedWith(
+                compareBy<RegisteredUser> { if (it.renewalAt > now) 0 else 1 }
+                    .thenBy { if (it.renewalAt > now) it.renewalAt else Long.MAX_VALUE }
             )
-            setPadding(dp(4), 0, dp(4), 0)
-            minWidth = 0
-            setOnClickListener { action() }
-            if (danger) setBackgroundColor(android.graphics.Color.rgb(127, 48, 72))
         }
-        parent.addView(button, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-            leftMargin = dp(2); rightMargin = dp(2)
+        userAdapter.submitList(sorted)
+        b.adminUsersSummary.text = "${sorted.size} of ${users.size} drivers"
+        b.adminUsersEmpty.visibility = if (sorted.isEmpty()) View.VISIBLE else View.GONE
+        b.adminUsersEmpty.text = when {
+            users.isEmpty() -> "No drivers yet. Tap Add driver to create the first account."
+            query.isNotBlank() -> "No drivers match “$query”. Try a different name or mobile number."
+            else -> "No drivers in “${userFilter.label}”."
+        }
+    }
+
+    private fun pickUserSort() {
+        showActionSheet("Sort drivers", null, UserSort.values().map { sort ->
+            SheetAction(if (sort == userSort) "✔" else "•", sort.label) {
+                userSort = sort
+                renderUserFilterChips()
+                renderUsers()
+            }
         })
     }
 
-    private fun addLabel(parent: LinearLayout, label: String) {
-        parent.addView(TextView(this).apply {
-            text = label; setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_text_dim))
-            textSize = 14f; setPadding(dp(10), dp(18), dp(10), dp(18))
-        })
+    private fun showManageSheet(user: RegisteredUser) {
+        val now = System.currentTimeMillis()
+        val actions = mutableListOf<SheetAction>()
+        actions += SheetAction("✏️", "Edit details") { showUserForm(user) }
+        actions += SheetAction("⭐", "Activate a new plan") { pickPlan(user, extend = false) }
+        if (user.renewalAt > now) {
+            actions += SheetAction("➕", "Extend current plan") { pickPlan(user, extend = true) }
+        }
+        actions += SheetAction("📅", "Set custom expiry date") {
+            chooseDate(user.renewalAt.takeIf { it > 0L } ?: now) { setMembership(user, it) }
+        }
+        actions += SheetAction("📞", "Call driver") { dial(user) }
+        actions += SheetAction("💬", "Message on WhatsApp") { openWhatsApp(user) }
+        actions += SheetAction(
+            if (user.active) "🚫" else "✅",
+            if (user.active) "Block driver" else "Unblock driver"
+        ) { setBlocked(user, !user.active) }
+        actions += SheetAction("🗑️", "Delete account", danger = true) { confirmDelete(user) }
+        showActionSheet(
+            user.username.ifBlank { "Driver" },
+            "${user.email} · ${user.state(now).label}",
+            actions
+        )
     }
 
-    private fun saveUser() {
-        val name = b.adminNameInput.text?.toString().orEmpty().trim()
-        val email = b.adminEmailInput.text?.toString().orEmpty().trim()
-        val mobile = b.adminMobileInput.text?.toString().orEmpty().trim()
-        val isNew = editingUser == null
-        b.adminSaveUser.isEnabled = false
-        b.adminUserStatus.visibility = View.VISIBLE
-        b.adminUserStatus.text = if (isNew) "Creating driver account…" else "Saving driver details…"
-        val resetLock = b.adminResetDeviceCheck.isChecked
-        FirebaseUserRepo.freshIdToken { token ->
-            if (token.isNullOrBlank()) {
-                runOnUiThread { b.adminSaveUser.isEnabled = true; b.adminUserStatus.text = "Admin session expired. Sign in again." }
-                return@freshIdToken
-            }
-            io.execute {
-            val result = FirebaseUserRepo.upsertUserBySuperAdmin(
-                token, AuthSession.email(this), email, name, mobile, resetLock
-            )
-            val newUser = result.getOrNull()
-            val membershipError = if (newUser != null && isNew) FirebaseUserRepo.setSubscription(
-                token, AuthSession.email(this), newUser.email, selectedProStartAt, selectedProExpiryAt
-            ) else null
-            runOnUiThread {
-                b.adminSaveUser.isEnabled = true
-                result.onSuccess { saved ->
-                    if (membershipError != null) {
-                        b.adminUserStatus.text = "Account saved, but Pro activation failed: $membershipError"
-                        return@onSuccess
-                    }
-                    toast(if (isNew) "Driver created with 30-day Pro." else "Driver profile updated.")
-                    clearForm()
-                    refreshUsers()
-                }.onFailure { b.adminUserStatus.text = it.message ?: "Save failed." }
-            }
-            }
+    private fun pickPlan(user: RegisteredUser, extend: Boolean) {
+        showActionSheet(
+            if (extend) "Extend plan" else "Activate plan", user.email,
+            ProPlans.ALL.map { plan -> SheetAction("💎", "${plan.label} · ₹${plan.priceRs}") { applyPlan(user, plan, extend) } }
+        )
+    }
+
+    private fun applyPlan(user: RegisteredUser, plan: ProPlan, extend: Boolean) {
+        val now = System.currentTimeMillis()
+        val start = AdminTime.dayStart(now)
+        val base = if (extend && user.renewalAt > now) user.renewalAt else start
+        val expiry = ProPlans.expiryFrom(base, plan.days)
+        val verb = if (extend) "added to" else "activated for"
+        mutate("${plan.label} (₹${plan.priceRs}) $verb ${user.email}") { token ->
+            FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
         }
     }
 
-    private fun beginEdit(user: RegisteredUser) {
-        editingUser = user
-        b.adminEditUserForm.visibility = View.VISIBLE
-        b.adminUserFormTitle.text = "Edit driver account"
-        b.adminNameInput.setText(user.username)
-        b.adminEmailInput.setText(user.email)
-        b.adminEmailInput.isEnabled = false
-        b.adminMobileInput.setText(user.mobile)
-        b.adminNewUserOptions.visibility = View.GONE
-        b.adminResetDeviceCheck.visibility = View.VISIBLE
-        b.adminSaveUser.text = "Save changes"
-        b.adminCancelEdit.visibility = View.VISIBLE
-        b.adminUserStatus.visibility = View.GONE
-        b.adminUsersPanel.smoothScrollTo(0, 0)
-    }
-
-    private fun clearForm() {
-        editingUser = null
-        selectedProDays = 30
-        selectedProStartAt = midnightNow()
-        selectedProExpiryAt = ProPlans.expiryFrom(selectedProStartAt, selectedProDays)
-        b.adminUserFormTitle.text = "Create driver account"
-        b.adminNameInput.setText("")
-        b.adminEmailInput.setText("")
-        b.adminEmailInput.isEnabled = true
-        b.adminMobileInput.setText("")
-        b.adminNewUserOptions.visibility = View.VISIBLE
-        b.adminResetDeviceCheck.isChecked = false
-        b.adminResetDeviceCheck.visibility = View.VISIBLE
-        b.adminSaveUser.text = "Create user"
-        b.adminCancelEdit.visibility = View.GONE
-        b.adminUserStatus.visibility = View.GONE
-        b.adminEditUserForm.visibility = View.GONE
-        updateProStartText()
-    }
-
-    private fun renderAdminPlanChips() {
-        b.adminPlanButtonsRow.removeAllViews()
-        ProPlans.ALL.forEach { plan ->
-            val selected = plan.days == selectedProDays
-            val chip = MaterialButton(this).apply {
-                text = "${plan.days}d · ₹${plan.priceRs}"
-                isAllCaps = false
-                textSize = 11f
-                setTextColor(android.graphics.Color.WHITE)
-                setPadding(dp(10), 0, dp(10), 0)
-                minWidth = 0
-                setBackgroundResource(if (selected) R.drawable.bg_clay_btn_green else R.drawable.bg_clay_pill)
-                backgroundTintList = null
-                setOnClickListener {
-                    selectedProDays = plan.days
-                    selectedProExpiryAt = ProPlans.expiryFrom(selectedProStartAt, plan.days)
-                    renderAdminPlanChips()
-                    updateProStartText()
-                }
-            }
-            b.adminPlanButtonsRow.addView(chip, LinearLayout.LayoutParams(-2, dp(36)).apply {
-                rightMargin = dp(6)
-            })
+    private fun setMembership(user: RegisteredUser, chosenExpiry: Long) {
+        val start = AdminTime.dayStart(System.currentTimeMillis())
+        val expiry = AdminTime.endOfDay(chosenExpiry)
+        mutate("Pro expiry updated for ${user.email}") { token ->
+            FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
         }
-    }
-
-    private fun activatePlanForUser(user: RegisteredUser, plan: ProPlan) {
-        val start = midnightNow()
-        val expiry = ProPlans.expiryFrom(start, plan.days)
-        withToken { token -> io.execute {
-            val error = FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
-            runOnUiThread {
-                toast(error ?: "${plan.label} (₹${plan.priceRs}) activated for ${user.email}")
-                refreshUsers()
-            }
-        } }
-    }
-
-    private fun updateProStartText() {
-        b.adminProStartText.text = "Pro starts ${date(selectedProStartAt)}"
-        b.adminProExpiryText.text = "Pro expires ${date(selectedProExpiryAt)} ($selectedProDays days)"
-    }
-
-    private fun setMembership(user: RegisteredUser, chosenExpiry: Long?) {
-        val start = midnightNow()
-        val expiry = chosenExpiry?.let { endOfDay(it) } ?: Calendar.getInstance().apply {
-            timeInMillis = start; add(Calendar.DAY_OF_YEAR, 30)
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        withToken { token -> io.execute {
-            val error = FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
-            runOnUiThread { toast(error ?: "Pro expiry updated for ${user.email}"); refreshUsers() }
-        } }
     }
 
     private fun setBlocked(user: RegisteredUser, block: Boolean) {
         MaterialAlertDialogBuilder(this)
             .setTitle(if (block) "Block this driver?" else "Restore driver access?")
-            .setMessage("${user.email}\n${if (block) "They will be signed out on the next access check." else "They can sign in again."}")
+            .setMessage(
+                "${user.email}\n" + if (block) "They will be signed out on the next access check."
+                else "They can sign in again."
+            )
             .setNegativeButton("Cancel", null)
-            .setPositiveButton(if (block) "Block" else "Unblock") { _, _ -> withToken { token -> io.execute {
-                val error = FirebaseUserRepo.setUserActive(token, AuthSession.email(this), user.email, !block)
-                runOnUiThread { toast(error ?: if (block) "Driver blocked." else "Driver access restored."); refreshUsers() }
-            } } }.show()
+            .setPositiveButton(if (block) "Block" else "Unblock") { _, _ ->
+                mutate(if (block) "Driver blocked." else "Driver access restored.") { token ->
+                    FirebaseUserRepo.setUserActive(token, AuthSession.email(this), user.email, !block)
+                }
+            }.show()
     }
 
     private fun confirmDelete(user: RegisteredUser) {
         MaterialAlertDialogBuilder(this)
             .setTitle("Delete driver account?")
-            .setMessage("${user.email}\nThis removes their account record and Pro renewal data.")
+            .setMessage("${user.email}\nThis removes their account record and Pro renewal data. It cannot be undone.")
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete permanently") { _, _ -> withToken { token -> io.execute {
-                val error = FirebaseUserRepo.deleteUser(token, AuthSession.email(this), user.email)
-                runOnUiThread { toast(error ?: "Driver account deleted."); refreshUsers() }
-            } } }.show()
+            .setPositiveButton("Delete permanently") { _, _ ->
+                mutate("Driver account deleted.") { token ->
+                    FirebaseUserRepo.deleteUser(token, AuthSession.email(this), user.email)
+                }
+            }.show()
+    }
+
+    private fun dial(user: RegisteredUser) {
+        val number = user.mobile.filter { it.isDigit() || it == '+' }
+        if (number.length < 6) { toast("This driver has no valid mobile number."); return }
+        runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number"))) }
+            .onFailure { toast("No dialer app found") }
+    }
+
+    private fun openWhatsApp(user: RegisteredUser) {
+        var digits = user.mobile.filter(Char::isDigit)
+        if (digits.length == 10) digits = "91$digits"
+        if (digits.length < 10) { toast("This driver has no valid mobile number."); return }
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))) }
+            .onFailure { toast("WhatsApp is not available") }
+    }
+
+    // ── Add / edit form ─────────────────────────────────────
+    private fun showUserForm(user: RegisteredUser?) {
+        val isNew = user == null
+        val dialog = BottomSheetDialog(this)
+        val f = SheetAdminUserFormBinding.inflate(layoutInflater)
+        dialog.setContentView(f.root)
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.behavior.skipCollapsed = true
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialog.setOnShowListener {
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        var planDays = 30
+        var start = AdminTime.dayStart(System.currentTimeMillis())
+        var expiry = ProPlans.expiryFrom(start, planDays)
+
+        fun refreshDates() {
+            f.formStartButton.text = "Starts ${AdminFormat.date(start)}"
+            f.formExpiryButton.text = "Expires ${AdminFormat.date(expiry)} (${AdminTime.daysBetween(start, expiry)}d)"
+        }
+
+        fun renderPlans() {
+            f.formPlanGroup.removeAllViews()
+            ProPlans.ALL.forEach { plan ->
+                f.formPlanGroup.addView(filterChip("${plan.days}d · ₹${plan.priceRs}", plan.days == planDays) {
+                    planDays = plan.days
+                    expiry = ProPlans.expiryFrom(start, plan.days)
+                    renderPlans()
+                    refreshDates()
+                })
+            }
+        }
+
+        f.formTitle.text = if (isNew) "Add driver" else "Edit driver"
+        f.formSubtitle.text = if (isNew) "Creates the account and starts a Pro plan right away."
+        else "Update contact details or reset the device lock."
+        f.formSave.text = if (isNew) "Create driver" else "Save changes"
+        f.formNewUserGroup.visibility = if (isNew) View.VISIBLE else View.GONE
+        if (user != null) {
+            f.formNameInput.setText(user.username)
+            f.formEmailInput.setText(user.email)
+            f.formEmailInput.isEnabled = false
+            f.formMobileInput.setText(user.mobile)
+        }
+        renderPlans()
+        refreshDates()
+
+        f.formStartButton.setOnClickListener {
+            chooseDate(start) {
+                start = it
+                expiry = ProPlans.expiryFrom(start, planDays)
+                refreshDates()
+            }
+        }
+        f.formExpiryButton.setOnClickListener {
+            chooseDate(expiry) { expiry = AdminTime.endOfDay(it); refreshDates() }
+        }
+        f.formCancel.setOnClickListener { dialog.dismiss() }
+
+        f.formSave.setOnClickListener {
+            val name = f.formNameInput.text?.toString().orEmpty().trim()
+            val email = f.formEmailInput.text?.toString().orEmpty().trim()
+            val mobile = f.formMobileInput.text?.toString().orEmpty().trim()
+
+            var valid = true
+            f.formNameLayout.error = if (name.length < 2) { valid = false; "Enter the driver's name" } else null
+            f.formEmailLayout.error =
+                if (isNew && !Patterns.EMAIL_ADDRESS.matcher(email).matches()) { valid = false; "Enter a valid email address" }
+                else null
+            f.formMobileLayout.error =
+                if (mobile.filter(Char::isDigit).length < 10) { valid = false; "Enter a 10-digit mobile number" } else null
+            if (!valid) return@setOnClickListener
+
+            val resetLock = f.formResetDevice.isChecked
+            val planStart = start
+            val planExpiry = expiry
+            val planLabelDays = planDays
+            f.formSave.isEnabled = false
+            f.formStatus.visibility = View.VISIBLE
+            f.formStatus.text = if (isNew) "Creating driver account…" else "Saving driver details…"
+
+            authed(onError = { f.formSave.isEnabled = true; f.formStatus.text = "Admin session expired. Sign in again." }) { token ->
+                val result = FirebaseUserRepo.upsertUserBySuperAdmin(
+                    token, AuthSession.email(this), email, name, mobile, resetLock
+                )
+                val created = result.getOrNull()
+                val membershipError = if (created != null && isNew) FirebaseUserRepo.setSubscription(
+                    token, AuthSession.email(this), created.email, planStart, planExpiry
+                ) else null
+                runUi {
+                    f.formSave.isEnabled = true
+                    result.onSuccess {
+                        if (membershipError != null) {
+                            f.formStatus.text = "Account saved, but Pro activation failed: $membershipError"
+                            refreshUsers()
+                        } else {
+                            toast(if (isNew) "Driver created with a $planLabelDays-day Pro plan." else "Driver profile updated.")
+                            dialog.dismiss()
+                            refreshUsers()
+                        }
+                    }.onFailure { f.formStatus.text = it.message ?: "Save failed. Try again." }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun chooseDate(initial: Long, chosen: (Long) -> Unit) {
@@ -557,13 +757,171 @@ class SuperAdminActivity : AppCompatActivity() {
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
     }
 
+    // ════════════════════════════════════════════════════════
+    //  Bookings tab
+    // ════════════════════════════════════════════════════════
+    private fun renderBookingChips() {
+        b.adminBookingPeriodGroup.removeAllViews()
+        Period.values().forEach { period ->
+            b.adminBookingPeriodGroup.addView(filterChip(period.label, period == bookingPeriod) {
+                bookingPeriod = period
+                renderBookingChips()
+                renderBookings()
+            })
+        }
+    }
+
+    private fun visibleBookings(now: Long): List<Booking> {
+        val query = b.adminBookingSearch.text?.toString().orEmpty().trim()
+        val resolver = AdminAnalytics.nameResolver(users)
+        return bookings.filter { bookingPeriod.contains(it.bookedAt, now) }
+            .filter {
+                query.isBlank() || resolver(it.driverEmail).contains(query, true) ||
+                    it.driverEmail.contains(query, true) || it.app.contains(query, true)
+            }
+    }
+
+    private fun renderBookings() {
+        val now = System.currentTimeMillis()
+        val resolver = AdminAnalytics.nameResolver(users)
+        val rows = visibleBookings(now)
+        val total = rows.sumOf { AdminAnalytics.fare(it) }
+
+        val list = mutableListOf<BookingRow>()
+        rows.groupBy { if (it.bookedAt > 0L) AdminTime.dayStart(it.bookedAt) else null }
+            .entries.sortedByDescending { it.key ?: Long.MIN_VALUE }
+            .forEach { (day, items) ->
+                list += BookingRow.Header(
+                    day?.let { AdminFormat.dayLabel(it, now) } ?: "Date unavailable",
+                    items.size, items.sumOf { AdminAnalytics.fare(it) }
+                )
+                items.sortedByDescending { it.bookedAt }.forEach { list += BookingRow.Item(it, resolver(it.driverEmail)) }
+            }
+        bookingAdapter.submitList(list)
+
+        b.adminBookingsSummary.text = "${AdminFormat.plural(rows.size, "booking")} · ${AdminFormat.money(total)}"
+        b.adminBookingsEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        b.adminBookingsEmpty.text = bookingsError?.let { "Could not load bookings: $it" } ?: when {
+            bookings.isEmpty() -> "No confirmed bookings synced yet."
+            else -> "No confirmed bookings for ${bookingPeriod.label.lowercase()}. Try a longer period."
+        }
+    }
+
+    private fun exportVisibleBookings() {
+        val rows = visibleBookings(System.currentTimeMillis())
+        if (rows.isEmpty()) { toast("Nothing to export for this filter."); return }
+        shareText("Bookings", AdminExport.bookingsCsv(rows, AdminAnalytics.nameResolver(users)))
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  Revenue tab
+    // ════════════════════════════════════════════════════════
+    private fun renderRevenueChips() {
+        b.adminRevenuePeriodGroup.removeAllViews()
+        Period.values().forEach { period ->
+            b.adminRevenuePeriodGroup.addView(filterChip(period.label, period == revenuePeriod) {
+                revenuePeriod = period
+                renderRevenueChips()
+                renderRevenue()
+            })
+        }
+    }
+
+    private fun renderRevenue() {
+        val now = System.currentTimeMillis()
+        val resolver = AdminAnalytics.nameResolver(users)
+
+        val (today, todayRides) = AdminAnalytics.sum(bookings, Period.TODAY, now)
+        val (yesterday, yesterdayRides) = AdminAnalytics.sum(bookings, Period.YESTERDAY, now)
+        val (week, weekRides) = AdminAnalytics.sum(bookings, Period.WEEK, now)
+        val (month, monthRides) = AdminAnalytics.sum(bookings, Period.MONTH, now)
+        b.adminRevToday.text = AdminFormat.money(today)
+        b.adminRevTodaySub.text = AdminFormat.plural(todayRides, "ride")
+        b.adminRevYesterday.text = AdminFormat.money(yesterday)
+        b.adminRevYesterdaySub.text = AdminFormat.plural(yesterdayRides, "ride")
+        b.adminRevWeek.text = AdminFormat.money(week)
+        b.adminRevWeekSub.text = "${AdminFormat.plural(weekRides, "ride")} · avg ${AdminFormat.short(if (weekRides > 0) week / weekRides else 0.0)}"
+        b.adminRevMonth.text = AdminFormat.money(month)
+        b.adminRevMonthSub.text = AdminFormat.plural(monthRides, "ride")
+
+        // Ranking for the chosen period
+        val totals = AdminAnalytics.driverTotals(bookings, revenuePeriod, now, resolver)
+        val best = totals.firstOrNull()?.total?.coerceAtLeast(1.0) ?: 1.0
+        val medals = listOf("🥇", "🥈", "🥉")
+        rankAdapter.submitList(totals.take(50).mapIndexed { i, d ->
+            AdminRowModel(
+                key = d.email, rank = medals.getOrElse(i) { "${i + 1}" }, title = d.name,
+                subtitle = AdminFormat.plural(d.rides, "ride"), value = AdminFormat.money(d.total),
+                valueColor = color(R.color.adm_green), fraction = (d.total / best * 100).toInt()
+            )
+        })
+        val periodTotal = totals.sumOf { it.total }
+        val periodRides = totals.sumOf { it.rides }
+        b.adminRevenueRankSummary.text = "${revenuePeriod.label}: ${AdminFormat.money(periodTotal)} · " +
+            "${AdminFormat.plural(periodRides, "ride")} · ${AdminFormat.plural(totals.size, "driver")}"
+        b.adminDriverRevenueList.visibility = if (totals.isEmpty()) View.GONE else View.VISIBLE
+        b.adminRevenueEmpty.visibility = if (totals.isEmpty()) View.VISIBLE else View.GONE
+        b.adminRevenueEmpty.text = bookingsError?.let { "Could not load revenue: $it" }
+            ?: "No confirmed rides for ${revenuePeriod.label.lowercase()}."
+
+        renderArchive(now)
+    }
+
+    private fun renderArchive(now: Long) {
+        val todayStart = AdminTime.dayStart(now)
+        val pastDays = bookings.filter { it.bookedAt > 0L && AdminTime.dayStart(it.bookedAt) < todayStart }
+            .groupBy { AdminTime.dayStart(it.bookedAt) }
+            .entries.sortedByDescending { it.key }
+            .take(60)
+        val topDay = pastDays.maxOfOrNull { (_, rows) -> rows.sumOf { AdminAnalytics.fare(it) } }?.coerceAtLeast(1.0) ?: 1.0
+
+        b.adminRevenueArchiveList.fillRows(pastDays.map { (day, rows) ->
+            val total = rows.sumOf { AdminAnalytics.fare(it) }
+            val drivers = rows.map { AuthValidator.normalizeEmail(it.driverEmail) }.distinct().size
+            AdminRowModel(
+                key = day.toString(), rank = "📅", title = AdminFormat.date(day),
+                subtitle = "${AdminFormat.plural(rows.size, "ride")} · ${AdminFormat.plural(drivers, "driver")}",
+                value = AdminFormat.money(total), valueColor = color(R.color.adm_blue),
+                fraction = (total / topDay * 100).toInt()
+            )
+        })
+        b.adminRevenueArchiveToggle.isEnabled = pastDays.isNotEmpty()
+        b.adminRevenueArchiveToggle.text = if (archiveExpanded) "Hide daily archive · ${pastDays.size} days"
+        else "Daily income archive · ${pastDays.size} days"
+        b.adminRevenueArchiveList.visibility =
+            if (archiveExpanded && pastDays.isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  Alerts tab
+    // ════════════════════════════════════════════════════════
+    private fun renderTemplateChips() {
+        val templates = listOf(
+            "Maintenance tonight" to "We will be doing short maintenance tonight. The app may be slow for a few minutes.",
+            "Update available" to "A new version of the app is available. Please update for the best experience.",
+            "Renew Pro" to "Your Pro plan is close to expiring. Contact the admin to renew and keep receiving ride alerts.",
+            "Festival wishes" to "Wishing you and your family a happy and safe festival. Drive safe!"
+        )
+        b.adminMessageTemplates.removeAllViews()
+        templates.forEach { (label, body) ->
+            b.adminMessageTemplates.addView(filterChip(label, false) {
+                b.adminMessageInput.setText(body)
+                b.adminMessageInput.setSelection(body.length)
+            })
+        }
+    }
+
     private fun saveMessage(active: Boolean) {
         val message = b.adminMessageInput.text?.toString().orEmpty().trim()
         val alert = b.adminMessageAlert.isChecked
-        if (active && message.isBlank()) { toast("Enter a message first."); return }
-        withToken { token -> io.execute {
-            val error = FirebaseUserRepo.setAnnouncement(token, AuthSession.email(this), if (active) message else "", active, alert)
-            runOnUiThread {
+        if (active && message.isBlank()) { toast("Write a message first."); return }
+        beginLoad()
+        authed(onError = { endLoad() }) { token ->
+            val error = FirebaseUserRepo.setAnnouncement(
+                token, AuthSession.email(this), if (active) message else "", active, alert
+            )
+            runUi {
+                endLoad()
                 toast(error ?: if (active) "Message published." else "Message removed.")
                 if (error == null) {
                     b.adminMessageInput.setText("")
@@ -571,7 +929,7 @@ class SuperAdminActivity : AppCompatActivity() {
                     showPublishedMessage(if (active) message else "", active)
                 }
             }
-        } }
+        }
     }
 
     private fun showPublishedMessage(message: String, active: Boolean) {
@@ -581,337 +939,48 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     private fun loadAnnouncement() {
-        withToken { token -> io.execute {
-            FirebaseUserRepo.fetchAnnouncement(token).onSuccess { announcement -> runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    b.adminMessageInput.setText("")
-                    b.adminMessageAlert.isChecked = false
-                    showPublishedMessage(announcement.message, announcement.active)
-                }
-            } }
-        } }
-    }
-
-    private fun refreshBookings(userTriggered: Boolean = false) {
-        if (userTriggered) {
-            b.adminRefreshBookings.isEnabled = false
-            b.adminRefreshRevenue.isEnabled = false
-            b.adminRefreshBookings.text = "Refreshing..."
-            b.adminRefreshRevenue.text = "Refreshing..."
-        }
-        withToken { token -> io.execute {
-            val result = FirebaseUserRepo.listBookings(token, AuthSession.email(this))
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                b.adminRefreshBookings.isEnabled = true
-                b.adminRefreshRevenue.isEnabled = true
-                b.adminRefreshBookings.text = "Refresh bookings"
-                b.adminRefreshRevenue.text = "Refresh revenue"
-                result.onSuccess { list ->
-                    confirmedBookings = list.sortedByDescending { it.bookedAt }
-                    b.adminBookingCount.text = list.size.toString()
-                    bookingsArchiveExpanded = false
-                    revenueArchiveExpanded = false
-                    renderBookingLists()
-                    renderDriverRevenue(confirmedBookings)
-                    if (userTriggered) {
-                        val today = dayStart(System.currentTimeMillis())
-                        val todayCount = confirmedBookings.count { it.bookedAt > 0L && dayStart(it.bookedAt) == today }
-                        toast("Refreshed: $todayCount today · ${confirmedBookings.size} total bookings")
-                    }
-                }.onFailure {
-                    confirmedBookings = emptyList()
-                    b.adminBookingCount.text = "0"
-                    bookingsArchiveExpanded = false
-                    renderBookingLists()
-                    b.adminBookingsEmpty.text = "Could not load bookings: ${it.message}"
-                    b.adminBookingsEmpty.visibility = View.VISIBLE
-                    renderDriverRevenue(emptyList(), "Could not load revenue: ${it.message}")
-                    if (userTriggered) toast("Refresh failed: ${it.message}")
-                }
+        authed { token ->
+            FirebaseUserRepo.fetchAnnouncement(token).onSuccess { announcement ->
+                runUi { showPublishedMessage(announcement.message, announcement.active) }
             }
-        } }
+        }
     }
 
-    private fun renderBookingLists() {
-        val today = dayStart(System.currentTimeMillis())
-        val todayRows = confirmedBookings.filter { it.bookedAt > 0L && dayStart(it.bookedAt) == today }
-        val pastRows = confirmedBookings.filter { it.bookedAt <= 0L || dayStart(it.bookedAt) < today }
-        b.adminBookingsList.removeAllViews()
-        b.adminBookingsArchiveList.removeAllViews()
-        b.adminBookingsEmpty.text = if (pastRows.isNotEmpty()) {
-            "No confirmed bookings for today. Earlier bookings are kept in the archive below."
-        } else {
-            "No confirmed bookings today. Synced confirmations will appear here."
-        }
-        b.adminBookingsEmpty.visibility = if (todayRows.isEmpty()) View.VISIBLE else View.GONE
-        todayRows.forEach { addBookingCard(b.adminBookingsList, it) }
-
-        val dated = pastRows.groupBy { if (it.bookedAt > 0L) dayStart(it.bookedAt) else null }
-            .entries.sortedByDescending { it.key ?: Long.MIN_VALUE }
-        dated.forEach { (day, rows) ->
-            addArchiveDateHeader(b.adminBookingsArchiveList, day?.let(::date) ?: "Date unavailable", rows.size)
-            rows.sortedByDescending { it.bookedAt }.forEach { addBookingCard(b.adminBookingsArchiveList, it) }
-        }
-        b.adminBookingsArchiveToggle.isEnabled = pastRows.isNotEmpty()
-        b.adminBookingsArchiveToggle.text = if (bookingsArchiveExpanded) {
-            "Hide past bookings · ${pastRows.size}"
-        } else {
-            "Past bookings archive · ${pastRows.size}"
-        }
-        b.adminBookingsArchiveList.visibility = if (bookingsArchiveExpanded && pastRows.isNotEmpty()) View.VISIBLE else View.GONE
-    }
-
-    private fun addBookingCard(container: LinearLayout, booking: FirebaseUserRepo.BookingSummary) {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            setBackgroundResource(R.drawable.bg_clay_surface)
-        }
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-        }
-        top.addView(TextView(this).apply {
-            text = money(booking.fare)
-            setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_success))
-            textSize = 23f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(TextView(this).apply {
-            text = booking.app.uppercase(Locale.getDefault())
-            setTextColor(android.graphics.Color.WHITE)
-            textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            setBackgroundResource(R.drawable.bg_clay_pill)
-        })
-        card.addView(top)
-        card.addView(TextView(this).apply {
-            text = driverNameForEmail(booking.driverEmail)
-            setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_text))
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, dp(8), 0, 0)
-        })
-        card.addView(TextView(this).apply {
-            text = if (booking.bookedAt > 0L) {
-                "CONFIRMED  ·  ${SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(booking.bookedAt))}"
-            } else "CONFIRMED  ·  Time unavailable"
-            setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_text_dim))
-            textSize = 11f
-            setPadding(0, dp(4), 0, 0)
-        })
-        container.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
-    }
-
-    private fun addArchiveDateHeader(container: LinearLayout, label: String, count: Int) {
-        container.addView(TextView(this).apply {
-            text = "$label  ·  $count ${if (count == 1) "booking" else "bookings"}"
-            setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_blue))
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(dp(4), dp(12), dp(4), dp(8))
-        }, LinearLayout.LayoutParams(-1, -2))
-    }
-    private data class DriverDayTotal(
-        val dayStart: Long,
-        val email: String,
-        val fareTotal: Double,
-        val bookingCount: Int
-    )
-
-    private fun renderDriverRevenue(bookings: List<FirebaseUserRepo.BookingSummary>, error: String? = null) {
-        val now = System.currentTimeMillis()
-        val todayStart = dayStart(now)
-        val yesterdayStart = Calendar.getInstance().apply { timeInMillis = todayStart; add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
-        val weekStart = Calendar.getInstance().apply { timeInMillis = todayStart; add(Calendar.DAY_OF_YEAR, -6) }.timeInMillis
-        val monthStart = Calendar.getInstance().apply { timeInMillis = todayStart; set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
-        fun totalBetween(start: Long, end: Long) = bookings.asSequence().filter { it.bookedAt >= start && it.bookedAt < end }.sumOf { it.fare.coerceAtLeast(0.0) }
-        fun totalSince(start: Long) = bookings.asSequence().filter { it.bookedAt >= start && it.bookedAt <= now }.sumOf { it.fare.coerceAtLeast(0.0) }
-        fun countSince(start: Long) = bookings.count { it.bookedAt >= start && it.bookedAt <= now }
-
-        if (error != null) {
-            b.adminRevenueToday.text = "Today · unavailable"
-            b.adminRevenueWeek.text = "Last 7 days · unavailable"
-            b.adminRevenueMonth.text = "This month · unavailable"
-            b.adminRevenueGrowth.text = "Income growth: unavailable"
-        } else {
-            val todayTotal = totalSince(todayStart)
-            val yesterdayTotal = totalBetween(yesterdayStart, todayStart)
-            val weekTotal = totalSince(weekStart)
-            val monthTotal = totalSince(monthStart)
-            val todayCount = countSince(todayStart)
-            val weekCount = countSince(weekStart)
-            val monthCount = countSince(monthStart)
-
-            val incomeGrowthPct = when {
-                yesterdayTotal > 0.0 -> (((todayTotal - yesterdayTotal) / yesterdayTotal) * 100.0).toInt()
-                todayTotal > 0.0 -> 100
-                else -> 0
-            }
-            val growthSign = if (incomeGrowthPct >= 0) "+$incomeGrowthPct%" else "$incomeGrowthPct%"
-            val overviewIncomeText = when {
-                yesterdayTotal > 0.0 && todayTotal == 0.0 -> "-100% (Yest: ${money(yesterdayTotal)})"
-                yesterdayTotal > 0.0 -> "$growthSign vs yest. (${money(yesterdayTotal)})"
-                todayTotal > 0.0 -> "+100% (Today: ${money(todayTotal)})"
-                else -> "₹0 today · ₹0 yest."
-            }
-            val avgPerRide = if (weekCount > 0) weekTotal / weekCount else 0.0
-            val todaySharePct = if (weekCount > 0) ((todayCount * 100) / weekCount).coerceIn(0, 100) else 0
-
-            val sevenDaysAgo = now - java.util.concurrent.TimeUnit.DAYS.toMillis(7)
-            val newUsers7d = users.count { it.registeredAt >= sevenDaysAgo }
-            val priorUsers = (users.size - newUsers7d).coerceAtLeast(0)
-            val userGrowthPct = when {
-                priorUsers > 0 -> (newUsers7d * 100) / priorUsers
-                newUsers7d > 0 -> 100
-                else -> 0
-            }
-
-            b.adminRevenueToday.text = "Today · ${money(todayTotal)} · $todayCount rides"
-            b.adminRevenueWeek.text = "Last 7 days · ${money(weekTotal)} · $weekCount rides"
-            b.adminRevenueMonth.text = "This month · ${money(monthTotal)} · $monthCount rides"
-            b.adminRevenueGrowth.text = "Income: $overviewIncomeText  ·  Users: +$userGrowthPct% (7d)"
-
-            b.adminOverviewIncomeGrowth.text = overviewIncomeText
-            b.adminOverviewIncomeGrowth.setTextColor(
-                ContextCompat.getColor(
-                    this,
-                    if (incomeGrowthPct >= 0) R.color.turbo_accent else R.color.turbo_pink
-                )
-            )
-            b.adminOverviewRevenueSummary.text = "Today: ${money(todayTotal)}  ·  Yest: ${money(yesterdayTotal)}  ·  7d: ${money(weekTotal)}  ·  Avg: ${money(avgPerRide)}"
-            b.adminTodayShareLabel.text = "Today share of 7d rides: $todaySharePct% ($todayCount / $weekCount)"
-            b.adminTodayShareBar.progress = todaySharePct
-
-            val olaCount = bookings.count { it.app.equals("Ola", ignoreCase = true) }
-            val uberCount = bookings.count { it.app.equals("Uber", ignoreCase = true) }
-            val rapidoCount = bookings.count { it.app.equals("Rapido", ignoreCase = true) }
-            val bharatCount = bookings.count { it.app.equals("BharatTaxi", ignoreCase = true) }
-            b.adminOverviewAppMix.text = "Ola $olaCount  •  Uber $uberCount  •  Rapido $rapidoCount  •  BharatTaxi $bharatCount"
-        }
-
-        val dailyTotals = bookings.asSequence()
-            .filter { it.bookedAt > 0L && it.driverEmail.isNotBlank() }
-            .groupBy { dayStart(it.bookedAt) to it.driverEmail }
-            .map { (key, rows) -> DriverDayTotal(key.first, key.second, rows.sumOf { it.fare.coerceAtLeast(0.0) }, rows.size) }
-            .sortedWith(compareByDescending<DriverDayTotal> { it.dayStart }.thenByDescending { it.fareTotal })
-        val todayRows = dailyTotals.filter { it.dayStart == todayStart }
-        val archiveDays = dailyTotals.filter { it.dayStart < todayStart }.groupBy { it.dayStart }.toSortedMap(compareByDescending { it })
-
-        b.adminDriverRevenueList.removeAllViews()
-        b.adminRevenueArchiveList.removeAllViews()
-        todayRows.forEach { addRevenueDriverRow(b.adminDriverRevenueList, it, showDate = false) }
-        archiveDays.forEach { (day, rows) ->
-            val dayFare = rows.sumOf { it.fareTotal }
-            val dayCount = rows.sumOf { it.bookingCount }
-            b.adminRevenueArchiveList.addView(TextView(this).apply {
-                text = "${date(day)}  ·  ${money(dayFare)}  ·  $dayCount rides"
-                setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_blue))
-                textSize = 14f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(dp(4), dp(14), dp(4), dp(8))
-            }, LinearLayout.LayoutParams(-1, -2))
-            rows.forEach { addRevenueDriverRow(b.adminRevenueArchiveList, it, showDate = false) }
-        }
-
-        b.adminRevenueEmpty.text = error ?: if (archiveDays.isNotEmpty()) {
-            "No confirmed rides today. Earlier daily totals are saved in the archive below."
-        } else "No confirmed bookings synced yet."
-        b.adminRevenueEmpty.visibility = if (todayRows.isEmpty()) View.VISIBLE else View.GONE
-        b.adminRevenueArchiveToggle.isEnabled = archiveDays.isNotEmpty()
-        b.adminRevenueArchiveToggle.text = if (revenueArchiveExpanded) {
-            "Hide past revenue · ${archiveDays.size} days"
-        } else {
-            "Past revenue archive · ${archiveDays.size} days"
-        }
-        b.adminRevenueArchiveList.visibility = if (revenueArchiveExpanded && archiveDays.isNotEmpty()) View.VISIBLE else View.GONE
-    }
-
-    private fun driverNameForEmail(email: String): String {
-        val norm = AuthValidator.normalizeEmail(email)
-        return users.firstOrNull { AuthValidator.normalizeEmail(it.email) == norm }
-            ?.username?.trim()?.takeIf { it.isNotBlank() }
-            ?: email.substringBefore('@')
-    }
-
-    private fun addRevenueDriverRow(container: LinearLayout, daily: DriverDayTotal, showDate: Boolean) {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setBackgroundResource(R.drawable.bg_clay_surface)
-        }
-        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        details.addView(TextView(this).apply {
-            text = driverNameForEmail(daily.email)
-            setTextColor(android.graphics.Color.WHITE)
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
-        details.addView(TextView(this).apply {
-            text = "${if (showDate) "${date(daily.dayStart)} · " else ""}${daily.bookingCount} ${if (daily.bookingCount == 1) "ride" else "rides"}"
-            setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_text_dim))
-            textSize = 11f
-            setPadding(0, dp(3), 0, 0)
-        })
-        card.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-        card.addView(TextView(this).apply {
-            text = money(daily.fareTotal)
-            setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_success))
-            textSize = 17f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
-        container.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-    }
-    private fun midnightNow() = dayStart(System.currentTimeMillis())
-    private fun defaultProExpiry(start: Long): Long = ProPlans.expiryFrom(start, selectedProDays)
-    private fun endOfDay(time: Long): Long = Calendar.getInstance().apply {
-        timeInMillis = dayStart(time)
-        add(Calendar.DAY_OF_YEAR, 1)
-        add(Calendar.MILLISECOND, -1)
-    }.timeInMillis
-    private fun dayStart(time: Long) = Calendar.getInstance().apply {
-        timeInMillis = time; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
-    private fun date(time: Long) = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(time))
-    private fun money(value: Double) = String.format(Locale.US, "₹%,.0f", value)
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-
+    // ════════════════════════════════════════════════════════
+    //  App update
+    // ════════════════════════════════════════════════════════
     private fun checkAdminAppUpdate(autoPrompt: Boolean) {
         val current = com.vasant.cab.update.AppUpdater.currentVersionName(this)
         if (!autoPrompt) {
             b.adminCheckUpdateButton.isEnabled = false
-            b.adminCheckUpdateButton.text = "Checking..."
-            b.adminUpdateMessage.text = "Checking for updates..."
+            b.adminCheckUpdateButton.text = "Checking…"
+            b.adminUpdateMessage.text = "Checking for updates…"
         }
         com.vasant.cab.update.AppUpdater.checkLatest(this) { result ->
             if (isFinishing || isDestroyed) return@checkLatest
             if (!autoPrompt) {
                 b.adminCheckUpdateButton.isEnabled = true
-                b.adminCheckUpdateButton.text = "Check for Update"
+                b.adminCheckUpdateButton.text = "Check for update"
             }
             result.onSuccess { info ->
                 if (info.isNewer) {
-                    b.adminUpdateStatusPill.text = "NEW ${info.tagName}"
-                    b.adminUpdateStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
+                    b.adminUpdateStatusPill.text = "New ${info.tagName}"
+                    b.adminUpdateStatusPill.setTextColor(color(R.color.adm_amber))
                     b.adminUpdateMessage.text = "Update ${info.tagName} is available."
-                    b.adminCheckUpdateButton.text = "Download & Install (${info.tagName})"
+                    b.adminCheckUpdateButton.text = "Download & install (${info.tagName})"
                     if (!autoPrompt || !com.vasant.cab.update.AppUpdater.isSkipped(this, info.tagName)) {
                         com.vasant.cab.update.AppUpdater.showUpdateDialog(this, info)
                     }
                 } else {
                     b.adminUpdateStatusPill.text = "v$current"
-                    b.adminUpdateStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_accent))
+                    b.adminUpdateStatusPill.setTextColor(color(R.color.adm_green))
                     b.adminUpdateMessage.text = "You are on the latest version (v$current)."
-                    b.adminCheckUpdateButton.text = "Check for Update"
+                    b.adminCheckUpdateButton.text = "Check for update"
                     if (!autoPrompt) toast("App is up to date (v$current)")
                 }
             }.onFailure { err ->
                 if (!autoPrompt) {
-                    b.adminUpdateMessage.text = "Could not check update: ${err.message ?: "Network error"}"
+                    b.adminUpdateMessage.text = "Could not check for updates: ${err.message ?: "Network error"}"
                     toast("Update check failed: ${err.message ?: "Network error"}")
                 }
             }
@@ -923,8 +992,25 @@ class SuperAdminActivity : AppCompatActivity() {
         "v${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
     }.getOrDefault("RideHelper")
 
-    override fun onDestroy() {
-        io.shutdown()
-        super.onDestroy()
+    // ════════════════════════════════════════════════════════
+    //  Small utilities
+    // ════════════════════════════════════════════════════════
+    private fun shareText(title: String, text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        runCatching { startActivity(Intent.createChooser(send, "Share $title")) }
+            .onFailure { toast("No app available to share with") }
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    companion object {
+        private const val KEY_TAB = "admin_selected_tab"
+        private const val MESSAGE_LIMIT = 280
+        private val STALE_MS = TimeUnit.SECONDS.toMillis(45)
+        private val AUTO_REFRESH_MS = TimeUnit.SECONDS.toMillis(60)
     }
 }

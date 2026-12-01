@@ -78,8 +78,11 @@ class RegistrationActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     result.onSuccess { registered ->
                         AuthSession.save(this, registered)
-                        Toast.makeText(this, "Registration complete. Pro access activates after admin verifies your payment.", Toast.LENGTH_LONG).show()
-                        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK))
+                        Toast.makeText(this, getString(R.string.reg_complete_toast), Toast.LENGTH_LONG).show()
+                        startActivity(Intent(this, MainActivity::class.java).apply {
+                            putExtra(MainActivity.EXTRA_FIRST_TIME_WELCOME, true)
+                            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
                         finish()
                     }.onFailure { error ->
                         setBusy(false)
@@ -93,14 +96,24 @@ class RegistrationActivity : AppCompatActivity() {
     private fun setBusy(busy: Boolean) {
         b.registrationSubmit.isEnabled = !busy
         b.registrationCancel.isEnabled = !busy
-        b.registrationSubmit.text = if (busy) "Creating account…" else "Register and open dashboard"
-        b.registrationStatus.visibility = if (busy) View.VISIBLE else View.GONE
-        if (busy) b.registrationStatus.text = "Saving your driver profile securely…"
+        b.registrationSubmit.text = if (busy) getString(R.string.reg_creating) else getString(R.string.reg_submit)
+        b.registrationStatusCard.visibility = if (busy) View.VISIBLE else View.GONE
+        b.registrationProgress.visibility = if (busy) View.VISIBLE else View.GONE
+        b.registrationStatusIcon.visibility = if (busy) View.VISIBLE else View.GONE
+        if (busy) {
+            b.registrationStatusIcon.setImageResource(R.drawable.ic_color_admin)
+            b.registrationStatus.setTextColor(getColor(R.color.turbo_accent))
+            b.registrationStatus.text = getString(R.string.reg_saving)
+        }
     }
 
     private fun showError(message: String) {
+        b.registrationStatusCard.visibility = View.VISIBLE
+        b.registrationProgress.visibility = View.GONE
+        b.registrationStatusIcon.visibility = View.VISIBLE
+        b.registrationStatusIcon.setImageResource(R.drawable.ic_color_warning)
+        b.registrationStatus.setTextColor(getColor(R.color.turbo_error))
         b.registrationStatus.text = message
-        b.registrationStatus.visibility = View.VISIBLE
     }
 
     private fun openLogin() {

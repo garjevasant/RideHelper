@@ -55,19 +55,29 @@ class MainActivity : AppCompatActivity() {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
     private var selectedProPlan: ProPlan = ProPlans.defaultPlan()
+    private var renewExpanded = false
     private val reminderPrefs by lazy { getSharedPreferences("pro_reminders", MODE_PRIVATE) }
     private val accountRevokedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             AuthSession.clear(this@MainActivity)
             TurboRuntime.enabled = false
             saveAndService()
-            Toast.makeText(this@MainActivity, "Account access was blocked or expired. Contact admin.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this@MainActivity, getString(R.string.toast_account_blocked), Toast.LENGTH_LONG).show()
             startActivity(Intent(this@MainActivity, LoginActivity::class.java))
             finish()
         }
     }
     private var accountRevokedReceiverRegistered = false
     private val accountCheckHandler = Handler(Looper.getMainLooper())
+    private var proCountdownAnimator: android.animation.ObjectAnimator? = null
+    private var engineGlowAnimator: android.animation.ObjectAnimator? = null
+    private val proCountdownRunnable = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed && ::b.isInitialized) {
+                updateProMembershipUi()
+            }
+        }
+    }
     private val accountCheckRunnable = object : Runnable {
         override fun run() {
             if (!isFinishing && !isDestroyed) {
@@ -99,6 +109,19 @@ class MainActivity : AppCompatActivity() {
         HelperTap.init(this)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        if (intent.getBooleanExtra(EXTRA_FIRST_TIME_WELCOME, false)) {
+            val celebKey = "first_reg_celebration_${AuthSession.email(this)}"
+            if (!reminderPrefs.getBoolean(celebKey, false)) {
+                reminderPrefs.edit().putBoolean(celebKey, true).apply()
+                b.fireworksCelebration.startCelebration(getString(R.string.first_welcome_congrats))
+            }
+        }
+        android.animation.ObjectAnimator.ofFloat(b.profileVerifiedRing, android.view.View.ROTATION, 0f, 360f).apply {
+            duration = 4000L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            start()
+        }
         bindState()
         bindActions()
         ContextCompat.registerReceiver(this, accountRevokedReceiver,
@@ -198,6 +221,8 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             applyMinFare(parsed)
+            b.dashboardMinFare.clearFocus()
+            b.homePanel.requestFocus()
             hideKeyboard()
             Toast.makeText(this, getString(R.string.toast_min_fare_set_fmt, parsed.toInt()), Toast.LENGTH_SHORT).show()
         }
@@ -309,13 +334,15 @@ class MainActivity : AppCompatActivity() {
         b.creditContactPhone.setOnClickListener {
             runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${AuthValidator.ADMIN_CONTACT}"))) }
         }
-        b.logoutButton.setOnClickListener {
+        val logoutAction = {
             LogoutDialog.show(this, AuthSession.email(this)) {
                 AuthSession.clear(this)
                 startActivity(Intent(this, LoginActivity::class.java))
                 finish()
             }
         }
+        b.logoutButton.setOnClickListener { logoutAction() }
+        b.headerLogoutButton.setOnClickListener { logoutAction() }
 
         b.accessibilityButton.setOnClickListener { openAccessibility() }
         b.notificationButton.setOnClickListener { openNotificationAccess() }
@@ -333,11 +360,15 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://whatsapp.com/channel/0029VbEOOM4GpLHOkjZ9uW1W")))
             }.onFailure {
-                Toast.makeText(this, "Could not open WhatsApp channel", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.toast_whatsapp_error), Toast.LENGTH_SHORT).show()
             }
         }
-        b.bottomNav.setOnItemSelectedListener { item ->
-            if (!changingPage) showPage(item.itemId)
+        b.proRenewToggleButton.setOnClickListener {
+            renewExpanded = true
+            updateProMembershipUi()
+        }
+        b.bottomNav.setOnItemSelectedListener { itemId ->
+            if (!changingPage) showPage(itemId)
             true
         }
     }
@@ -361,6 +392,16 @@ class MainActivity : AppCompatActivity() {
                     b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
                     b.updateCardMessage.text = getString(R.string.update_available_msg_fmt, info.tagName)
                     b.checkUpdateButton.text = getString(R.string.update_download_btn_fmt, info.tagName)
+                    val notifKey = "notified_update_${info.tagName}"
+                    if (!reminderPrefs.getBoolean(notifKey, false)) {
+                        reminderPrefs.edit().putBoolean(notifKey, true).apply()
+                        AppNotifier.showHeadsUpNotification(
+                            this,
+                            2001,
+                            getString(R.string.notif_update_title),
+                            getString(R.string.update_available_msg_fmt, info.tagName)
+                        )
+                    }
                     if (!autoPrompt || !AppUpdater.isSkipped(this, info.tagName)) {
                         AppUpdater.showUpdateDialog(this, info)
                     }
@@ -470,11 +511,11 @@ class MainActivity : AppCompatActivity() {
         val clipboard = getSystemService(android.content.ClipboardManager::class.java)
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.copyUpiIdButton).setOnClickListener {
             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", "garjevithal@ybl"))
-            Toast.makeText(this, "UPI ID copied: garjevithal@ybl", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.toast_upi_copied), Toast.LENGTH_SHORT).show()
         }
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.copyMobilePayButton).setOnClickListener {
             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Mobile", "9422737984"))
-            Toast.makeText(this, "Mobile copied: 9422737984", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.toast_mobile_copied), Toast.LENGTH_SHORT).show()
         }
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.downloadQrButton).setOnClickListener {
             saveUpiQrToGallery()
@@ -513,13 +554,13 @@ class MainActivity : AppCompatActivity() {
             }.forEach { launchIntents.add(it) }
         }
         if (launchIntents.isEmpty()) {
-            Toast.makeText(this, "No UPI app found. Copy UPI ID and pay ₹299.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.toast_no_upi_app), Toast.LENGTH_LONG).show()
             return
         }
         if (launchIntents.size == 1) {
             runCatching { startActivity(launchIntents.first()) }
         } else {
-            val chooser = Intent.createChooser(launchIntents.first(), "Open UPI app to pay ₹299").apply {
+            val chooser = Intent.createChooser(launchIntents.first(), getString(R.string.btn_open_upi_app)).apply {
                 putExtra(Intent.EXTRA_INITIAL_INTENTS, launchIntents.drop(1).toTypedArray())
             }
             runCatching { startActivity(chooser) }
@@ -601,30 +642,82 @@ class MainActivity : AppCompatActivity() {
     private fun updateProMembershipUi() {
         val expiry = AuthSession.renewalAt(this)
         val pro = AuthSession.hasPro(this)
+        val isAdmin = AuthSession.isSuperAdmin(this)
         val timeLeft = expiry - System.currentTimeMillis()
-        val renewalWindow = pro && !AuthSession.isSuperAdmin(this) &&
-            timeLeft > 0L && timeLeft <= TimeUnit.HOURS.toMillis(24)
-        b.proMembershipTitle.text = if (pro) getString(R.string.pro_active_title) else getString(R.string.pro_choose_plan_title)
+        val renewalWindow = pro && !isAdmin && timeLeft in 1L..TimeUnit.HOURS.toMillis(2)
+        val lastHour = pro && !isAdmin && timeLeft in 1L..TimeUnit.HOURS.toMillis(1)
+        if (!pro || !renewalWindow) renewExpanded = false
+        accountCheckHandler.removeCallbacks(proCountdownRunnable)
+        if (lastHour) {
+            val totalSecs = (timeLeft / 1000L).coerceAtLeast(1L)
+            val mins = (totalSecs / 60L).toInt()
+            val secs = (totalSecs % 60L).toInt()
+            b.proCountdownText.visibility = View.VISIBLE
+            b.proCountdownText.text = getString(R.string.pro_countdown_fmt, mins, secs)
+            if (proCountdownAnimator == null) {
+                proCountdownAnimator = android.animation.ObjectAnimator.ofFloat(b.proCountdownText, View.ALPHA, 1f, 0.45f).apply {
+                    duration = 650L
+                    repeatMode = android.animation.ValueAnimator.REVERSE
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+            }
+            accountCheckHandler.postDelayed(proCountdownRunnable, 1000L)
+        } else {
+            b.proCountdownText.visibility = View.GONE
+            proCountdownAnimator?.cancel()
+            proCountdownAnimator = null
+            b.proCountdownText.alpha = 1f
+        }
+        b.headerBadge.setBackgroundResource(if (pro) R.drawable.bg_pro_badge_gold else R.drawable.bg_clay_pill)
+        if (pro) {
+            b.headerBadge.text = "👑 PRO"
+            b.headerBadge.setTextColor(android.graphics.Color.parseColor("#FBBF24"))
+        }
+
+        b.proMembershipTitle.text = when {
+            pro -> "👑  ${getString(R.string.pro_active_title)}"
+            expiry > 0L -> getString(R.string.pro_expired_title)
+            else -> getString(R.string.pro_choose_plan_title)
+        }
         b.proMembershipStatus.visibility = View.VISIBLE
         b.proMembershipStatus.text = when {
-            AuthSession.isSuperAdmin(this) -> getString(R.string.pro_superadmin_status)
-            pro && renewalWindow && expiry > 0L -> getString(R.string.pro_expires_renew_fmt, formatDate(expiry))
-            pro && expiry > 0L -> getString(R.string.pro_expires_on_fmt, formatDate(expiry))
+            isAdmin -> getString(R.string.pro_superadmin_status)
+            pro && renewalWindow && expiry > 0L -> getString(R.string.pro_valid_expiring_fmt, formatDateTime(expiry))
+            pro && expiry > 0L -> getString(R.string.pro_valid_till_fmt, formatDateTime(expiry))
             pro -> getString(R.string.pro_active_status)
-            expiry > 0L -> getString(R.string.pro_expired_fmt, formatDate(expiry))
+            expiry > 0L -> getString(R.string.pro_expired_fmt, formatDateTime(expiry))
             else -> getString(R.string.pro_select_plan_msg)
         }
-        val showPayment = !AuthSession.isSuperAdmin(this) && (!pro || renewalWindow)
-        b.proPlansContainer.visibility = if (showPayment) View.VISIBLE else View.GONE
-        b.proPayButton.visibility = if (showPayment) View.VISIBLE else View.GONE
-        if (showPayment) {
+
+        b.proRenewToggleButton.visibility = if (pro && renewalWindow && !renewExpanded) View.VISIBLE else View.GONE
+        val showPlansAndPay = !isAdmin && (!pro || (renewalWindow && renewExpanded))
+        b.proPlansContainer.visibility = if (showPlansAndPay) View.VISIBLE else View.GONE
+        b.proPayButton.visibility = if (showPlansAndPay) View.VISIBLE else View.GONE
+        if (showPlansAndPay) {
             renderProPlans()
             b.proPayButton.text = if (pro) {
-                getString(R.string.pro_renew_btn_fmt, selectedProPlan.label, selectedProPlan.priceRs)
+                "👑  ${getString(R.string.pro_renew_btn_fmt, localizedPlanTitle(selectedProPlan.days), selectedProPlan.priceRs)}  →"
             } else {
-                getString(R.string.pro_pay_btn_fmt, selectedProPlan.priceRs, selectedProPlan.label)
+                "👑  ${getString(R.string.pro_pay_btn_fmt, selectedProPlan.priceRs, localizedPlanTitle(selectedProPlan.days))}  →"
             }
         }
+    }
+
+    private fun localizedPlanTitle(days: Int): String = when (days) {
+        1 -> getString(R.string.plan_1d_title)
+        3 -> getString(R.string.plan_3d_title)
+        7 -> getString(R.string.plan_7d_title)
+        15 -> getString(R.string.plan_15d_title)
+        else -> getString(R.string.plan_30d_title)
+    }
+
+    private fun localizedPlanSubtitle(days: Int): String = when (days) {
+        1 -> getString(R.string.plan_1d_sub)
+        3 -> getString(R.string.plan_3d_sub)
+        7 -> getString(R.string.plan_7d_sub)
+        15 -> getString(R.string.plan_15d_sub)
+        else -> getString(R.string.plan_30d_sub)
     }
 
     private fun renderProPlans() {
@@ -635,35 +728,71 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
-                setBackgroundResource(if (selected) R.drawable.bg_clay_btn_green else R.drawable.bg_clay_pill)
+                setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
+                setBackgroundResource(if (selected) R.drawable.bg_plan_selected else R.drawable.bg_plan_unselected)
                 setOnClickListener {
                     selectedProPlan = plan
                     updateProMembershipUi()
                 }
             }
             row.addView(TextView(this).apply {
-                text = if (selected) "●  ${plan.label}" else "○  ${plan.label}"
+                text = if (selected) "◉" else "○"
+                setTextColor(if (selected) android.graphics.Color.parseColor("#5CF29B") else android.graphics.Color.parseColor("#94A3B8"))
+                textSize = 16f
+                setPadding(0, 0, (10 * dp).toInt(), 0)
+            })
+            val infoCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val titleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            titleRow.addView(TextView(this).apply {
+                text = localizedPlanTitle(plan.days)
                 setTextColor(android.graphics.Color.WHITE)
                 textSize = 14f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            })
+            if (plan.days == 30) {
+                titleRow.addView(TextView(this).apply {
+                    text = getString(R.string.plan_popular_badge)
+                    setTextColor(android.graphics.Color.parseColor("#111827"))
+                    textSize = 10f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding((7 * dp).toInt(), (2 * dp).toInt(), (7 * dp).toInt(), (2 * dp).toInt())
+                    setBackgroundResource(R.drawable.bg_clay_btn_gold)
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    leftMargin = (8 * dp).toInt()
+                })
+            }
+            infoCol.addView(titleRow)
+            infoCol.addView(TextView(this).apply {
+                text = localizedPlanSubtitle(plan.days)
+                setTextColor(android.graphics.Color.parseColor("#CBD5E1"))
+                textSize = 11f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            row.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(TextView(this).apply {
                 text = "₹${plan.priceRs}"
-                setTextColor(if (selected) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#5CF29B"))
-                textSize = 15f
+                setTextColor(if (selected) android.graphics.Color.parseColor("#5CF29B") else android.graphics.Color.parseColor("#FDE047"))
+                textSize = 16f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             })
             b.proPlansContainer.addView(row, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = (7 * dp).toInt()
+                bottomMargin = (8 * dp).toInt()
             })
         }
     }
 
     private fun formatDate(time: Long): String = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(java.util.Date(time))
+    private fun formatDateTime(time: Long): String = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(java.util.Date(time))
 
     private fun showDatePicker(initial: Long, onChosen: (Long) -> Unit) {
         val calendar = Calendar.getInstance().apply { timeInMillis = initial }
@@ -812,19 +941,36 @@ class MainActivity : AppCompatActivity() {
             if (token.isNullOrBlank()) return@freshIdToken
             adminIo.execute {
                 FirebaseUserRepo.fetchAnnouncement(token).onSuccess { announcement ->
+                    val localizedMsg = if (announcement.active && announcement.message.isNotBlank()) {
+                        AppNotifier.translateForCurrentLanguage(this, announcement.message)
+                    } else {
+                        announcement.message
+                    }
                     runOnUiThread {
                         if (!::b.isInitialized || isFinishing) return@runOnUiThread
-                        b.announcementText.text = announcement.message
-                        b.announcementCard.visibility = if (announcement.active && announcement.message.isNotBlank()) View.VISIBLE else View.GONE
-                        if (announcement.active && announcement.showAlert && announcement.message.isNotBlank()) {
+                        b.announcementText.text = localizedMsg
+                        b.announcementCard.visibility = if (announcement.active && localizedMsg.isNotBlank()) View.VISIBLE else View.GONE
+                        if (announcement.active && localizedMsg.isNotBlank()) {
+                            val notifKey = "notified_announcement_${announcement.updatedAt}_${announcement.message.hashCode()}"
+                            if (!reminderPrefs.getBoolean(notifKey, false)) {
+                                reminderPrefs.edit().putBoolean(notifKey, true).apply()
+                                AppNotifier.showHeadsUpNotification(
+                                    this,
+                                    2002,
+                                    getString(R.string.msg_from_ridehelper),
+                                    localizedMsg
+                                )
+                            }
+                        }
+                        if (announcement.active && announcement.showAlert && localizedMsg.isNotBlank()) {
                             val key = "announcement_${announcement.updatedAt}_${announcement.message.hashCode()}"
                             if (!reminderPrefs.getBoolean(key, false)) {
                                 reminderPrefs.edit().putBoolean(key, true).apply()
                                 val dialogView = layoutInflater.inflate(R.layout.dialog_announcement, null, false)
-                                dialogView.findViewById<TextView>(R.id.announcementDialogBody).text = announcement.message
+                                dialogView.findViewById<TextView>(R.id.announcementDialogBody).text = localizedMsg
                                 MaterialAlertDialogBuilder(this)
                                     .setView(dialogView)
-                                    .setPositiveButton("Got it", null)
+                                    .setPositiveButton(getString(R.string.btn_got_it), null)
                                     .show()
                             }
                         }
@@ -838,13 +984,17 @@ class MainActivity : AppCompatActivity() {
         if (AuthSession.isSuperAdmin(this) || proReminderShownThisLaunch) return
         val expires = AuthSession.renewalAt(this)
         val left = expires - System.currentTimeMillis()
-        if (left <= 0L || left > TimeUnit.HOURS.toMillis(24)) return
+        if (left <= 0L || left > TimeUnit.HOURS.toMillis(2)) return
         proReminderShownThisLaunch = true
         MaterialAlertDialogBuilder(this)
-            .setTitle("RideHelper Pro renewal")
-            .setMessage("Your Pro membership expires ${formatDate(expires)}. Renew for ₹299 to keep Ride Helper available.")
-            .setNegativeButton("Skip", null)
-            .setPositiveButton("Pay ₹299") { _, _ -> startUpiPayment() }
+            .setTitle(getString(R.string.pro_reminder_title))
+            .setMessage(getString(R.string.pro_reminder_msg_fmt, formatDateTime(expires)))
+            .setNegativeButton(getString(R.string.btn_skip), null)
+            .setPositiveButton(getString(R.string.btn_renew_pro)) { _, _ ->
+                renewExpanded = true
+                updateProMembershipUi()
+                startUpiPayment()
+            }
             .show()
     }
 
@@ -916,20 +1066,40 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.ride_helper_off)
         }
         if (b.heroTitle.text != titleText) b.heroTitle.text = titleText
+        val subText = getString(if (enabled) R.string.auto_booking_on_sub else R.string.auto_booking_off_sub)
+        if (b.heroSubtitle.text != subText) b.heroSubtitle.text = subText
 
         val desiredBg = if (enabled) R.drawable.bg_clay_active_on else R.drawable.bg_clay_active_off
         if (b.engineCard.tag != desiredBg) {
             b.engineCard.tag = desiredBg
             b.engineCard.setBackgroundResource(desiredBg)
         }
-
-        val badgeText = when {
-            active -> getString(R.string.status_active)
-            permissionsReady -> getString(R.string.status_ready)
-            else -> "● SETUP"
+        if (enabled) {
+            if (b.engineGlowBorder.visibility != View.VISIBLE) {
+                b.engineGlowBorder.visibility = View.VISIBLE
+            }
+            if (engineGlowAnimator == null) {
+                engineGlowAnimator = android.animation.ObjectAnimator.ofFloat(b.engineGlowBorder, View.ALPHA, 0.12f, 1f).apply {
+                    duration = 650L
+                    repeatMode = android.animation.ValueAnimator.REVERSE
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+            }
+        } else {
+            engineGlowAnimator?.cancel()
+            engineGlowAnimator = null
+            b.engineGlowBorder.visibility = View.GONE
+            b.engineGlowBorder.alpha = 1f
         }
-        if (b.headerBadge.text != badgeText) b.headerBadge.text = badgeText
-        b.headerBadge.setTextColor(ContextCompat.getColor(this, if (active) R.color.turbo_accent else R.color.turbo_blue))
+
+        val isPro = AuthSession.hasPro(this)
+        b.headerBadge.visibility = if (isPro) android.view.View.VISIBLE else android.view.View.GONE
+        if (isPro) {
+            if (b.headerBadge.text != "👑 PRO") b.headerBadge.text = "👑 PRO"
+            b.headerBadge.setBackgroundResource(R.drawable.bg_pro_badge_gold)
+            b.headerBadge.setTextColor(android.graphics.Color.parseColor("#FBBF24"))
+        }
 
         if (lastHeroActive != active) {
             lastHeroActive = active
@@ -1169,7 +1339,7 @@ class MainActivity : AppCompatActivity() {
                                 TurboRuntime.enabled = false
                                 if (b.masterSwitch.isChecked) b.masterSwitch.isChecked = false
                                 if (wasOn) saveAndService()
-                                if (wasOn) Toast.makeText(this, "Pro expired. Ride Helper has been turned off.", Toast.LENGTH_LONG).show()
+                                if (wasOn) Toast.makeText(this, getString(R.string.pro_expired_off_toast), Toast.LENGTH_LONG).show()
                             }
                             showProReminderIfNeeded()
                         }
@@ -1177,7 +1347,7 @@ class MainActivity : AppCompatActivity() {
                             AuthSession.clear(this)
                             TurboRuntime.enabled = false
                             saveAndService()
-                            Toast.makeText(this, "Your account is blocked or unregistered. Please contact admin.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, getString(R.string.toast_account_blocked), Toast.LENGTH_LONG).show()
                             startActivity(Intent(this, LoginActivity::class.java)); finish()
                         }
                         is LoginOutcome.NeedsRegistration -> {
@@ -1195,18 +1365,28 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         accountCheckHandler.removeCallbacks(accountCheckRunnable)
+        accountCheckHandler.removeCallbacks(proCountdownRunnable)
+        proCountdownAnimator?.cancel()
+        proCountdownAnimator = null
+        engineGlowAnimator?.cancel()
+        engineGlowAnimator = null
         FloatingOverlayController.setAppVisible(false)
         super.onPause()
     }
 
     override fun onDestroy() {
         accountCheckHandler.removeCallbacksAndMessages(null)
+        proCountdownAnimator?.cancel()
+        engineGlowAnimator?.cancel()
         if (accountRevokedReceiverRegistered) runCatching { unregisterReceiver(accountRevokedReceiver) }
         Helper.onStateChanged = null
         super.onDestroy()
     }
 
-    companion object { const val ACTION_ACCOUNT_REVOKED = "com.vasant.cab.ACCOUNT_REVOKED" }
+    companion object {
+        const val ACTION_ACCOUNT_REVOKED = "com.vasant.cab.ACCOUNT_REVOKED"
+        const val EXTRA_FIRST_TIME_WELCOME = "first_time_welcome"
+    }
 
     private fun refreshHelperUi() {
         if (!::b.isInitialized) return

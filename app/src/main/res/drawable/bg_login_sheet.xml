@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Soft 3D Clay Drop Shadow -->
+    <item android:top="8dp" android:left="3dp" android:right="3dp">
+        <shape>
+            <solid android:color="#440B1220" />
+            <corners android:radius="30dp" />
+        </shape>
+    </item>
+    <!-- Polished Outer Glow Rim -->
+    <item android:bottom="6dp" android:top="1dp" android:left="1dp" android:right="1dp">
+        <shape>
+            <solid android:color="#6638BDF8" />
+            <corners android:radius="29dp" />
+        </shape>
+    </item>
+    <!-- Main Raised Clay Surface with Glossy Border -->
+    <item android:bottom="7dp">
+        <shape>
+            <gradient
+                android:angle="135"
+                android:startColor="#FFFFFF"
+                android:centerColor="#F4FAFF"
+                android:endColor="#E6F4FE" />
+            <stroke
+                android:width="2dp"
+                android:color="#FFFFFF" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+</layer-list>

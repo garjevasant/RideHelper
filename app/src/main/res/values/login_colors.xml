@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="login_night">#0B1220</color>
+    <color name="login_amber">#FFB800</color>
+    <color name="login_slate">#475569</color>
+    <color name="login_mist">#94A3B8</color>
+</resources>

@@ -1,18 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:top="5dp" android:left="2dp" android:right="2dp">
+    <item android:top="8dp" android:left="3dp" android:right="3dp">
         <shape>
-            <solid android:color="#66060D20" />
+            <solid android:color="#99040917" />
             <corners android:radius="28dp" />
         </shape>
     </item>
-    <item android:bottom="4dp">
+    <item android:top="3dp" android:bottom="2dp" android:left="1dp" android:right="1dp">
+        <shape>
+            <solid android:color="#102042" />
+            <corners android:radius="27dp" />
+        </shape>
+    </item>
+    <item android:bottom="6dp">
         <shape>
             <gradient
                 android:angle="135"
-                android:startColor="#223B6E"
-                android:endColor="#17264A" />
-            <stroke android:width="1.5dp" android:color="#5E8DF2" />
+                android:startColor="#294A88"
+                android:centerColor="#1E3668"
+                android:endColor="#15264B" />
+            <stroke android:width="1.8dp" android:color="#887DD3FC" />
             <corners android:radius="26dp" />
         </shape>
     </item>

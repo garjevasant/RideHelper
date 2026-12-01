@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Outer neon cyan halo -->
+    <item android:bottom="4dp">
+        <shape>
+            <solid android:color="@android:color/transparent" />
+            <stroke
+                android:width="5.5dp"
+                android:color="#8822D3EE" />
+            <corners android:radius="26dp" />
+        </shape>
+    </item>
+    <!-- Crisp inner neon emerald-cyan border -->
+    <item android:bottom="4dp">
+        <shape>
+            <solid android:color="@android:color/transparent" />
+            <stroke
+                android:width="2.5dp"
+                android:color="#69F0AE" />
+            <corners android:radius="26dp" />
+        </shape>
+    </item>
+</layer-list>

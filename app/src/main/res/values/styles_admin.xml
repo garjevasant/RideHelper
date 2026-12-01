@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AdmCard">
+        <item name="android:orientation">vertical</item>
+        <item name="android:background">@drawable/bg_adm_card</item>
+        <item name="android:padding">16dp</item>
+    </style>
+
+    <style name="AdmSectionTitle">
+        <item name="android:textColor">@color/adm_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="AdmCaption">
+        <item name="android:textColor">@color/adm_text_dim</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <style name="AdmKpiValue">
+        <item name="android:textColor">@color/adm_text</item>
+        <item name="android:textSize">26sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="AdmBtnOutlined" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="android:textColor">@color/adm_blue</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">12sp</item>
+        <item name="strokeColor">@color/adm_stroke</item>
+        <item name="cornerRadius">14dp</item>
+    </style>
+
+    <style name="AdmBtnFilled" parent="Widget.MaterialComponents.Button">
+        <item name="android:textColor">@color/adm_bg</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="backgroundTint">@color/adm_green</item>
+        <item name="cornerRadius">14dp</item>
+    </style>
+</resources>

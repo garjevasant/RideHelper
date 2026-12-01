@@ -3,399 +3,1156 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/turbo_bg"
+    android:background="@color/adm_bg"
+    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
+    <!-- ═════════ Header ═════════ -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@drawable/bg_adm_header"
+        android:elevation="3dp"
         android:gravity="center_vertical"
+        android:minHeight="76dp"
+        android:orientation="horizontal"
         android:paddingStart="20dp"
-        android:paddingTop="18dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="14dp">
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/adminWelcome" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="Control Center" android:textColor="@color/turbo_text" android:textSize="24sp" android:textStyle="bold" app:autoSizeMaxTextSize="24sp" app:autoSizeMinTextSize="16sp" app:autoSizeStepGranularity="1sp" app:autoSizeTextType="uniform" />
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="SUPERADMIN · RIDEHELPER" android:textColor="@color/turbo_text_dim" android:textSize="11sp" android:letterSpacing="0.08" />
+        android:paddingTop="10dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="10dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/adminWelcome"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Welcome"
+                android:textColor="@color/adm_text"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/adminSyncText"
+                style="@style/AdmCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:text="Syncing…" />
         </LinearLayout>
-        <TextView android:id="@+id/adminRoleBadge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/bg_clay_pill" android:paddingHorizontal="12dp" android:paddingVertical="8dp" android:text="● ADMIN" android:textColor="@color/turbo_accent" android:textStyle="bold" android:textSize="11sp" />
-        <com.google.android.material.button.MaterialButton
+
+        <TextView
+            android:id="@+id/adminAppVersionText"
+            style="@style/AdmCaption"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:text="v1.0" />
+
+        <ImageButton
+            android:id="@+id/adminRefreshAll"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Refresh all data"
+            android:src="@android:drawable/ic_popup_sync"
+            app:tint="@color/adm_text" />
+
+        <ImageButton
             android:id="@+id/adminLogout"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/bg_clay_btn_coral"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Sign out"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:minWidth="0dp"
-            android:padding="0dp"
-            app:backgroundTint="@null"
-            app:icon="@drawable/ic_logout"
-            app:iconGravity="textStart"
-            app:iconPadding="0dp"
-            app:iconSize="18dp"
-            app:iconTint="#FFFFFF" />
+            android:src="@android:drawable/ic_lock_power_off"
+            app:tint="@color/adm_red" />
     </LinearLayout>
 
-    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-        <androidx.core.widget.NestedScrollView android:id="@+id/adminDashboardPanel" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingBottom="20dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_hero" android:orientation="vertical" android:padding="20dp">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Platform overview" android:textColor="#FFFFFF" android:textSize="21sp" android:textStyle="bold" />
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="Manage driver access, Pro renewals, booking summaries and announcements." android:textColor="#D8DDF1" android:textSize="13sp" />
-                </LinearLayout>
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal">
-                    <LinearLayout android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginEnd="5dp" android:background="@drawable/bg_clay_surface" android:gravity="center" android:orientation="vertical" android:padding="8dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="DRIVERS" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" app:autoSizeMaxTextSize="10sp" app:autoSizeMinTextSize="8sp" app:autoSizeStepGranularity="1sp" app:autoSizeTextType="uniform" />
-                        <TextView android:id="@+id/adminDriverCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="—" android:textColor="@color/turbo_text" android:textSize="22sp" android:textStyle="bold" />
-                    </LinearLayout>
-                    <LinearLayout android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginHorizontal="3dp" android:background="@drawable/bg_clay_surface" android:gravity="center" android:orientation="vertical" android:padding="8dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="ACTIVE PRO" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" app:autoSizeMaxTextSize="10sp" app:autoSizeMinTextSize="8sp" app:autoSizeStepGranularity="1sp" app:autoSizeTextType="uniform" />
-                        <TextView android:id="@+id/adminProCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="—" android:textColor="@color/turbo_accent" android:textSize="22sp" android:textStyle="bold" />
-                    </LinearLayout>
-                    <LinearLayout android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginStart="5dp" android:background="@drawable/bg_clay_surface" android:gravity="center" android:orientation="vertical" android:padding="8dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:text="BOOKINGS" android:textColor="@color/turbo_text_dim" android:textSize="10sp" android:textStyle="bold" app:autoSizeMaxTextSize="10sp" app:autoSizeMinTextSize="8sp" app:autoSizeStepGranularity="1sp" app:autoSizeTextType="uniform" />
-                        <TextView android:id="@+id/adminBookingCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="—" android:textColor="@color/turbo_blue" android:textSize="22sp" android:textStyle="bold" />
-                    </LinearLayout>
-                </LinearLayout>
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/adminLoading"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:indeterminate="true"
+        android:visibility="invisible"
+        app:indicatorColor="@color/adm_blue"
+        app:trackColor="@color/adm_surface" />
+
+    <!-- ═════════ Panels ═════════ -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <!-- ───── Dashboard ───── -->
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/adminDashboardPanel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingBottom="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_clay_purple"
+                    android:background="@drawable/bg_adm_hero"
                     android:orientation="vertical"
-                    android:padding="18dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="Growth &amp; Analytics"
-                            android:textColor="#FFFFFF"
-                            android:textSize="17sp"
-                            android:textStyle="bold" />
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_clay_pill"
-                            android:paddingHorizontal="10dp"
-                            android:paddingVertical="4dp"
-                            android:text="LIVE STATS"
-                            android:textColor="#5CF29B"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:orientation="horizontal">
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginEnd="6dp"
-                            android:background="@drawable/bg_hero_msg"
-                            android:orientation="vertical"
-                            android:padding="12dp">
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="USER GROWTH"
-                                android:textColor="#CBD5E1"
-                                android:textSize="10sp"
-                                android:textStyle="bold" />
-                            <TextView
-                                android:id="@+id/adminOverviewUserGrowth"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:maxLines="1"
-                                android:text="0% (7d)"
-                                android:textColor="#5CF29B"
-                                android:textSize="15sp"
-                                android:textStyle="bold"
-                                app:autoSizeMaxTextSize="15sp"
-                                app:autoSizeMinTextSize="10sp"
-                                app:autoSizeStepGranularity="1sp"
-                                app:autoSizeTextType="uniform" />
-                        </LinearLayout>
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_hero_msg"
-                            android:orientation="vertical"
-                            android:padding="12dp">
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="INCOME GROWTH"
-                                android:textColor="#CBD5E1"
-                                android:textSize="10sp"
-                                android:textStyle="bold" />
-                            <TextView
-                                android:id="@+id/adminOverviewIncomeGrowth"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:maxLines="1"
-                                android:text="0% vs yest."
-                                android:textColor="#38BDF8"
-                                android:textSize="15sp"
-                                android:textStyle="bold"
-                                app:autoSizeMaxTextSize="15sp"
-                                app:autoSizeMinTextSize="10sp"
-                                app:autoSizeStepGranularity="1sp"
-                                app:autoSizeTextType="uniform" />
-                        </LinearLayout>
-                    </LinearLayout>
+                    android:padding="20dp">
 
                     <TextView
-                        android:id="@+id/adminOverviewRevenueSummary"
-                        android:layout_width="match_parent"
+                        style="@style/AdmCaption"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="Today: ₹0  ·  7d: ₹0  ·  Avg/ride: ₹0"
+                        android:text="Today's income"
+                        android:textColor="#CFD6FF" />
+
+                    <TextView
+                        android:id="@+id/adminHeroIncome"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="₹0"
                         android:textColor="#FFFFFF"
-                        android:textSize="13sp"
+                        android:textSize="40sp"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/adminProRateLabel"
-                        android:layout_width="match_parent"
+                        android:id="@+id/adminHeroGrowth"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="Active Pro conversion: 0%"
-                        android:textColor="#DDD6FE"
-                        android:textSize="12sp" />
-                    <ProgressBar
-                        android:id="@+id/adminProRateBar"
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="8dp"
-                        android:layout_marginTop="4dp"
-                        android:max="100"
-                        android:progress="0"
-                        android:progressTint="#5CF29B"
-                        android:progressBackgroundTint="#334155" />
+                        android:layout_marginTop="8dp"
+                        android:text="No rides yet today"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/adminTodayShareLabel"
+                        android:id="@+id/adminHeroSummary"
+                        style="@style/AdmCaption"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="Today share of 7d rides: 0%"
-                        android:textColor="#DDD6FE"
-                        android:textSize="12sp" />
-                    <ProgressBar
-                        android:id="@+id/adminTodayShareBar"
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="8dp"
-                        android:layout_marginTop="4dp"
-                        android:max="100"
-                        android:progress="0"
-                        android:progressTint="#38BDF8"
-                        android:progressBackgroundTint="#334155" />
-
-                    <TextView
-                        android:id="@+id/adminOverviewAppMix"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="App mix: Ola 0 · Uber 0 · Rapido 0 · BharatTaxi 0"
-                        android:textColor="#CBD5E1"
-                        android:textSize="12sp" />
+                        android:textColor="#CFD6FF" />
                 </LinearLayout>
 
-                <com.google.android.material.button.MaterialButton android:id="@+id/adminGoUsers" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="16dp" android:background="@drawable/bg_clay_btn_blue" android:text="Manage users and renewals  →" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/adminGoBookings" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="10dp" android:background="@drawable/bg_clay_btn_blue" android:text="Open booking management  →" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/adminGoRevenue" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="10dp" android:background="@drawable/bg_clay_btn_green" android:text="View driver revenue  →" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null" />
-
+                <!-- KPI row 1 -->
                 <LinearLayout
-                    android:id="@+id/adminUpdateCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_clay_fare"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        style="@style/AdmCard"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1">
+
+                        <TextView
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Drivers" />
+
+                        <TextView
+                            android:id="@+id/adminKpiDrivers"
+                            style="@style/AdmKpiValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0" />
+
+                        <TextView
+                            android:id="@+id/adminKpiDriversSub"
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/AdmCard"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1">
+
+                        <TextView
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Active Pro" />
+
+                        <TextView
+                            android:id="@+id/adminKpiPro"
+                            style="@style/AdmKpiValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0"
+                            android:textColor="@color/adm_green" />
+
+                        <TextView
+                            android:id="@+id/adminKpiProSub"
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- KPI row 2 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        style="@style/AdmCard"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1">
+
+                        <TextView
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Bookings today" />
+
+                        <TextView
+                            android:id="@+id/adminKpiBookings"
+                            style="@style/AdmKpiValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0"
+                            android:textColor="@color/adm_blue" />
+
+                        <TextView
+                            android:id="@+id/adminKpiBookingsSub"
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/AdmCard"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1">
+
+                        <TextView
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Average per ride" />
+
+                        <TextView
+                            android:id="@+id/adminKpiAvg"
+                            style="@style/AdmKpiValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="₹0"
+                            android:textColor="@color/adm_amber" />
+
+                        <TextView
+                            android:id="@+id/adminKpiAvgSub"
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Last 7 days"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 7-day chart -->
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Income, last 7 days" />
+
+                    <TextView
+                        android:id="@+id/adminWeekSummary"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Tap a bar to see that day" />
+
+                    <com.vasant.cab.AdminBarChartView
+                        android:id="@+id/adminWeekChart"
+                        android:layout_width="match_parent"
+                        android:layout_height="190dp"
+                        android:layout_marginTop="8dp" />
+                </LinearLayout>
+
+                <!-- App mix -->
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Rides by app" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.vasant.cab.AdminDonutChartView
+                            android:id="@+id/adminAppDonut"
+                            android:layout_width="150dp"
+                            android:layout_height="150dp" />
+
+                        <LinearLayout
+                            android:id="@+id/adminAppLegend"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Pro conversion -->
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Pro conversion" />
+
+                    <TextView
+                        android:id="@+id/adminProRateLabel"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp" />
+
+                    <com.google.android.material.progressindicator.LinearProgressIndicator
+                        android:id="@+id/adminProRateBar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:max="100"
+                        app:indicatorColor="@color/adm_green"
+                        app:trackColor="@color/adm_surface_alt"
+                        app:trackCornerRadius="5dp"
+                        app:trackThickness="10dp" />
+
+                    <TextView
+                        android:id="@+id/adminProBreakdown"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:lineSpacingExtra="2dp" />
+                </LinearLayout>
+
+                <!-- Top drivers -->
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="12dp"
+                        android:text="Top drivers, last 7 days" />
+
+                    <LinearLayout
+                        android:id="@+id/adminTopDrivers"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:id="@+id/adminTopDriversEmpty"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Confirmed rides will rank your drivers here."
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- Expiring -->
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Pro expiring within 7 days" />
+
+                    <TextView
+                        style="@style/AdmCaption"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:layout_marginBottom="12dp"
+                        android:text="Tap a driver to renew or call" />
+
+                    <LinearLayout
+                        android:id="@+id/adminExpiringList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:id="@+id/adminExpiringEmpty"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="No plans expire this week."
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- Recent bookings -->
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="12dp"
+                        android:text="Latest confirmed bookings" />
+
+                    <LinearLayout
+                        android:id="@+id/adminRecentList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:id="@+id/adminRecentEmpty"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Synced confirmations will appear here."
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- Shortcuts -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/adminGoUsers"
+                        style="@style/AdmBtnOutlined"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Drivers"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/adminGoBookings"
+                        style="@style/AdmBtnOutlined"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Bookings"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/adminGoRevenue"
+                        style="@style/AdmBtnOutlined"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Revenue"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/adminGoMessages"
+                        style="@style/AdmBtnOutlined"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Alerts"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- App update -->
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
-                        <ImageView
-                            android:layout_width="24dp"
-                            android:layout_height="24dp"
-                            android:src="@drawable/ic_color_bolt" />
+
                         <TextView
+                            style="@style/AdmSectionTitle"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
                             android:layout_weight="1"
-                            android:text="App Update"
-                            android:textColor="#FFFFFF"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
+                            android:text="App version" />
+
                         <TextView
                             android:id="@+id/adminUpdateStatusPill"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:background="@drawable/bg_clay_pill"
-                            android:paddingHorizontal="10dp"
-                            android:paddingVertical="4dp"
-                            android:text="v4.2.0.3"
-                            android:textColor="#5CF29B"
-                            android:textSize="11sp"
+                            android:textColor="@color/adm_green"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
                     </LinearLayout>
+
                     <TextView
                         android:id="@+id/adminUpdateMessage"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Checking for updates…" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/adminCheckUpdateButton"
+                        style="@style/AdmBtnOutlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="10dp"
+                        android:text="Check for update" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+
+        <!-- ───── Drivers ───── -->
+        <LinearLayout
+            android:id="@+id/adminUsersPanel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <EditText
+                    android:id="@+id/adminUserSearch"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_adm_chip"
+                    android:hint="Search name, email or mobile"
+                    android:imeOptions="actionSearch"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:textColor="@color/adm_text"
+                    android:textColorHint="@color/adm_text_dim"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/adminAddUser"
+                    style="@style/AdmBtnFilled"
+                    android:layout_width="wrap_content"
+                    android:layout_height="46dp"
+                    android:layout_marginStart="8dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Add driver" />
+            </LinearLayout>
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:clipToPadding="false"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:scrollbars="none">
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/adminUserFilterGroup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:singleLine="true" />
+            </HorizontalScrollView>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="18dp"
+                android:paddingEnd="10dp">
+
+                <TextView
+                    android:id="@+id/adminUsersSummary"
+                    style="@style/AdmCaption"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/adminUserSort"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:text="Sort: Newest"
+                    android:textAllCaps="false"
+                    android:textColor="@color/adm_blue"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/adminExportUsers"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:text="Export CSV"
+                    android:textAllCaps="false"
+                    android:textColor="@color/adm_blue"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/adminUsersList"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingStart="16dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="16dp" />
+
+                <TextView
+                    android:id="@+id/adminUsersEmpty"
+                    style="@style/AdmCaption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:padding="32dp"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- ───── Bookings ───── -->
+        <LinearLayout
+            android:id="@+id/adminBookingsPanel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/adminBookingSearch"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@drawable/bg_adm_chip"
+                android:hint="Search driver or app"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:textColor="@color/adm_text"
+                android:textColorHint="@color/adm_text_dim"
+                android:textSize="14sp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:clipToPadding="false"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:scrollbars="none">
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/adminBookingPeriodGroup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:singleLine="true" />
+            </HorizontalScrollView>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="18dp"
+                android:paddingEnd="10dp">
+
+                <TextView
+                    android:id="@+id/adminBookingsSummary"
+                    style="@style/AdmCaption"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/adminExportBookings"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:text="Export CSV"
+                    android:textAllCaps="false"
+                    android:textColor="@color/adm_blue"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/adminBookingsList"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="16dp" />
+
+                <TextView
+                    android:id="@+id/adminBookingsEmpty"
+                    style="@style/AdmCaption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:padding="32dp"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- ───── Revenue ───── -->
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/adminRevenuePanel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingBottom="12dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        style="@style/AdmCard"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1">
+
+                        <TextView
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Today" />
+
+                        <TextView
+                            android:id="@+id/adminRevToday"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="₹0"
+                            android:textColor="@color/adm_green"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/adminRevTodaySub"
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/AdmCard"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1">
+
+                        <TextView
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Yesterday" />
+
+                        <TextView
+                            android:id="@+id/adminRevYesterday"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="₹0"
+                            android:textColor="@color/adm_text"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/adminRevYesterdaySub"
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        style="@style/AdmCard"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1">
+
+                        <TextView
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Last 7 days" />
+
+                        <TextView
+                            android:id="@+id/adminRevWeek"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="₹0"
+                            android:textColor="@color/adm_blue"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/adminRevWeekSub"
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/AdmCard"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1">
+
+                        <TextView
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="This month" />
+
+                        <TextView
+                            android:id="@+id/adminRevMonth"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="₹0"
+                            android:textColor="@color/adm_amber"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/adminRevMonthSub"
+                            style="@style/AdmCaption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Driver ranking -->
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Income by driver" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:scrollbars="none">
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/adminRevenuePeriodGroup"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            app:singleLine="true" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:id="@+id/adminRevenueRankSummary"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="12dp" />
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/adminDriverRevenueList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:nestedScrollingEnabled="false" />
+
+                    <TextView
+                        android:id="@+id/adminRevenueEmpty"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- Daily archive -->
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/adminRevenueArchiveToggle"
+                        style="@style/AdmBtnOutlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:text="Daily income archive" />
+
+                    <LinearLayout
+                        android:id="@+id/adminRevenueArchiveList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="vertical"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+
+        <!-- ───── Alerts / messages ───── -->
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/adminMessagesPanel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingBottom="12dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Message to all drivers" />
+
+                    <TextView
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Drivers see this when they open the app." />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:scrollbars="none">
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/adminMessageTemplates"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            app:singleLine="true" />
+                    </HorizontalScrollView>
+
+                    <EditText
+                        android:id="@+id/adminMessageInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_adm_chip"
+                        android:gravity="top|start"
+                        android:hint="Write your message"
+                        android:importantForAutofill="no"
+                        android:inputType="textMultiLine|textCapSentences"
+                        android:minLines="4"
+                        android:padding="14dp"
+                        android:textColor="@color/adm_text"
+                        android:textColorHint="@color/adm_text_dim"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/adminMessageCounter"
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="end"
+                        android:text="0/280" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/adminMessageAlert"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="Check for the latest Ride Helper update."
-                        android:textColor="#CBD5E1"
-                        android:textSize="12sp" />
+                        android:text="Show as a pop-up alert"
+                        android:textColor="@color/adm_text" />
+
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/adminCheckUpdateButton"
+                        android:id="@+id/adminSendMessage"
+                        style="@style/AdmBtnFilled"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
-                        android:layout_marginTop="10dp"
-                        android:background="@drawable/bg_clay_btn_blue"
-                        android:text="Check for Update"
-                        android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
-                        android:textStyle="bold"
-                        app:backgroundTint="@null" />
-                </LinearLayout>
-            </LinearLayout>
-        </androidx.core.widget.NestedScrollView>
-
-        <androidx.core.widget.NestedScrollView android:id="@+id/adminUsersPanel" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingBottom="20dp">
-                <com.google.android.material.textfield.TextInputLayout style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Search by name, email or mobile" app:boxStrokeColor="@color/turbo_purple" app:hintTextColor="@color/turbo_text_dim" app:startIconDrawable="@drawable/ic_search" app:startIconTint="@color/turbo_accent">
-                    <com.google.android.material.textfield.TextInputEditText android:id="@+id/adminUserSearch" android:layout_width="match_parent" android:layout_height="wrap_content" android:imeOptions="actionSearch" android:inputType="text" android:singleLine="true" android:textColor="@color/turbo_text" />
-                </com.google.android.material.textfield.TextInputLayout>
-                <LinearLayout android:id="@+id/adminEditUserForm" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:background="@drawable/bg_clay_purple" android:orientation="vertical" android:padding="16dp" android:visibility="gone">
-                    <TextView android:id="@+id/adminUserFormTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Edit driver details" android:textColor="#FFFFFF" android:textSize="18sp" android:textStyle="bold" />
-                    <com.google.android.material.textfield.TextInputLayout style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:hint="Driver name" app:boxStrokeColor="#C084FC" app:hintTextColor="#C084FC">
-                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/adminNameInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textPersonName" android:textColor="#FFFFFF" />
-                    </com.google.android.material.textfield.TextInputLayout>
-                    <com.google.android.material.textfield.TextInputLayout style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:hint="Google account email" app:boxStrokeColor="#C084FC" app:hintTextColor="#C084FC">
-                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/adminEmailInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textEmailAddress" android:textColor="#FFFFFF" />
-                    </com.google.android.material.textfield.TextInputLayout>
-                    <com.google.android.material.textfield.TextInputLayout style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:hint="Mobile · 10 digits" app:boxStrokeColor="#C084FC" app:hintTextColor="#C084FC">
-                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/adminMobileInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="phone" android:textColor="#FFFFFF" />
-                    </com.google.android.material.textfield.TextInputLayout>
-                    <LinearLayout android:id="@+id/adminNewUserOptions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical">
-                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-                            <TextView android:id="@+id/adminProStartText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pro starts today" android:textColor="#E9D5FF" android:textSize="12sp" />
-                            <com.google.android.material.button.MaterialButton android:id="@+id/adminProStartButton" android:layout_width="wrap_content" android:layout_height="40dp" android:text="Start date" android:textAllCaps="false" app:backgroundTint="#43316E" />
-                        </LinearLayout>
-                        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:scrollbars="none">
-                            <LinearLayout android:id="@+id/adminPlanButtonsRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
-                        </HorizontalScrollView>
-                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
-                            <TextView android:id="@+id/adminProExpiryText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Pro expires in 30 days" android:textColor="#A7F3D0" android:textSize="12sp" />
-                            <com.google.android.material.button.MaterialButton android:id="@+id/adminProExpiryButton" android:layout_width="wrap_content" android:layout_height="40dp" android:text="Set expiry" android:textAllCaps="false" app:backgroundTint="#176B50" android:textColor="#FFFFFF" />
-                        </LinearLayout>
-                    </LinearLayout>
-                    <com.google.android.material.checkbox.MaterialCheckBox android:id="@+id/adminResetDeviceCheck" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Reset device lock" android:textColor="#DDD6FE" android:textSize="12sp" />
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                        <com.google.android.material.button.MaterialButton android:id="@+id/adminSaveUser" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:layout_marginEnd="4dp" android:text="Create user" android:textAllCaps="false" android:textStyle="bold" app:backgroundTint="@color/turbo_accent" android:textColor="#14200C" />
-                        <com.google.android.material.button.MaterialButton android:id="@+id/adminCancelEdit" android:layout_width="wrap_content" android:layout_height="48dp" android:visibility="gone" android:text="Cancel" android:textAllCaps="false" app:backgroundTint="#43316E" />
-                    </LinearLayout>
-                    <TextView android:id="@+id/adminUserStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="#FFFFFF" android:textSize="12sp" android:visibility="gone" />
-                </LinearLayout>
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:gravity="center_vertical" android:orientation="horizontal">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Registered drivers · newest first" android:textColor="@color/turbo_text" android:textSize="17sp" android:textStyle="bold" />
-                    <com.google.android.material.button.MaterialButton android:id="@+id/adminRefreshUsers" android:layout_width="wrap_content" android:layout_height="40dp" android:background="@drawable/bg_clay_btn_blue" android:text="Refresh" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null" />
-                </LinearLayout>
-                <LinearLayout android:id="@+id/adminUsersList" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical" />
-            </LinearLayout>
-        </androidx.core.widget.NestedScrollView>
-
-        <androidx.core.widget.NestedScrollView android:id="@+id/adminBookingsPanel" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingBottom="20dp">
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Confirmed bookings" android:textColor="@color/turbo_text" android:textSize="21sp" android:textStyle="bold" />
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Driver reported · fare, app and booking time only" android:textColor="@color/turbo_text_dim" android:textSize="12sp" />
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="Today’s confirmed bookings" android:textColor="@color/turbo_text" android:textSize="16sp" android:textStyle="bold" />
-                <LinearLayout android:id="@+id/adminBookingsList" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="vertical" />
-                <TextView android:id="@+id/adminBookingsEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_clay_surface" android:padding="20dp" android:text="Bookings will appear here when a driver app confirms a trip and syncs its summary." android:textColor="@color/turbo_text_dim" android:textSize="14sp" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/adminBookingsArchiveToggle" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="12dp" android:background="@drawable/bg_clay_btn_blue" android:text="Past bookings archive" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null" />
-                <LinearLayout android:id="@+id/adminBookingsArchiveList" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical" android:visibility="gone" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/adminRefreshBookings" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="10dp" android:background="@drawable/bg_clay_btn_green" android:text="Refresh bookings" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null" />
-            </LinearLayout>
-        </androidx.core.widget.NestedScrollView>
-
-        <androidx.core.widget.NestedScrollView android:id="@+id/adminRevenuePanel" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingBottom="20dp">
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Driver revenue" android:textColor="@color/turbo_text" android:textSize="22sp" android:textStyle="bold" />
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Confirmed booking fares grouped by driver and date" android:textColor="@color/turbo_text_dim" android:textSize="12sp" />
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/bg_clay_active_on" android:orientation="vertical" android:padding="18dp">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="CONFIRMED FARES &amp; GROWTH" android:textColor="#D7FFE9" android:textSize="11sp" android:textStyle="bold" />
-                    <TextView android:id="@+id/adminRevenueToday" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Today · ₹0" android:textColor="#FFFFFF" android:textSize="18sp" android:textStyle="bold" />
-                    <TextView android:id="@+id/adminRevenueWeek" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Last 7 days · ₹0" android:textColor="#D7FFE9" android:textSize="13sp" />
-                    <TextView android:id="@+id/adminRevenueMonth" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="This month · ₹0" android:textColor="#D7FFE9" android:textSize="13sp" />
-                    <TextView android:id="@+id/adminRevenueGrowth" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@drawable/bg_hero_msg" android:padding="10dp" android:text="Income growth: 0%  ·  User growth (7d): 0%" android:textColor="#FDE047" android:textSize="12sp" android:textStyle="bold" />
-                </LinearLayout>
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:text="Today · driver totals" android:textColor="@color/turbo_text" android:textSize="16sp" android:textStyle="bold" />
-                <LinearLayout android:id="@+id/adminDriverRevenueList" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/adminRevenueArchiveToggle" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="10dp" android:background="@drawable/bg_clay_btn_blue" android:text="Past revenue archive" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null" />
-                <LinearLayout android:id="@+id/adminRevenueArchiveList" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical" android:visibility="gone" />
-                <TextView android:id="@+id/adminRevenueEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="@drawable/bg_clay_surface" android:padding="18dp" android:text="No confirmed bookings synced yet." android:textColor="@color/turbo_text_dim" android:textSize="13sp" android:visibility="gone" />
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Amounts are reported ride fares, not net payout after platform fees." android:textColor="@color/turbo_text_dim" android:textSize="11sp" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/adminRefreshRevenue" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="10dp" android:background="@drawable/bg_clay_btn_green" android:text="Refresh revenue" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" app:backgroundTint="@null" />
-            </LinearLayout>
-        </androidx.core.widget.NestedScrollView>
-
-        <androidx.core.widget.NestedScrollView android:id="@+id/adminMessagesPanel" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_clay_surface" android:orientation="vertical" android:padding="18dp">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Driver announcement" android:textColor="@color/turbo_text" android:textSize="19sp" android:textStyle="bold" />
-                    <com.google.android.material.textfield.TextInputLayout style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:hint="Message for all drivers" app:boxStrokeColor="@color/turbo_accent" app:hintTextColor="@color/turbo_accent">
-                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/adminMessageInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="top" android:inputType="textMultiLine|textCapSentences" android:maxLength="500" android:minLines="3" android:textColor="#FFFFFF" />
-                    </com.google.android.material.textfield.TextInputLayout>
-                    <com.google.android.material.checkbox.MaterialCheckBox android:id="@+id/adminMessageAlert" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Show as popup alert" android:textColor="@color/turbo_text" />
-                    <com.google.android.material.button.MaterialButton android:id="@+id/adminSendMessage" android:layout_width="match_parent" android:layout_height="48dp" android:text="Publish message" android:textAllCaps="false" android:textStyle="bold" app:backgroundTint="@color/turbo_accent" android:textColor="#14200C" />
+                        android:layout_height="48dp"
+                        android:layout_marginTop="12dp"
+                        android:text="Publish message" />
                 </LinearLayout>
 
-                <LinearLayout android:id="@+id/adminPublishedMessageCard" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:background="@drawable/bg_clay_message" android:orientation="vertical" android:padding="16dp" android:visibility="gone">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="PUBLISHED TO DRIVERS" android:textColor="#77F3D8" android:textSize="12sp" android:textStyle="bold" />
-                        <com.google.android.material.button.MaterialButton android:id="@+id/adminRemovePublishedMessage" android:layout_width="wrap_content" android:layout_height="40dp" android:contentDescription="Remove published message" android:minWidth="0dp" android:text="Remove" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="12sp" app:backgroundTint="#A73550" app:icon="@drawable/ic_delete_message" app:iconTint="#FFFFFF" />
-                    </LinearLayout>
-                    <TextView android:id="@+id/adminPublishedMessageText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:lineSpacingExtra="3dp" android:textColor="#FFFFFF" android:textSize="15sp" />
+                <LinearLayout
+                    android:id="@+id/adminPublishedMessageCard"
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Live right now"
+                        android:textColor="@color/adm_green" />
+
+                    <TextView
+                        android:id="@+id/adminPublishedMessageText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:lineSpacingExtra="3dp"
+                        android:textColor="@color/adm_text"
+                        android:textSize="14sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/adminRemovePublishedMessage"
+                        style="@style/AdmBtnOutlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="12dp"
+                        android:text="Remove message"
+                        android:textColor="@color/adm_red" />
                 </LinearLayout>
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
     </FrameLayout>
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:background="#11182B" android:gravity="center" android:orientation="horizontal">
-        <ImageView android:layout_width="16dp" android:layout_height="16dp" android:contentDescription="Secure app" android:src="@drawable/ic_lock_secure" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="SECURE APP" android:textColor="#FFFFFF" android:textSize="10sp" android:textStyle="bold" />
-        <TextView android:id="@+id/adminAppVersionText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="v2.3" android:textColor="#69F0AE" android:textSize="11sp" android:textStyle="bold" />
-    </LinearLayout>
-
+    <!-- ═════════ Bottom navigation ═════════ -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/adminBottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#151E3B"
-        app:elevation="12dp"
-        app:itemIconTint="@color/nav_item"
-        app:itemTextColor="@color/nav_item"
+        android:background="@color/adm_surface"
+        android:elevation="8dp"
+        app:itemIconTint="@color/adm_nav_tint"
+        app:itemTextColor="@color/adm_nav_tint"
         app:labelVisibilityMode="labeled"
-        app:menu="@menu/admin_bottom_nav" />
+        app:menu="@menu/adm_bottom_nav_menu" />
 </LinearLayout>

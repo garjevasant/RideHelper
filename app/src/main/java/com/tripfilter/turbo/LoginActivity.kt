@@ -42,7 +42,7 @@ class LoginActivity : AppCompatActivity() {
             val email = account.email.orEmpty()
             val displayName = account.displayName.orEmpty()
             if (idToken.isNullOrBlank() || email.isBlank()) {
-                setLoading(false, "Could not read Google account. Please retry.")
+                setLoading(false, getString(R.string.login_google_err))
                 return@registerForActivityResult
             }
             firebaseSignInAndVerify(idToken, email, displayName)
@@ -66,6 +66,8 @@ class LoginActivity : AppCompatActivity() {
         b = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(b.root)
         b.loginAppVersionText.text = appVersionLabel()
+        LoginUiEffects.playEntrance(b)
+        LoginUiEffects.pressable(b.googleLoginButton)
 
         runCatching {
             assets.open("bg.png").use { stream ->
@@ -90,14 +92,39 @@ class LoginActivity : AppCompatActivity() {
         }
 
         val currentLang = LocaleHelper.currentLanguage(this)
+        b.loginLangCurrent.text = when (currentLang) {
+            LocaleHelper.LANG_HI -> "हिं"
+            LocaleHelper.LANG_MR -> "मरा"
+            else -> "EN"
+        }
+        var langOpen = false
+        fun toggleLangMenu(open: Boolean) {
+            langOpen = open
+            b.loginLangArrow.animate().rotation(if (open) 180f else 0f).setDuration(200).start()
+            if (open) {
+                b.loginLangDropdown.visibility = View.VISIBLE
+                b.loginLangDropdown.alpha = 0f
+                b.loginLangDropdown.translationY = -10f
+                b.loginLangDropdown.animate().alpha(1f).translationY(0f).setDuration(200).start()
+            } else {
+                b.loginLangDropdown.animate().alpha(0f).translationY(-10f).setDuration(160)
+                    .withEndAction { b.loginLangDropdown.visibility = View.GONE }.start()
+            }
+        }
+        LoginUiEffects.pressable(b.loginLangToggle)
+        b.loginLangToggle.setOnClickListener { toggleLangMenu(!langOpen) }
+
         val langButtons = listOf(
             b.loginLangEn to LocaleHelper.LANG_EN,
             b.loginLangHi to LocaleHelper.LANG_HI,
             b.loginLangMr to LocaleHelper.LANG_MR
         )
         langButtons.forEach { (btn, code) ->
-            btn.setBackgroundResource(if (currentLang == code) R.drawable.bg_clay_btn_green else R.drawable.bg_clay_pill)
+            val selected = currentLang == code
+            btn.setBackgroundResource(if (selected) R.drawable.bg_login_chip_blue else R.drawable.bg_login_seg_off)
+            btn.setTextColor(Color.parseColor(if (selected) "#0369A1" else "#1E293B"))
             btn.setOnClickListener {
+                toggleLangMenu(false)
                 if (LocaleHelper.setLanguage(this, code)) {
                     recreate()
                 }
@@ -119,7 +146,7 @@ class LoginActivity : AppCompatActivity() {
                 FirebaseUserRepo.freshIdToken { fbToken ->
                     if (fbToken.isNullOrBlank()) {
                         signOutClients()
-                        setLoading(false, "Authentication token error. Retry.")
+                        setLoading(false, getString(R.string.login_token_err))
                         return@freshIdToken
                     }
                     val devId = AuthSession.deviceId(this)
@@ -147,7 +174,7 @@ class LoginActivity : AppCompatActivity() {
                 setLoading(false, null)
                 AuthSession.save(this, outcome.user)
                 AuthSession.savePhotoUrl(this, FirebaseAuth.getInstance().currentUser?.photoUrl?.toString())
-                Toast.makeText(this, "Welcome, ${outcome.user.username}!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.toast_login_welcome_fmt, outcome.user.username), Toast.LENGTH_SHORT).show()
                 openMain()
             }
 
@@ -241,6 +268,7 @@ class LoginActivity : AppCompatActivity() {
     private fun setLoading(loading: Boolean, message: String?) {
         b.loginProgress.visibility = if (loading) View.VISIBLE else View.GONE
         b.googleLoginButton.isEnabled = !loading
+        b.googleLoginButton.text = getString(if (loading) R.string.login_btn_signing else R.string.login_btn_google)
         if (message.isNullOrBlank()) {
             b.loginStatusPill.visibility = View.GONE
         } else {
@@ -266,6 +294,6 @@ class LoginActivity : AppCompatActivity() {
 
     @Suppress("DEPRECATION")
     private fun appVersionLabel(): String = runCatching {
-        "v${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
-    }.getOrDefault("RideHelper")
+        "Ver. ${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
+    }.getOrDefault("Ride Helper")
 }

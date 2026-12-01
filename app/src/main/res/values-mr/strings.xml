@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">RideHelper</string>
+    <string name="app_name">Ride Helper</string>
     <string name="accessibility_description">Ola, Uber, Rapido आणि BharatTaxi ड्रायव्हर अ‍ॅप्स मधील राइड भाड्याच्या ऑफर्स वाचते जेणेकरून ड्रायव्हर किमान भाड्यापेक्षा जास्त असलेल्या राइड्स फिल्टर आणि स्वीकारू शकतील.</string>
 
     <!-- Navigation -->
@@ -44,7 +44,7 @@
     <string name="status_active">● सुरू</string>
     <string name="status_paused">● थांबलेले</string>
     <string name="min_fare_title">किमान भाडे</string>
-    <string name="active_fare_fmt">सक्रिय: ₹%1$s</string>
+    <string name="active_fare_fmt">₹%1$s+ • कमाल मर्यादा नाही</string>
     <string name="enter_min_fare_hint">किमान भाडे टाका (₹)</string>
     <string name="btn_set">सेट करा</string>
     <string name="ride_helper_on">Ride Helper सुरू</string>
@@ -52,7 +52,7 @@
     <string name="pro_title">RideHelper Pro</string>
     <string name="check_membership">मेंबरशिप स्थिती तपासा</string>
     <string name="pay_299_upi">UPI ने ₹299 भरा</string>
-    <string name="msg_from_ridehelper">RIDEHELPER कडून संदेश</string>
+    <string name="msg_from_ridehelper">RIDE HELPER कडून संदेश</string>
 
     <!-- Rides & Revenue -->
     <string name="rides_title">राइड्स</string>
@@ -177,4 +177,67 @@
     <string name="state_skipped">स्किप</string>
     <string name="pickup_location_default">पिकअप ठिकाण</string>
     <string name="drop_location_default">ड्रॉप ठिकाण</string>
+
+    <!-- Pro Renewal, Plans & Full Localization -->
+    <string name="auto_booking_on_sub">ऑटो बुकिंग सध्या सुरू आहे</string>
+    <string name="auto_booking_off_sub">ऑटो बुकिंग सध्या बंद आहे</string>
+    <string name="btn_renew_pro">Pro रिन्यू करा</string>
+    <string name="pro_valid_till_fmt">वैधता: %1$s पर्यंत</string>
+    <string name="pro_valid_expiring_fmt">वैधता: %1$s पर्यंत · लवकरच संपणार</string>
+    <string name="pro_countdown_fmt">⏳ %1$02d:%2$02d बाकी</string>
+    <string name="pro_expired_title">Pro मेंबरशिप संपली</string>
+    <string name="pro_reminder_title">RideHelper Pro नूतनीकरण</string>
+    <string name="pro_reminder_msg_fmt">तुमची Pro मेंबरशिप %1$s ला संपेल. सेवा सुरू ठेवण्यासाठी प्लॅन रिन्यू करा.</string>
+    <string name="btn_got_it">ठीक आहे</string>
+    <string name="plan_1d_title">1 दिवस</string>
+    <string name="plan_3d_title">3 दिवस</string>
+    <string name="plan_7d_title">7 दिवस</string>
+    <string name="plan_15d_title">15 दिवस</string>
+    <string name="plan_30d_title">30 दिवस</string>
+    <string name="plan_1d_sub">पूर्ण फीचर्स</string>
+    <string name="plan_3d_sub">पूर्ण फीचर्स + प्रायोरिटी बुकिंग</string>
+    <string name="plan_7d_sub">पूर्ण फीचर्स + हाय स्पीड</string>
+    <string name="plan_15d_sub">पूर्ण फीचर्स + प्रायोरिटी + सपोर्ट</string>
+    <string name="plan_30d_sub">पूर्ण फीचर्स + प्रायोरिटी + 24×7 सपोर्ट</string>
+    <string name="plan_popular_badge">★ सर्वाधिक लोकप्रिय</string>
+    <string name="toast_account_blocked">खाते ब्लॉक किंवा संपले आहे. अ‍ॅडमिनशी संपर्क साधा.</string>
+    <string name="toast_upi_copied">UPI ID कॉपी झाली: garjevithal@ybl</string>
+    <string name="toast_mobile_copied">मोबाईल कॉपी झाला: 9422737984</string>
+    <string name="toast_qr_saved">QR इमेज गॅलरीमध्ये सेव्ह झाली</string>
+    <string name="toast_qr_failed">QR इमेज सेव्ह होऊ शकली नाही.</string>
+    <string name="toast_no_upi_app">या डिव्हाइसवर कोणतेही UPI अ‍ॅप सापडले नाही.</string>
+    <string name="toast_whatsapp_error">WhatsApp चॅनेल उघडता आले नाही.</string>
+    <string name="toast_login_welcome_fmt">स्वागत आहे, %1$s!</string>
+    <string name="login_google_err">Google खाते वाचता आले नाही. कृपया पुन्हा प्रयत्न करा.</string>
+    <string name="login_token_err">प्रमाणीकरण त्रुटी. पुन्हा प्रयत्न करा.</string>
+    <string name="login_not_registered_title">नोंदणीकृत नाही</string>
+    <string name="login_not_active_msg">हे खाते सक्रिय नाही. कृपया अ‍ॅडमिनशी संपर्क साधा.</string>
+    <string name="reg_creating">खाते तयार होत आहे…</string>
+    <string name="reg_saving">तुमचे ड्रायव्हर प्रोफाइल सुरक्षितपणे सेव्ह होत आहे…</string>
+    <string name="reg_complete_toast">नोंदणी पूर्ण झाली. अ‍ॅडमिनने पेमेंट तपासल्यानंतर Pro सक्रिय होईल.</string>
+    <string name="pin_unlock_title">सेटिंग्ज अनलॉक करा</string>
+    <string name="pin_unlock_msg">तुमचा लोकल RideHelper PIN टाका.</string>
+    <string name="pin_unlock_btn">अनलॉक करा</string>
+    <string name="pin_incorrect">चुकीचा PIN</string>
+    <string name="btn_cancel">रद्द करा</string>
+    <string name="btn_continue">पुढे जा</string>
+    <string name="btn_pair">पेअर करा</string>
+    <string name="pairing_started">पेअरिंग सुरू झाले...</string>
+    <string name="banner_all_apps_title">एकाच ठिकाणी सर्व राइड अ‍ॅप्सची ऑटो बुकिंग!</string>
+    <string name="quick_rules">नियम</string>
+    <string name="quick_earnings">कमाई</string>
+    <string name="quick_history">इतिहास</string>
+    <string name="quick_settings">सेटिंग्ज</string>
+    <string name="login_brand">Ride Helper</string>
+    <string name="login_tagline">प्रत्येक राइड, स्मार्ट पद्धतीने.</string>
+    <string name="login_welcome">पुन्हा स्वागत आहे</string>
+    <string name="login_subtitle">तुमच्या अ‍ॅडमिनने नोंदणी केलेल्या Google खात्याने साइन इन करा.</string>
+    <string name="login_btn_google">Google सह पुढे जा</string>
+    <string name="login_btn_signing">साइन इन होत आहे…</string>
+    <string name="login_chip_secure">सुरक्षित साइन-इन</string>
+    <string name="login_chip_device">1 ईमेलसाठी 1 डिव्हाइस</string>
+    <string name="login_chip_admin">अ‍ॅडमिन प्रमाणित</string>
+    <string name="login_footer">फक्त तुमच्या अ‍ॅडमिनने नोंदणी केलेली खातीच साइन इन करू शकतात.</string>
+    <string name="notif_update_title">Ride Helper चे नवीन अपडेट उपलब्ध आहे</string>
+    <string name="first_welcome_congrats">🎉 अभिनंदन! Ride Helper मध्ये स्वागत आहे!</string>
 </resources>

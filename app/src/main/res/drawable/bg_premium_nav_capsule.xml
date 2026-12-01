@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Thin Golden-Orange Glowing Bottom Border -->
+    <item android:top="3dp">
+        <shape>
+            <gradient
+                android:angle="0"
+                android:startColor="#FFFF8A00"
+                android:centerColor="#FFFFD21C"
+                android:endColor="#FFFF8A00" />
+            <corners android:radius="32dp" />
+        </shape>
+    </item>
+    <!-- Soft Outer Cyan-Blue Gloss Rim -->
+    <item android:bottom="2.5dp">
+        <shape>
+            <solid android:color="#3335B8FF" />
+            <corners android:radius="31dp" />
+        </shape>
+    </item>
+    <!-- Deep Royal Navy Capsule Surface -->
+    <item android:top="1dp" android:bottom="2.5dp" android:left="1dp" android:right="1dp">
+        <shape>
+            <gradient
+                android:angle="90"
+                android:startColor="#061B43"
+                android:centerColor="#082D69"
+                android:endColor="#073F91" />
+            <corners android:radius="30dp" />
+        </shape>
+    </item>
+</layer-list>

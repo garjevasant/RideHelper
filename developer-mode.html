@@ -1,0 +1,2008 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phone Setup Guide | Ride Helper</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Plus Jakarta Sans', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            surface: {
+              950: '#080D1F',
+              900: '#111A36',
+              850: '#182448',
+              800: '#24315B',
+            }
+          },
+          boxShadow: {
+            'glow-emerald': '0 0 24px -4px rgba(16, 185, 129, 0.25)',
+            'glow-cyan': '0 0 24px -4px rgba(6, 182, 212, 0.25)',
+            'card-3d': '0 12px 32px -8px rgba(0, 0, 0, 0.65), inset 0 1px 0 0 rgba(255, 255, 255, 0.06)',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    .site-back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 14px 4px;
+      color: #93c5fd;
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-decoration: none;
+      letter-spacing: 0.01em;
+      transition: color 0.2s ease, transform 0.2s ease;
+    }
+    .site-back-link:hover { color: #5cf29b; transform: translateX(-2px); }
+    .site-back-link svg { width: 15px; height: 15px; }
+    @media (max-width: 560px) {
+      .site-back-link { margin-left: 0; }
+    }
+
+    /* Custom scrollbar for dropdowns and sleek polish */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(51, 65, 85, 0.8);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(16, 185, 129, 0.6);
+    }
+
+    /* Subtle animated background mesh */
+    .bg-mesh {
+      background-color: #060913;
+      background-image:
+        radial-gradient(at 15% 10%, rgba(16, 185, 129, 0.12) 0px, transparent 45%),
+        radial-gradient(at 85% 15%, rgba(6, 182, 212, 0.12) 0px, transparent 45%),
+        radial-gradient(at 50% 90%, rgba(16, 185, 129, 0.06) 0px, transparent 50%);
+    }
+
+    /* Smooth fade-in for result updates */
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .animate-fade-slide {
+      animation: fadeSlideUp 0.28s ease-out forwards;
+    }
+
+    /* Tap pulse effect */
+    @keyframes tapPop {
+      0% { transform: scale(1); }
+      50% { transform: scale(0.93); }
+      100% { transform: scale(1); }
+    }
+    .tap-pop {
+      animation: tapPop 0.16s ease-out;
+    }
+    /* CLEAN LIGHT TREE GUIDE THEME */
+    :root {
+      --guide-ink: #172033;
+      --guide-muted: #64748b;
+      --guide-line: #cbdff1;
+      --guide-blue: #2563eb;
+      --guide-blue-soft: #eff6ff;
+      --guide-green: #16a34a;
+    }
+
+    body {
+      background: #f6f9fc !important;
+      color: var(--guide-ink) !important;
+      padding-top: 28px !important;
+      padding-bottom: 44px !important;
+    }
+
+    .bg-mesh {
+      background-color: #f6f9fc !important;
+      background-image:
+        radial-gradient(at 8% 0%, rgba(37, 99, 235, 0.08) 0, transparent 35%),
+        radial-gradient(at 92% 12%, rgba(22, 163, 74, 0.06) 0, transparent 32%) !important;
+    }
+
+    #dev-mode-widget { max-width: 920px !important; }
+
+    .site-back-link {
+      color: #2563eb !important;
+      margin-bottom: 12px !important;
+    }
+
+    #dev-mode-widget > div {
+      background: #ffffff !important;
+      border: 1px solid #dbe5ef !important;
+      border-radius: 22px !important;
+      box-shadow: 0 18px 48px rgba(30, 64, 96, 0.10) !important;
+      overflow: visible !important;
+    }
+
+    #dev-mode-widget header {
+      background: #ffffff !important;
+      border-color: #e6edf4 !important;
+      padding: 24px 28px !important;
+    }
+
+    #dev-mode-widget header h1,
+    #dev-mode-widget header p,
+    #dev-mode-widget h2,
+    #dev-mode-widget h3,
+    #result-os-name,
+    #ui-title { color: var(--guide-ink) !important; }
+
+    #dev-mode-widget header p,
+    #dev-mode-widget label,
+    #dev-mode-widget .text-slate-400,
+    #dev-mode-widget .text-slate-500 { color: var(--guide-muted) !important; }
+
+    /* Remap dark-widget utility colors for the light theme. */
+    #dev-mode-widget .text-white { color: var(--guide-ink) !important; }
+    #dev-mode-widget .text-slate-200 { color: #334155 !important; }
+    #dev-mode-widget .text-slate-300 { color: #475569 !important; }
+    #dev-mode-widget .text-cyan-200,
+    #dev-mode-widget .text-cyan-300 { color: #0369a1 !important; }
+    #dev-mode-widget .text-emerald-300 { color: #15803d !important; }
+    #dev-mode-widget .text-purple-300 { color: #7e22ce !important; }
+    #dev-mode-widget .text-amber-100,
+    #dev-mode-widget .text-amber-300 { color: #a16207 !important; }
+
+    #dev-mode-widget header .bg-gradient-to-br {
+      background: var(--guide-blue-soft) !important;
+      border-color: #bfdbfe !important;
+      box-shadow: none !important;
+    }
+
+    #dev-mode-widget header .text-emerald-400 { color: var(--guide-blue) !important; }
+    #dev-mode-widget header .bg-surface-950\/90,
+    #dev-mode-widget header .bg-surface-950\/90 button { background: #f1f5f9 !important; }
+
+    #dev-mode-widget section {
+      background: #ffffff !important;
+      border-color: #e6edf4 !important;
+    }
+
+    #quick-search-wrapper,
+    #ui-or-divider { display: none !important; }
+    #ui-or-divider + div,
+    .flex.items-center.gap-3:has(#ui-or-divider) { display: none !important; }
+
+    #brand-dropdown-btn,
+    #model-dropdown-btn,
+    #quick-search-input,
+    #brand-filter-input,
+    #model-filter-input {
+      background: #ffffff !important;
+      color: var(--guide-ink) !important;
+      border-color: #cbd5e1 !important;
+      box-shadow: 0 2px 7px rgba(30, 64, 96, 0.05) !important;
+    }
+    #brand-dropdown-btn .text-white,
+    #model-dropdown-btn .text-white { color: var(--guide-ink) !important; }
+
+    #brand-dropdown-menu,
+    #model-dropdown-menu,
+    #quick-search-results {
+      background: #ffffff !important;
+      border-color: #cbd5e1 !important;
+      box-shadow: 0 16px 30px rgba(30, 64, 96, 0.14) !important;
+    }
+    #brand-dropdown-menu button,
+    #model-dropdown-menu button,
+    #quick-search-results button { color: #334155 !important; }
+
+    #result-panel { padding: 26px 28px 30px !important; }
+    #result-brand-pill { background: #eff6ff !important; color: #2563eb !important; border-color: #bfdbfe !important; }
+    #copy-steps-btn { background: #eff6ff !important; color: #2563eb !important; border-color: #bfdbfe !important; }
+
+    #breadcrumb-container,
+    #result-panel > .p-4 { background: #f8fafc !important; border-color: #e2e8f0 !important; }
+    #breadcrumb-container span { background: #f1f5f9 !important; color: #334155 !important; border-color: #cbd5e1 !important; }
+    #breadcrumb-container span.text-emerald-300 { background: #dcfce7 !important; color: #15803d !important; border-color: #86efac !important; }
+
+    #steps-main-container { position: relative; }
+    #steps-main-container > div {
+      background: #ffffff !important;
+      border-color: #dbe5ef !important;
+      border-radius: 18px !important;
+      box-shadow: 0 5px 16px rgba(30, 64, 96, 0.06) !important;
+    }
+
+    /* Turn every numbered list into a simple connected tree. */
+    #steps-main-container ol {
+      position: relative;
+      padding-left: 22px !important;
+    }
+    #steps-main-container ol::before {
+      content: "";
+      position: absolute;
+      left: 11px;
+      top: 13px;
+      bottom: 13px;
+      border-left: 2px solid var(--guide-line);
+    }
+    #steps-main-container ol > li {
+      position: relative;
+      margin-left: 18px !important;
+      background: #f8fbff !important;
+      border: 1px solid #dbeafe !important;
+      color: var(--guide-ink) !important;
+      box-shadow: none !important;
+    }
+    #steps-main-container ol > li::before {
+      content: "";
+      position: absolute;
+      left: -19px;
+      top: 27px;
+      width: 18px;
+      border-top: 2px solid var(--guide-line);
+    }
+    #steps-main-container ol > li > span:first-child {
+      position: relative;
+      z-index: 1;
+      background: #ffffff !important;
+      color: var(--guide-blue) !important;
+      border-color: #93c5fd !important;
+    }
+    #steps-main-container ol > li > span:last-child { color: #334155 !important; }
+
+    #ios-notice-box { background: #fffbeb !important; border-color: #fde68a !important; }
+    #usb-extra-note { background: #eff6ff !important; border-color: #bfdbfe !important; }
+    #usb-extra-note,
+    #usb-extra-note .text-cyan-200 { color: #0369a1 !important; }
+    #ui-tip-title { color: #15803d !important; }
+    #ui-tip-desc { color: #475569 !important; }
+    #ui-tip-desc strong { color: #1e293b !important; }
+    #ui-tip-desc code { color: #0369a1 !important; background: #eff6ff !important; border-color: #bfdbfe !important; }
+    #tap-7x-btn { color: #15803d !important; }
+    #tap-7x-btn.bg-emerald-500 { color: #052e16 !important; }
+    #dev-mode-widget .bg-surface-950\/80 { background: #f8fafc !important; border-color: #e2e8f0 !important; }
+    #dev-mode-widget .bg-surface-850\/60 { background: #ffffff !important; }
+
+    @media (max-width: 640px) {
+      body { padding: 16px 12px 30px !important; }
+      #dev-mode-widget header,
+      #result-panel { padding: 20px 16px !important; }
+      #dev-mode-widget header { align-items: flex-start; }
+      #steps-main-container ol > li { margin-left: 14px !important; }
+    }
+  </style>
+</head>
+<body class="bg-mesh text-slate-100 font-sans antialiased min-h-screen py-6 px-3 sm:px-6 lg:px-8 selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Main Embeddable Widget Container -->
+  <main id="dev-mode-widget" class="max-w-4xl mx-auto">
+    <a class="site-back-link" href="./index.html" aria-label="Back to Ride Helper home">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/><path d="M9 12h10"/></svg>
+      Back to Ride Helper
+    </a>
+
+    <!-- Outer Glass Card -->
+    <div class="bg-surface-900/75 backdrop-blur-xl border border-slate-800/90 rounded-3xl shadow-card-3d overflow-visible">
+
+      <!-- ================= HEADER ================= -->
+      <header class="p-5 sm:p-7 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-start sm:items-center gap-3.5">
+          <!-- App Icon -->
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-cyan-500/20 border border-emerald-500/30 flex items-center justify-center shrink-0 shadow-glow-emerald">
+            <svg class="w-6 h-6 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 id="ui-title" class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+                Phone Setup Guide
+              </h1>
+              <span class="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                2026 Ready
+              </span>
+            </div>
+            <p id="ui-subtitle" class="text-xs sm:text-sm text-slate-400 mt-1">
+              Brand aur model select karein â€” simple tree steps follow karke setup complete karein.
+            </p>
+          </div>
+        </div>
+
+        <!-- Language Toggle (English / Hinglish) -->
+        <div class="flex items-center self-start sm:self-center bg-surface-950/90 p-1 rounded-2xl border border-slate-800 shrink-0">
+          <button
+            type="button"
+            id="lang-en"
+            onclick="setLanguage('en')"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-sm"
+          >
+            English
+          </button>
+          <button
+            type="button"
+            id="lang-hi"
+            onclick="setLanguage('hi')"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 text-slate-400 hover:text-white"
+          >
+            Hinglish
+          </button>
+        </div>
+      </header>
+
+      <!-- ================= SEARCH & CASCADING DROPDOWNS ================= -->
+      <section class="p-5 sm:p-7 space-y-5 border-b border-slate-800/80 bg-surface-950/30">
+
+        <!-- 1. Quick Model Search Bar -->
+        <div class="relative" id="quick-search-wrapper">
+          <label for="quick-search-input" id="ui-search-label" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            Quick Model Search
+          </label>
+          <div class="relative">
+            <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+              <svg class="w-5 h-5 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+              </svg>
+            </div>
+            <input
+              type="text"
+              id="quick-search-input"
+              autocomplete="off"
+              placeholder="Type phone model (e.g., Samsung A55, Redmi Note 13, Vivo V40, iPhone)..."
+              class="w-full pl-11 pr-10 py-3.5 bg-surface-900/90 border border-slate-700/80 focus:border-emerald-500/70 focus:ring-2 focus:ring-emerald-500/20 rounded-2xl text-sm text-white placeholder-slate-500 outline-none transition-all"
+            />
+            <button
+              type="button"
+              id="clear-search-btn"
+              onclick="clearQuickSearch()"
+              class="hidden absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-white"
+              aria-label="Clear search"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Autocomplete Suggestions Dropdown -->
+          <div
+            id="quick-search-results"
+            class="hidden absolute z-40 mt-2 w-full bg-surface-900 border border-slate-700/90 rounded-2xl shadow-2xl overflow-hidden max-h-64 overflow-y-auto"
+          ></div>
+        </div>
+
+        <!-- Divider with "OR" -->
+        <div class="flex items-center gap-3">
+          <div class="h-px flex-1 bg-slate-800/80"></div>
+          <span id="ui-or-divider" class="text-[11px] font-semibold uppercase tracking-widest text-slate-500">OR SELECT MANUALLY</span>
+          <div class="h-px flex-1 bg-slate-800/80"></div>
+        </div>
+
+        <!-- 2. Smart Cascading Custom Dropdowns -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+          <!-- Dropdown 1: Brand -->
+          <div class="relative" id="brand-dropdown-wrapper">
+            <div id="ui-brand-label" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+              1. Select Brand
+            </div>
+            <button
+              type="button"
+              id="brand-dropdown-btn"
+              onclick="toggleDropdown('brand')"
+              class="w-full flex items-center justify-between gap-2 px-4 py-3.5 bg-surface-900/90 hover:bg-surface-850 border border-slate-700/80 focus:border-emerald-500/70 rounded-2xl text-left transition-all"
+            >
+              <span class="flex items-center gap-2.5 truncate">
+                <span id="selected-brand-badge" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+                <span id="selected-brand-text" class="text-sm font-medium text-white truncate">Samsung</span>
+              </span>
+              <svg id="brand-chevron" class="w-4 h-4 text-slate-400 transition-transform duration-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            <!-- Brand Dropdown Menu -->
+            <div
+              id="brand-dropdown-menu"
+              class="hidden absolute z-30 mt-2 w-full bg-surface-900 border border-slate-700/90 rounded-2xl shadow-2xl overflow-hidden"
+            >
+              <div class="p-2 border-b border-slate-800">
+                <input
+                  type="text"
+                  id="brand-filter-input"
+                  aria-label="Filter brands"
+                  oninput="renderBrandOptions(this.value)"
+                  placeholder="Filter brands..."
+                  class="w-full px-3 py-2 bg-surface-950 border border-slate-800 focus:border-cyan-500/60 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
+                />
+              </div>
+              <div id="brand-options-list" class="max-h-60 overflow-y-auto p-1.5 space-y-0.5"></div>
+            </div>
+          </div>
+
+          <!-- Dropdown 2: Model / OS Version -->
+          <div class="relative" id="model-dropdown-wrapper">
+            <div id="ui-model-label" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+              2. Select Model / OS Version
+            </div>
+            <button
+              type="button"
+              id="model-dropdown-btn"
+              onclick="toggleDropdown('model')"
+              class="w-full flex items-center justify-between gap-2 px-4 py-3.5 bg-surface-900/90 hover:bg-surface-850 border border-slate-700/80 focus:border-cyan-500/70 rounded-2xl text-left transition-all"
+            >
+              <span class="flex items-center gap-2.5 truncate">
+                <svg class="w-4 h-4 text-cyan-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                </svg>
+                <span id="selected-model-text" class="text-sm font-medium text-white truncate">One UI 5/6/7</span>
+              </span>
+              <svg id="model-chevron" class="w-4 h-4 text-slate-400 transition-transform duration-200 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            <!-- Model Dropdown Menu -->
+            <div
+              id="model-dropdown-menu"
+              class="hidden absolute z-30 mt-2 w-full bg-surface-900 border border-slate-700/90 rounded-2xl shadow-2xl overflow-hidden"
+            >
+              <div class="p-2 border-b border-slate-800">
+                <input
+                  type="text"
+                  id="model-filter-input"
+                  aria-label="Filter models or OS versions"
+                  oninput="renderModelOptions(this.value)"
+                  placeholder="Filter OS or series..."
+                  class="w-full px-3 py-2 bg-surface-950 border border-slate-800 focus:border-cyan-500/60 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
+                />
+              </div>
+              <div id="model-options-list" class="max-h-60 overflow-y-auto p-1.5 space-y-0.5"></div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ================= INTERACTIVE RESULT PANEL ================= -->
+      <section id="result-panel" class="p-5 sm:p-7 space-y-6 animate-fade-slide">
+
+        <!-- Result Top Bar: Selected Profile + Copy Button -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span id="result-brand-pill" class="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-bold">
+                Samsung
+              </span>
+              <span id="result-os-name" class="text-sm sm:text-base font-bold text-white">
+                One UI 5/6/7 (Galaxy S, A, M, F, Z Series)
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            id="copy-steps-btn"
+            onclick="copyGuideToClipboard()"
+            class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface-800 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/50 text-xs font-semibold text-slate-200 hover:text-emerald-300 transition-all shrink-0 cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+            <span id="ui-copy-btn">Copy Steps</span>
+          </button>
+        </div>
+
+        <!-- Visual Breadcrumb Path -->
+        <div class="p-4 rounded-2xl bg-surface-950/80 border border-slate-800/90">
+          <div id="ui-breadcrumb-label" class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2.5">
+            Quick Navigation Path
+          </div>
+          <div id="breadcrumb-container" class="flex flex-wrap items-center gap-1.5">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+        <!-- Special iOS Notice (Hidden for Android, shown for Apple iPhone) -->
+        <div id="ios-notice-box" class="hidden p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+          <div class="flex items-center gap-2.5 text-amber-300 font-bold text-sm">
+            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <span id="ios-notice-title">Important Note for Apple iPhone (iOS)</span>
+          </div>
+          <p id="ios-notice-desc" class="text-xs sm:text-sm text-amber-100/85 leading-relaxed"></p>
+        </div>
+
+        <!-- Android / Standard Steps Container -->
+        <div id="steps-main-container" class="space-y-6">
+
+          <!-- PART 1: How to Unlock Developer Options -->
+          <div class="rounded-2xl bg-surface-850/60 border border-slate-800/90 p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center text-xs font-extrabold">
+                  1
+                </span>
+                <h2 id="ui-part1-title" class="text-base font-bold text-white">
+                  1. Unlock Developer Options
+                </h2>
+              </div>
+
+              <!-- Interactive Mini "Tap 7x" Practice Badge -->
+              <button
+                type="button"
+                id="tap-7x-btn"
+                onclick="handleTap7x()"
+                class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition-all cursor-pointer select-none self-start sm:self-auto"
+                title="Try tapping 7 times!"
+              >
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span id="tap-7x-label">Tap 7x: Build number</span>
+                <span id="tap-7x-counter" class="px-1.5 py-0.5 rounded-md bg-emerald-500/25 text-[10px] font-extrabold text-emerald-200">0/7</span>
+              </button>
+            </div>
+
+            <ol id="part1-steps-list" class="space-y-3">
+              <!-- Dynamically populated -->
+            </ol>
+          </div>
+
+          <!-- PART 2: Where to Find Developer Options -->
+          <div class="rounded-2xl bg-surface-850/60 border border-slate-800/90 p-5 space-y-4">
+            <div class="flex items-center gap-2.5">
+              <span class="w-7 h-7 rounded-lg bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 flex items-center justify-center text-xs font-extrabold">
+                2
+              </span>
+              <h2 id="ui-part2-title" class="text-base font-bold text-white">
+                2. Open Developer Options
+              </h2>
+            </div>
+
+            <ol id="part2-steps-list" class="space-y-3">
+              <!-- Dynamically populated -->
+            </ol>
+          </div>
+
+          <!-- PART 3: Collapsible USB Debugging Section -->
+          <div class="rounded-2xl bg-surface-850/60 border border-slate-800/90 overflow-hidden">
+            <button
+              type="button"
+              id="usb-accordion-btn"
+              onclick="toggleUsbSection()"
+              class="w-full p-5 flex items-center justify-between gap-3 text-left hover:bg-surface-800/50 transition-colors cursor-pointer"
+            >
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-300 flex items-center justify-center text-xs font-extrabold">
+                  3
+                </span>
+                <div>
+                  <h2 id="ui-part3-title" class="text-base font-bold text-white">
+                    3. Turn On USB Debugging
+                  </h2>
+                  <p id="ui-part3-sub" class="text-xs text-slate-400 mt-0.5">
+                    Includes brand-specific security &amp; PIN prompts
+                  </p>
+                </div>
+              </div>
+              <div class="w-8 h-8 rounded-xl bg-surface-900 border border-slate-700/80 flex items-center justify-center shrink-0">
+                <svg id="usb-chevron" class="w-4 h-4 text-slate-300 transition-transform duration-200 rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </button>
+
+            <div id="usb-accordion-content" class="px-5 pb-5 pt-1 border-t border-slate-800/70 space-y-3">
+              <ol id="part3-steps-list" class="space-y-3 mt-3">
+                <!-- Dynamically populated -->
+              </ol>
+              <!-- Extra brand-specific USB tip -->
+              <div id="usb-extra-note" class="hidden p-3.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-xs text-cyan-200 leading-relaxed flex items-start gap-2.5">
+                <svg class="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span id="usb-extra-note-text"></span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ================= UNIVERSAL SHORTCUT TIP ================= -->
+        <div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-cyan-500/10 to-surface-900 border border-emerald-500/25 flex items-start gap-3.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center shrink-0 mt-0.5">
+            <svg class="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+          </div>
+          <div>
+            <h3 id="ui-tip-title" class="text-sm font-bold text-emerald-300">
+              Universal Shortcut Tip
+            </h3>
+            <p id="ui-tip-desc" class="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+              Can't find the exact menu on your Android phone? Open <strong class="text-white">Settings</strong>, tap the top <strong class="text-white">Search bar</strong>, and type <code class="px-1.5 py-0.5 rounded bg-surface-950 border border-slate-700 text-cyan-300 font-semibold">Build number</code> Ã¢â‚¬â€ it takes you straight there on almost every device!
+            </p>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <!-- Toast Notification -->
+  <div
+    id="toast"
+    class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-emerald-500 text-slate-950 font-bold text-xs sm:text-sm shadow-2xl flex items-center gap-2 opacity-0 pointer-events-none transition-all duration-300 translate-y-3"
+  >
+    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+    </svg>
+    <span id="toast-message">Steps copied to clipboard!</span>
+  </div>
+
+  <!-- ================= APPLICATION LOGIC ================= -->
+  <script>
+    /**
+     * Complete Database of Smartphone Brands, OS/Model Profiles,
+     * and Bilingual (English & Hinglish) Step-by-Step Instructions.
+     */
+    const BRAND_DATABASE = [
+      {
+        id: 'samsung',
+        name: 'Samsung',
+        color: '#3b82f6',
+        profiles: [
+          {
+            id: 'samsung-oneui',
+            name: 'One UI 5 / 6 / 7 (Galaxy S, A, M, F, Z Series)',
+            keywords: ['samsung', 'galaxy', 's25', 's24', 's23', 'a55', 'a35', 'a15', 'm35', 'f55', 'z fold', 'z flip', 'one ui'],
+            tapTarget: 'Build number',
+            breadcrumb: ['Settings', 'About phone', 'Software information', 'Build number'],
+            unlock: {
+              en: [
+                'Open the <strong>Settings</strong> app on your Samsung Galaxy phone.',
+                'Scroll all the way down and tap <strong>About phone</strong>.',
+                'Tap <strong>Software information</strong>.',
+                'Tap <strong>Build number</strong> rapidly <strong>7 times</strong>.',
+                'Enter your Lock Screen PIN, Pattern, or Password if prompted. You will see <em>"Developer mode has been turned on."</em>'
+              ],
+              hi: [
+                'Apne Samsung Galaxy phone me <strong>Settings</strong> app open karein.',
+                'Sabse neeche scroll karein aur <strong>About phone</strong> par tap karein.',
+                'Ab <strong>Software information</strong> par tap karein.',
+                '<strong>Build number</strong> par lagatar <strong>7 baar tap</strong> karein.',
+                'Agar screen lock PIN, Pattern ya Password maange toh enter karein. Screen par <em>"Developer mode has been turned on"</em> likha aa jayega.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to the main <strong>Settings</strong> screen.',
+                'Scroll to the very bottom Ã¢â‚¬â€ you will now see <strong>Developer options</strong> right below <em>About phone</em>.'
+              ],
+              hi: [
+                'Main <strong>Settings</strong> screen par wapas aayein.',
+                'Sabse neeche scroll karein Ã¢â‚¬â€ aapko <em>About phone</em> ke theek neeche <strong>Developer options</strong> mil jayega.'
+              ]
+            },
+            usb: {
+              en: [
+                'Open <strong>Settings Ã¢â€ â€™ Developer options</strong>.',
+                'Scroll down to the <em>Debugging</em> section and toggle ON <strong>USB debugging</strong>.',
+                'Tap <strong>OK</strong> on the confirmation popup.',
+                'When you connect your phone to a PC, tap <strong>Allow</strong> on the <em>"Allow USB debugging?"</em> prompt.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ Developer options</strong> open karein.',
+                'Neeche <em>Debugging</em> section me jayein aur <strong>USB debugging</strong> ko ON karein.',
+                'Confirmation popup par <strong>OK</strong> tap karein.',
+                'Phone ko PC se connect karne par <em>"Allow USB debugging?"</em> prompt aayega, us par <strong>Allow</strong> karein.'
+              ]
+            },
+            usbNote: {
+              en: 'Samsung Auto Blocker: On One UI 6/7, if USB Debugging is greyed out, go to Settings Ã¢â€ â€™ Security and privacy Ã¢â€ â€™ Auto Blocker and turn it OFF temporarily.',
+              hi: 'Samsung Auto Blocker Tip: One UI 6/7 me agar USB Debugging greyed-out (disable) dikhe, toh Settings Ã¢â€ â€™ Security and privacy Ã¢â€ â€™ Auto Blocker me jakar use temporarily OFF karein.'
+            }
+          }
+        ]
+      },
+      {
+        id: 'xiaomi',
+        name: 'Xiaomi / Redmi / POCO',
+        color: '#f97316',
+        profiles: [
+          {
+            id: 'xiaomi-hyperos',
+            name: 'HyperOS (2024Ã¢â‚¬â€œ2026: Redmi Note 13/14, Xiaomi 14/15, POCO X6/F6)',
+            keywords: ['xiaomi', 'redmi', 'poco', 'hyperos', 'note 13', 'note 14', 'xiaomi 14', 'xiaomi 15', 'poco x6', 'poco f6', 'poco m6', 'redmi 13'],
+            tapTarget: 'OS version',
+            breadcrumb: ['Settings', 'About phone', 'OS version'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> on your Xiaomi, Redmi, or POCO device.',
+                'Tap <strong>About phone</strong> at the top.',
+                'Tap <strong>OS version</strong> (or <em>Xiaomi HyperOS version</em>) rapidly <strong>7 times</strong>.',
+                'You will see a toast message: <em>"You are now a developer!"</em>'
+              ],
+              hi: [
+                'Apne Xiaomi, Redmi, ya POCO phone me <strong>Settings</strong> open karein.',
+                'Sabse upar <strong>About phone</strong> par tap karein.',
+                '<strong>OS version</strong> (ya <em>Xiaomi HyperOS version</em>) par lagatar <strong>7 baar tap</strong> karein.',
+                'Neeche message aa jayega: <em>"You are now a developer!"</em>'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to the main <strong>Settings</strong> menu.',
+                'Scroll down and tap <strong>Additional settings</strong>.',
+                'Scroll down to find and open <strong>Developer options</strong>.'
+              ],
+              hi: [
+                'Main <strong>Settings</strong> menu me wapas aayein.',
+                'Neeche scroll karein aur <strong>Additional settings</strong> par tap karein.',
+                'Yahan neeche aapko <strong>Developer options</strong> mil jayega.'
+              ]
+            },
+            usb: {
+              en: [
+                'Open <strong>Settings Ã¢â€ â€™ Additional settings Ã¢â€ â€™ Developer options</strong>.',
+                'Scroll down and turn ON <strong>USB debugging</strong> (wait for the 10-second warning countdown, check the box, and tap <strong>OK</strong>).',
+                'For full ADB/input control, also turn ON <strong>USB debugging (Security settings)</strong> right below it.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ Additional settings Ã¢â€ â€™ Developer options</strong> me jayein.',
+                'Neeche scroll karke <strong>USB debugging</strong> ON karein (10-second warning countdown khatam hone dein, checkbox tick karein aur <strong>OK</strong> tap karein).',
+                'Full ADB/PC control ke liye theek neeche diya gaya <strong>USB debugging (Security settings)</strong> bhi ON kar lein.'
+              ]
+            },
+            usbNote: {
+              en: 'Xiaomi Requirement: Turning on "USB debugging (Security settings)" requires a SIM card inserted and being signed into a Xiaomi (Mi) Account.',
+              hi: 'Xiaomi Note: "USB debugging (Security settings)" ON karne ke liye phone me SIM card laga hona aur Mi Account login hona zaroori hota hai.'
+            }
+          },
+          {
+            id: 'xiaomi-miui',
+            name: 'MIUI 12 / 13 / 14 (Older Redmi & POCO Models)',
+            keywords: ['miui', 'redmi note 10', 'redmi note 11', 'redmi note 12', 'poco x3', 'poco x4', 'poco x5', 'redmi 9', 'redmi 10'],
+            tapTarget: 'MIUI version',
+            breadcrumb: ['Settings', 'About phone', 'MIUI version'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> and tap <strong>About phone</strong>.',
+                'Locate <strong>MIUI version</strong> and tap it <strong>7 times</strong> quickly.',
+                'A popup will confirm: <em>"You are now a developer!"</em>'
+              ],
+              hi: [
+                '<strong>Settings</strong> open karein aur <strong>About phone</strong> par tap karein.',
+                '<strong>MIUI version</strong> par jaldi-jaldi <strong>7 baar tap</strong> karein.',
+                'Screen par confirm message aa jayega: <em>"You are now a developer!"</em>'
+              ]
+            },
+            find: {
+              en: [
+                'Return to <strong>Settings</strong>.',
+                'Tap <strong>Additional settings Ã¢â€ â€™ Developer options</strong>.'
+              ],
+              hi: [
+                '<strong>Settings</strong> par wapas aayein.',
+                '<strong>Additional settings Ã¢â€ â€™ Developer options</strong> open karein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Inside <strong>Developer options</strong>, toggle ON <strong>USB debugging</strong>.',
+                'Accept the 10-second security warning and tap <strong>OK</strong>.',
+                'Optionally enable <strong>Install via USB</strong> and <strong>USB debugging (Security settings)</strong>.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> ke andar <strong>USB debugging</strong> ON karein.',
+                '10-second warning accept karke <strong>OK</strong> tap karein.',
+                'Zaroorat ho toh <strong>Install via USB</strong> aur <strong>USB debugging (Security settings)</strong> bhi ON karein.'
+              ]
+            },
+            usbNote: {
+              en: 'MIUI Tip: You may need to sign in to your Mi Account to enable "Install via USB" or "USB debugging (Security settings)".',
+              hi: 'MIUI Tip: "Install via USB" ya "USB debugging (Security settings)" ON karne ke liye Mi Account login zaroori ho sakta hai.'
+            }
+          }
+        ]
+      },
+      {
+        id: 'vivo',
+        name: 'Vivo / iQOO',
+        color: '#2563eb',
+        profiles: [
+          {
+            id: 'vivo-funtouch',
+            name: 'Funtouch OS 13 / 14 / 15 (Vivo V, T, Y, X & iQOO Series)',
+            keywords: ['vivo', 'iqoo', 'v40', 'v30', 't3', 'y200', 'x100', 'iqoo z9', 'iqoo neo', 'iqoo 12', 'funtouch'],
+            tapTarget: 'Software version',
+            breadcrumb: ['Settings', 'About phone', 'Software information', 'Software version'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> on your Vivo or iQOO phone.',
+                'Scroll down and tap <strong>About phone</strong>.',
+                'Tap <strong>Software information</strong>.',
+                'Tap <strong>Software version</strong> (or <em>Build number</em>) <strong>7 times</strong>.',
+                'Enter your screen lock PIN/Password when asked.'
+              ],
+              hi: [
+                'Apne Vivo ya iQOO phone me <strong>Settings</strong> open karein.',
+                'Neeche scroll karein aur <strong>About phone</strong> par tap karein.',
+                'Ab <strong>Software information</strong> par tap karein.',
+                '<strong>Software version</strong> (ya <em>Build number</em>) par <strong>7 baar tap</strong> karein.',
+                'Screen lock PIN ya Password maangne par enter karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to main <strong>Settings</strong>.',
+                'Tap <strong>System</strong> (or <em>System management</em> on older models).',
+                'Scroll to the bottom and open <strong>Developer options</strong>.'
+              ],
+              hi: [
+                'Main <strong>Settings</strong> par wapas aayein.',
+                '<strong>System</strong> (purane models me <em>System management</em>) par tap karein.',
+                'Neeche scroll karein aur <strong>Developer options</strong> open karein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Open <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong>.',
+                'Turn ON <strong>USB debugging</strong> and confirm the popup.',
+                'When connecting to a PC, switch USB mode from <em>Charging</em> to <strong>File Transfer</strong> and tap <strong>Allow</strong>.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong> me jayein.',
+                '<strong>USB debugging</strong> ON karein aur popup par OK tap karein.',
+                'PC se connect karne par USB mode ko <strong>File Transfer</strong> par set karein aur <strong>Allow</strong> karein.'
+              ]
+            },
+            usbNote: {
+              en: 'Vivo/iQOO Security: Some Vivo models show a PIN or verification prompt before enabling Developer Options or USB Debugging.',
+              hi: 'Vivo/iQOO Security: Kuch Vivo/iQOO phones me Developer Options ya USB Debugging ON karte waqt lock screen PIN verification maangta hai.'
+            }
+          }
+        ]
+      },
+      {
+        id: 'oneplus',
+        name: 'OnePlus',
+        color: '#ef4444',
+        profiles: [
+          {
+            id: 'oneplus-oxygen-new',
+            name: 'OxygenOS 13 / 14 / 15 (OnePlus 11/12/13, Nord 3/4/CE)',
+            keywords: ['oneplus', 'oxygenos', 'oneplus 12', 'oneplus 13', 'oneplus 11', 'nord', 'nord ce', 'oneplus open'],
+            tapTarget: 'Version number',
+            breadcrumb: ['Settings', 'About device', 'Version', 'Version number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> on your OnePlus phone.',
+                'Scroll down and tap <strong>About device</strong>.',
+                'Tap <strong>Version</strong>.',
+                'Tap <strong>Version number</strong> (or <em>Build number</em>) <strong>7 times</strong>.',
+                'Enter your lock screen PIN/Pattern to unlock.'
+              ],
+              hi: [
+                'Apne OnePlus phone me <strong>Settings</strong> open karein.',
+                'Neeche scroll karein aur <strong>About device</strong> par tap karein.',
+                'Ab <strong>Version</strong> par tap karein.',
+                '<strong>Version number</strong> (ya <em>Build number</em>) par <strong>7 baar tap</strong> karein.',
+                'Screen lock PIN ya Pattern enter karke confirm karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to main <strong>Settings</strong>.',
+                'Tap <strong>System &amp; update</strong> (or <em>Additional settings</em>).',
+                'Tap <strong>Developer options</strong>.'
+              ],
+              hi: [
+                'Main <strong>Settings</strong> par wapas aayein.',
+                '<strong>System &amp; update</strong> (ya <em>Additional settings</em>) par tap karein.',
+                'Yahan <strong>Developer options</strong> open karein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Open <strong>Developer options</strong> and scroll to <strong>USB debugging</strong>.',
+                'Toggle it ON and tap <strong>OK</strong>.',
+                'Also enable <strong>Disable permission monitoring</strong> at the bottom if you use advanced ADB tools.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me neeche <strong>USB debugging</strong> ON karein aur <strong>OK</strong> tap karein.',
+                'Agar aap advanced ADB tools use karte hain, toh sabse neeche <strong>Disable permission monitoring</strong> bhi ON kar sakte hain.'
+              ]
+            },
+            usbNote: null
+          },
+          {
+            id: 'oneplus-oxygen-old',
+            name: 'Older OxygenOS 11 / 12 (OnePlus 7/8/9 Series)',
+            keywords: ['oneplus 7', 'oneplus 8', 'oneplus 9', 'oxygenos 11', 'oxygenos 12'],
+            tapTarget: 'Build number',
+            breadcrumb: ['Settings', 'About phone', 'Build number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings Ã¢â€ â€™ About phone</strong>.',
+                'Tap <strong>Build number</strong> <strong>7 times</strong> and enter your PIN.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ About phone</strong> open karein.',
+                '<strong>Build number</strong> par <strong>7 baar tap</strong> karein aur apna PIN enter karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong>.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong> me jayein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Inside <strong>Developer options</strong>, turn ON <strong>USB debugging</strong> and tap <strong>OK</strong>.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me jakar <strong>USB debugging</strong> ON karein aur <strong>OK</strong> tap karein.'
+              ]
+            },
+            usbNote: null
+          }
+        ]
+      },
+      {
+        id: 'oppo',
+        name: 'OPPO',
+        color: '#10b981',
+        profiles: [
+          {
+            id: 'oppo-coloros',
+            name: 'ColorOS 13 / 14 / 15 (Reno, F, K, A, Find Series)',
+            keywords: ['oppo', 'coloros', 'reno 12', 'reno 11', 'oppo f27', 'oppo k12', 'oppo a3', 'find x'],
+            tapTarget: 'Version number',
+            breadcrumb: ['Settings', 'About device', 'Version', 'Version number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> on your OPPO phone.',
+                'Scroll down and tap <strong>About device</strong>.',
+                'Tap <strong>Version</strong>.',
+                'Tap <strong>Version number</strong> rapidly <strong>7 times</strong> and enter your lock screen password.'
+              ],
+              hi: [
+                'Apne OPPO phone me <strong>Settings</strong> open karein.',
+                'Neeche scroll karke <strong>About device</strong> par tap karein.',
+                'Ab <strong>Version</strong> par tap karein.',
+                '<strong>Version number</strong> par lagatar <strong>7 baar tap</strong> karein aur screen lock password daalein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to <strong>Settings</strong>.',
+                'Tap <strong>Additional settings</strong> (or <em>System settings</em>) Ã¢â€ â€™ <strong>Developer options</strong>.'
+              ],
+              hi: [
+                'Main <strong>Settings</strong> par wapas aayein.',
+                '<strong>Additional settings</strong> (ya <em>System settings</em>) Ã¢â€ â€™ <strong>Developer options</strong> open karein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Open <strong>Developer options</strong> and toggle ON <strong>USB debugging</strong>.',
+                'Tap <strong>OK</strong> on the prompt.',
+                'When connecting to PC, select <strong>Transfer files</strong> mode.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me <strong>USB debugging</strong> ON karein aur <strong>OK</strong> tap karein.',
+                'PC se connect karte waqt <strong>Transfer files</strong> select karein.'
+              ]
+            },
+            usbNote: {
+              en: 'OPPO Verification: Some ColorOS versions ask for a quick 4-letter captcha or PIN before enabling USB Debugging.',
+              hi: 'OPPO Verification: Kuch ColorOS versions me USB Debugging ON karne se pehle captcha ya PIN verification maanga ja sakta hai.'
+            }
+          }
+        ]
+      },
+      {
+        id: 'realme',
+        name: 'Realme',
+        color: '#eab308',
+        profiles: [
+          {
+            id: 'realme-ui',
+            name: 'Realme UI 4 / 5 / 6 (Narzo, GT, Number & C Series)',
+            keywords: ['realme', 'narzo', 'gt 6', 'realme 12', 'realme 13', 'realme c65', 'realme p1', 'realme ui'],
+            tapTarget: 'Version number',
+            breadcrumb: ['Settings', 'About device', 'Version', 'Version number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> on your Realme phone.',
+                'Scroll down and tap <strong>About device</strong>.',
+                'Tap <strong>Version</strong>.',
+                'Tap <strong>Version number</strong> <strong>7 times</strong> and enter your screen lock PIN.'
+              ],
+              hi: [
+                'Apne Realme phone me <strong>Settings</strong> open karein.',
+                'Neeche scroll karein aur <strong>About device</strong> par tap karein.',
+                '<strong>Version</strong> par tap karein.',
+                '<strong>Version number</strong> par <strong>7 baar tap</strong> karein aur lock screen PIN daalein.'
+              ]
+            },
+            find: {
+              en: [
+                'Return to <strong>Settings</strong>.',
+                'Go to <strong>Additional settings</strong> (or <em>System settings</em>) Ã¢â€ â€™ <strong>Developer options</strong>.'
+              ],
+              hi: [
+                '<strong>Settings</strong> par wapas aayein.',
+                '<strong>Additional settings</strong> (ya <em>System settings</em>) Ã¢â€ â€™ <strong>Developer options</strong> me jayein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Open <strong>Developer options</strong> and enable <strong>USB debugging</strong>.',
+                'Tap <strong>OK</strong> on the confirmation popup.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me <strong>USB debugging</strong> ON karein aur <strong>OK</strong> tap karein.'
+              ]
+            },
+            usbNote: {
+              en: 'Realme Tip: If you use ADB/automation, also turn ON "Disable permission monitoring" near the bottom of Developer options.',
+              hi: 'Realme Tip: ADB ya PC tools use karne ke liye Developer options me sabse neeche "Disable permission monitoring" bhi ON kar lein.'
+            }
+          }
+        ]
+      },
+      {
+        id: 'pixel',
+        name: 'Google Pixel',
+        color: '#22c55e',
+        profiles: [
+          {
+            id: 'pixel-stock',
+            name: 'Stock Android 14 / 15 / 16 (Pixel 6, 7, 8, 9 Series)',
+            keywords: ['google', 'pixel', 'pixel 9', 'pixel 8', 'pixel 7', 'pixel 6', 'stock android'],
+            tapTarget: 'Build number',
+            breadcrumb: ['Settings', 'About phone', 'Build number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> on your Google Pixel.',
+                'Scroll to the bottom and tap <strong>About phone</strong>.',
+                'Scroll to the very bottom and tap <strong>Build number</strong> <strong>7 times</strong>.',
+                'Enter your PIN, Pattern, or Password.'
+              ],
+              hi: [
+                'Apne Google Pixel me <strong>Settings</strong> open karein.',
+                'Sabse neeche <strong>About phone</strong> par tap karein.',
+                'Phir sabse neeche <strong>Build number</strong> par <strong>7 baar tap</strong> karein.',
+                'Apna PIN, Pattern ya Password enter karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong>.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong> me jayein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Open <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong>.',
+                'Toggle ON <strong>USB debugging</strong> and tap <strong>OK</strong>.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong> open karein.',
+                '<strong>USB debugging</strong> ON karein aur <strong>OK</strong> tap karein.'
+              ]
+            },
+            usbNote: null
+          }
+        ]
+      },
+      {
+        id: 'motorola',
+        name: 'Motorola',
+        color: '#06b6d4',
+        profiles: [
+          {
+            id: 'moto-helloui',
+            name: 'Hello UI / MyUX (Moto Edge, G, Razr Series)',
+            keywords: ['motorola', 'moto', 'edge 50', 'moto g85', 'moto g64', 'razr', 'hello ui'],
+            tapTarget: 'Build number',
+            breadcrumb: ['Settings', 'About phone', 'Build number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> and scroll down to <strong>About phone</strong>.',
+                'Scroll to the bottom and tap <strong>Build number</strong> <strong>7 times</strong>.',
+                'Confirm with your lock screen PIN/Pattern.'
+              ],
+              hi: [
+                '<strong>Settings</strong> open karein aur neeche <strong>About phone</strong> par tap karein.',
+                'Sabse neeche <strong>Build number</strong> par <strong>7 baar tap</strong> karein.',
+                'Screen lock PIN ya Pattern enter karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong>.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong> me aapko option mil jayega.'
+              ]
+            },
+            usb: {
+              en: [
+                'Inside <strong>Developer options</strong>, switch ON <strong>USB debugging</strong> and tap <strong>OK</strong>.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me <strong>USB debugging</strong> ON karein aur <strong>OK</strong> tap karein.'
+              ]
+            },
+            usbNote: null
+          }
+        ]
+      },
+      {
+        id: 'nothing',
+        name: 'Nothing / CMF',
+        color: '#e2e8f0',
+        profiles: [
+          {
+            id: 'nothing-os',
+            name: 'Nothing OS 2 / 3 (Phone 1, 2, 2a, CMF Phone)',
+            keywords: ['nothing', 'cmf', 'phone 2', 'phone 2a', 'cmf phone 1', 'nothing os'],
+            tapTarget: 'Build number',
+            breadcrumb: ['Settings', 'About phone', 'Software info', 'Build number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings Ã¢â€ â€™ About phone</strong>.',
+                'Tap the <strong>Nothing OS / Software info</strong> card at the top.',
+                'Tap <strong>Build number</strong> <strong>7 times</strong> and enter your PIN.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ About phone</strong> open karein.',
+                'Upar diye gaye <strong>Nothing OS / Software info</strong> card par tap karein.',
+                '<strong>Build number</strong> par <strong>7 baar tap</strong> karein aur apna PIN enter karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong>.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong> open karein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Inside <strong>Developer options</strong>, toggle ON <strong>USB debugging</strong> and confirm with <strong>OK</strong>.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me <strong>USB debugging</strong> ON karein aur <strong>OK</strong> tap karein.'
+              ]
+            },
+            usbNote: null
+          }
+        ]
+      },
+      {
+        id: 'transsion',
+        name: 'Infinix / Tecno / Itel',
+        color: '#14b8a6',
+        profiles: [
+          {
+            id: 'transsion-xos',
+            name: 'XOS / HiOS (Infinix Note/Hot/GT, Tecno Spark/Camon/Pova)',
+            keywords: ['infinix', 'tecno', 'itel', 'xos', 'hios', 'note 40', 'gt 20', 'spark', 'camon', 'pova'],
+            tapTarget: 'Build number',
+            breadcrumb: ['Settings', 'My Phone', 'Build number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> on your Infinix, Tecno, or Itel phone.',
+                'Tap <strong>My Phone</strong> at the very top.',
+                'Scroll down and tap <strong>Build number</strong> <strong>7 times</strong>.',
+                'Enter your lock screen PIN/Pattern.'
+              ],
+              hi: [
+                'Apne Infinix, Tecno, ya Itel phone me <strong>Settings</strong> open karein.',
+                'Sabse upar <strong>My Phone</strong> par tap karein.',
+                'Neeche scroll karke <strong>Build number</strong> par <strong>7 baar tap</strong> karein.',
+                'Screen lock PIN ya Pattern enter karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong>.'
+              ],
+              hi: [
+                'Main <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong> me jayein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Open <strong>Developer options</strong> and turn ON <strong>USB debugging</strong>.',
+                'Tap <strong>OK</strong> on the confirmation box.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me <strong>USB debugging</strong> ON karein aur <strong>OK</strong> tap karein.'
+              ]
+            },
+            usbNote: null
+          }
+        ]
+      },
+      {
+        id: 'huawei',
+        name: 'Huawei / Honor',
+        color: '#ec4899',
+        profiles: [
+          {
+            id: 'huawei-magic',
+            name: 'MagicOS / EMUI / HarmonyOS (Honor 90/200, Huawei P/Mate)',
+            keywords: ['huawei', 'honor', 'honor 200', 'honor 90', 'magicos', 'emui', 'harmonyos'],
+            tapTarget: 'Build number',
+            breadcrumb: ['Settings', 'About phone', 'Build number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings</strong> and scroll down to <strong>About phone</strong>.',
+                'Tap <strong>Build number</strong> <strong>7 times</strong> in a row.',
+                'Enter your lock screen password if prompted.'
+              ],
+              hi: [
+                '<strong>Settings</strong> open karein aur neeche <strong>About phone</strong> par tap karein.',
+                '<strong>Build number</strong> par lagatar <strong>7 baar tap</strong> karein.',
+                'Password maangne par screen lock password enter karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Return to <strong>Settings Ã¢â€ â€™ System &amp; updates Ã¢â€ â€™ Developer options</strong>.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System &amp; updates Ã¢â€ â€™ Developer options</strong> me jayein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Inside <strong>Developer options</strong>, toggle ON <strong>USB debugging</strong>.',
+                'You can also enable <strong>Allow ADB debugging in charge only mode</strong> if needed.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me <strong>USB debugging</strong> ON karein.',
+                'Zaroorat ho toh <strong>Allow ADB debugging in charge only mode</strong> bhi ON kar sakte hain.'
+              ]
+            },
+            usbNote: null
+          }
+        ]
+      },
+      {
+        id: 'asus',
+        name: 'Asus',
+        color: '#6366f1',
+        profiles: [
+          {
+            id: 'asus-rog',
+            name: 'ROG UI / ZenUI (ROG Phone & Zenfone Series)',
+            keywords: ['asus', 'rog', 'rog phone', 'zenfone', 'zenui'],
+            tapTarget: 'Build number',
+            breadcrumb: ['Settings', 'System', 'About phone', 'Software information', 'Build number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ About phone</strong>.',
+                'Tap <strong>Software information</strong>.',
+                'Tap <strong>Build number</strong> <strong>7 times</strong> and enter your PIN.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ About phone</strong> open karein.',
+                '<strong>Software information</strong> par tap karein.',
+                '<strong>Build number</strong> par <strong>7 baar tap</strong> karein aur apna PIN daalein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go back to <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong>.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong> me jayein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Open <strong>Developer options</strong> and turn ON <strong>USB debugging</strong>.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me <strong>USB debugging</strong> ON karein.'
+              ]
+            },
+            usbNote: null
+          }
+        ]
+      },
+      {
+        id: 'sony',
+        name: 'Sony / Nokia / HMD',
+        color: '#64748b',
+        profiles: [
+          {
+            id: 'sony-nokia',
+            name: 'Clean Android (Sony Xperia, Nokia G/X, HMD Pulse)',
+            keywords: ['sony', 'xperia', 'nokia', 'hmd'],
+            tapTarget: 'Build number',
+            breadcrumb: ['Settings', 'About phone', 'Build number'],
+            unlock: {
+              en: [
+                'Open <strong>Settings Ã¢â€ â€™ About phone</strong>.',
+                'Scroll to the bottom and tap <strong>Build number</strong> <strong>7 times</strong>.',
+                'Enter your screen lock PIN.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ About phone</strong> open karein.',
+                'Sabse neeche <strong>Build number</strong> par <strong>7 baar tap</strong> karein.',
+                'Screen lock PIN enter karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Go to <strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong>.'
+              ],
+              hi: [
+                '<strong>Settings Ã¢â€ â€™ System Ã¢â€ â€™ Developer options</strong> me jayein.'
+              ]
+            },
+            usb: {
+              en: [
+                'Inside <strong>Developer options</strong>, enable <strong>USB debugging</strong> and tap <strong>OK</strong>.'
+              ],
+              hi: [
+                '<strong>Developer options</strong> me <strong>USB debugging</strong> ON karein aur <strong>OK</strong> tap karein.'
+              ]
+            },
+            usbNote: null
+          }
+        ]
+      },
+      {
+        id: 'apple',
+        name: 'Apple iPhone',
+        color: '#a855f7',
+        profiles: [
+          {
+            id: 'apple-ios',
+            name: 'iOS 16 / 17 / 18 / 19 (All iPhone Models)',
+            keywords: ['apple', 'iphone', 'ios', 'iphone 16', 'iphone 15', 'iphone 14', 'iphone 13'],
+            isIOS: true,
+            tapTarget: 'Developer Mode',
+            breadcrumb: ['Settings', 'Privacy & Security', 'Developer Mode'],
+            iosNotice: {
+              en: 'Unlike Android, iPhones do NOT have a "Tap 7 times" trick or "USB Debugging". The Developer Mode toggle only appears in Settings after you connect your iPhone to a Mac running Xcode (or use an Apple-signed developer tool).',
+              hi: 'Android ki tarah iPhone me "7 baar tap" karne ka option ya "USB Debugging" nahi hota. iPhone me Developer Mode ka option tabhi dikhta hai jab aap iPhone ko Mac (Xcode) ya kisi Apple developer tool se connect karte hain.'
+            },
+            unlock: {
+              en: [
+                'Connect your iPhone to a Mac with <strong>Xcode</strong> installed (or a compatible developer tool) via USB cable and tap <strong>Trust</strong>.',
+                'On your iPhone, open <strong>Settings</strong>.',
+                'Scroll down and tap <strong>Privacy &amp; Security</strong>.',
+                'Scroll to the bottom and tap <strong>Developer Mode</strong>.',
+                'Toggle <strong>Developer Mode</strong> ON, tap <strong>Restart</strong>, and enter your passcode after reboot to confirm.'
+              ],
+              hi: [
+                'Apne iPhone ko USB cable se Mac (jisme <strong>Xcode</strong> install ho) se connect karein aur <strong>Trust</strong> tap karein.',
+                'Ab iPhone me <strong>Settings</strong> open karein.',
+                'Neeche scroll karke <strong>Privacy &amp; Security</strong> par tap karein.',
+                'Sabse neeche <strong>Developer Mode</strong> par tap karein.',
+                '<strong>Developer Mode</strong> ko ON karein, <strong>Restart</strong> tap karein, aur phone on hone par apna passcode enter karke confirm karein.'
+              ]
+            },
+            find: {
+              en: [
+                'Once enabled, iOS Developer settings appear directly inside <strong>Settings Ã¢â€ â€™ Developer</strong> (scroll down on the main Settings page).'
+              ],
+              hi: [
+                'ON hone ke baad aapko main <strong>Settings</strong> page par neeche <strong>Developer</strong> menu dikh jayega.'
+              ]
+            },
+            usb: {
+              en: [
+                'iOS does not use Android-style USB Debugging. Simply connect to your Mac/PC, tap <strong>Trust This Computer</strong>, and enter your iPhone passcode.'
+              ],
+              hi: [
+                'iOS me Android jaisa USB Debugging nahi hota. Bas PC/Mac se connect karke <strong>Trust This Computer</strong> par tap karein aur passcode enter karein.'
+              ]
+            },
+            usbNote: null
+          }
+        ]
+      }
+    ];
+
+    /**
+     * Popular Quick-Search Model Shortcuts
+     */
+    const QUICK_MODELS = [
+      { label: 'Samsung Galaxy A55 / A35 / S24 / S25', brandId: 'samsung', profileId: 'samsung-oneui' },
+      { label: 'Redmi Note 13 / Note 14 (HyperOS)', brandId: 'xiaomi', profileId: 'xiaomi-hyperos' },
+      { label: 'Xiaomi 14 / 15 & POCO X6 / F6', brandId: 'xiaomi', profileId: 'xiaomi-hyperos' },
+      { label: 'Redmi Note 10 / 11 / 12 (MIUI)', brandId: 'xiaomi', profileId: 'xiaomi-miui' },
+      { label: 'Vivo V40 / V30 / T3 / Y200', brandId: 'vivo', profileId: 'vivo-funtouch' },
+      { label: 'iQOO Z9 / Neo 9 / iQOO 12', brandId: 'vivo', profileId: 'vivo-funtouch' },
+      { label: 'OnePlus 12 / 13 / Nord 4 / Nord CE', brandId: 'oneplus', profileId: 'oneplus-oxygen-new' },
+      { label: 'OPPO Reno 12 / F27 / K12', brandId: 'oppo', profileId: 'oppo-coloros' },
+      { label: 'Realme Narzo / GT 6 / Realme 13', brandId: 'realme', profileId: 'realme-ui' },
+      { label: 'Google Pixel 9 / 8 / 7', brandId: 'pixel', profileId: 'pixel-stock' },
+      { label: 'Motorola Edge 50 / Moto G85', brandId: 'motorola', profileId: 'moto-helloui' },
+      { label: 'Nothing Phone (2) / (2a) / CMF Phone', brandId: 'nothing', profileId: 'nothing-os' },
+      { label: 'Infinix Note 40 / GT 20 / Tecno Spark', brandId: 'transsion', profileId: 'transsion-xos' },
+      { label: 'Honor 200 / Huawei Mate / P Series', brandId: 'huawei', profileId: 'huawei-magic' },
+      { label: 'Asus ROG Phone / Zenfone', brandId: 'asus', profileId: 'asus-rog' },
+      { label: 'Apple iPhone 16 / 15 / 14 (iOS)', brandId: 'apple', profileId: 'apple-ios' }
+    ];
+
+    /**
+     * UI Translations (English & Hinglish)
+     */
+    const UI_STRINGS = {
+      en: {
+        title: 'Phone Setup Guide',
+        subtitle: 'Brand aur model select karein â€” simple tree steps follow karke setup complete karein.',
+        searchLabel: 'Quick Model Search',
+        searchPlaceholder: 'Type phone model (e.g., Samsung A55, Redmi Note 13, Vivo V40, iPhone)...',
+        orDivider: 'OR SELECT MANUALLY',
+        brandLabel: '1. Select Brand',
+        modelLabel: '2. Select Model / OS Version',
+        copyBtn: 'Copy Steps',
+        copiedToast: 'Steps copied to clipboard!',
+        breadcrumbLabel: 'Quick Navigation Path',
+        part1Title: 'Step 1 â€” Developer Options Unlock Karein',
+        part2Title: 'Step 2 â€” Developer Options Open Karein',
+        part3Title: 'Step 3 â€” USB Debugging ON Karein',
+        part3Sub: 'Includes brand-specific security & PIN prompts',
+        iosNoticeTitle: 'Important Note for Apple iPhone (iOS)',
+        tipTitle: 'Universal Shortcut Tip',
+        tipDesc: 'Can\'t find the exact menu on your Android phone? Open <strong class="text-white">Settings</strong>, tap the top <strong class="text-white">Search bar</strong>, and type <code class="px-1.5 py-0.5 rounded bg-surface-950 border border-slate-700 text-cyan-300 font-semibold">Build number</code> Ã¢â‚¬â€ it takes you straight there on almost every device!',
+        noResults: 'No matching model found. Try selecting your brand below.',
+        tapPrefix: 'Tap 7x:',
+        tapDone: 'Unlocked! You are a developer!'
+      },
+      hi: {
+        title: 'Phone Setup Guide',
+        subtitle: 'Brand aur model select karein â€” simple tree steps follow karke setup complete karein.',
+        searchLabel: 'Quick Model Search',
+        searchPlaceholder: 'Phone ka naam type karein (jaise Samsung A55, Redmi Note 13, Vivo V40)...',
+        orDivider: 'YA NEECHE SE SELECT KAREIN',
+        brandLabel: '1. Brand Select Karein',
+        modelLabel: '2. Model / OS Version Select Karein',
+        copyBtn: 'Steps Copy Karein',
+        copiedToast: 'Steps clipboard par copy ho gaye!',
+        breadcrumbLabel: 'Quick Navigation Path',
+        part1Title: 'Developer Options Unlock Kaise Karein',
+        part2Title: 'Unlock Hone Ke Baad Kahan Milega',
+        part3Title: 'USB Debugging ON Kaise Karein',
+        part3Sub: 'Brand ke hisab se extra security & PIN steps ke saath',
+        iosNoticeTitle: 'Apple iPhone (iOS) Ke Liye Zaroori Jaankari',
+        tipTitle: 'Universal Shortcut Tip',
+        tipDesc: 'Agar kisi bhi Android phone me exact option na mile, toh seedha <strong class="text-white">Settings</strong> kholein, upar <strong class="text-white">Search bar</strong> me <code class="px-1.5 py-0.5 rounded bg-surface-950 border border-slate-700 text-cyan-300 font-semibold">Build number</code> type karein Ã¢â‚¬â€ ye lagbhag har phone me seedha wahi pahuncha deta hai!',
+        noResults: 'Koi exact model nahi mila. Neeche dropdown se apna brand select karein.',
+        tapPrefix: '7x Tap:',
+        tapDone: 'Unlocked! Developer mode ON!'
+      }
+    };
+
+    // ================= STATE =================
+    let currentLang = 'en';
+    let selectedBrandId = 'samsung';
+    let selectedProfileId = 'samsung-oneui';
+    let usbOpen = true;
+    let tapCount = 0;
+
+    // ================= HELPERS =================
+    function getBrand(brandId) {
+      return BRAND_DATABASE.find(b => b.id === brandId) || BRAND_DATABASE[0];
+    }
+
+    function getProfile(brandId, profileId) {
+      const brand = getBrand(brandId);
+      return brand.profiles.find(p => p.id === profileId) || brand.profiles[0];
+    }
+
+    // ================= LANGUAGE TOGGLE =================
+    function setLanguage(lang) {
+      currentLang = lang;
+      const enBtn = document.getElementById('lang-en');
+      const hiBtn = document.getElementById('lang-hi');
+
+      if (lang === 'en') {
+        enBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-sm';
+        hiBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 text-slate-400 hover:text-white';
+      } else {
+        hiBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-sm';
+        enBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 text-slate-400 hover:text-white';
+      }
+
+      const t = UI_STRINGS[lang];
+      document.getElementById('ui-title').textContent = t.title;
+      document.getElementById('ui-subtitle').textContent = t.subtitle;
+      document.getElementById('ui-search-label').textContent = t.searchLabel;
+      document.getElementById('quick-search-input').placeholder = t.searchPlaceholder;
+      document.getElementById('ui-or-divider').textContent = t.orDivider;
+      document.getElementById('ui-brand-label').textContent = t.brandLabel;
+      document.getElementById('ui-model-label').textContent = t.modelLabel;
+      document.getElementById('ui-copy-btn').textContent = t.copyBtn;
+      document.getElementById('ui-breadcrumb-label').textContent = t.breadcrumbLabel;
+      document.getElementById('ui-part1-title').textContent = t.part1Title;
+      document.getElementById('ui-part2-title').textContent = t.part2Title;
+      document.getElementById('ui-part3-title').textContent = t.part3Title;
+      document.getElementById('ui-part3-sub').textContent = t.part3Sub;
+      document.getElementById('ios-notice-title').textContent = t.iosNoticeTitle;
+      document.getElementById('ui-tip-title').textContent = t.tipTitle;
+      document.getElementById('ui-tip-desc').innerHTML = repairText(t.tipDesc);
+
+      renderResult();
+    }
+
+    // ================= DROPDOWN CONTROLS =================
+    function toggleDropdown(type) {
+      const brandMenu = document.getElementById('brand-dropdown-menu');
+      const modelMenu = document.getElementById('model-dropdown-menu');
+      const brandChev = document.getElementById('brand-chevron');
+      const modelChev = document.getElementById('model-chevron');
+
+      if (type === 'brand') {
+        const isHidden = brandMenu.classList.contains('hidden');
+        modelMenu.classList.add('hidden');
+        modelChev.classList.remove('rotate-180');
+
+        if (isHidden) {
+          brandMenu.classList.remove('hidden');
+          brandChev.classList.add('rotate-180');
+          document.getElementById('brand-filter-input').value = '';
+          renderBrandOptions('');
+          setTimeout(() => document.getElementById('brand-filter-input').focus(), 40);
+        } else {
+          brandMenu.classList.add('hidden');
+          brandChev.classList.remove('rotate-180');
+        }
+      } else {
+        const isHidden = modelMenu.classList.contains('hidden');
+        brandMenu.classList.add('hidden');
+        brandChev.classList.remove('rotate-180');
+
+        if (isHidden) {
+          modelMenu.classList.remove('hidden');
+          modelChev.classList.add('rotate-180');
+          document.getElementById('model-filter-input').value = '';
+          renderModelOptions('');
+          setTimeout(() => document.getElementById('model-filter-input').focus(), 40);
+        } else {
+          modelMenu.classList.add('hidden');
+          modelChev.classList.remove('rotate-180');
+        }
+      }
+    }
+
+    function closeAllDropdowns() {
+      document.getElementById('brand-dropdown-menu').classList.add('hidden');
+      document.getElementById('model-dropdown-menu').classList.add('hidden');
+      document.getElementById('brand-chevron').classList.remove('rotate-180');
+      document.getElementById('model-chevron').classList.remove('rotate-180');
+      document.getElementById('quick-search-results').classList.add('hidden');
+    }
+
+    function renderBrandOptions(filterText) {
+      const list = document.getElementById('brand-options-list');
+      const q = (filterText || '').toLowerCase().trim();
+      const filtered = BRAND_DATABASE.filter(b => b.name.toLowerCase().includes(q));
+
+      if (filtered.length === 0) {
+        list.innerHTML = `<div class="px-3 py-3 text-xs text-slate-500 text-center">No brand found</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map(brand => {
+        const isSelected = brand.id === selectedBrandId;
+        return `
+          <button
+            type="button"
+            onclick="selectBrand('${brand.id}')"
+            class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm transition-colors ${
+              isSelected
+                ? 'bg-emerald-500/15 text-emerald-300 font-semibold'
+                : 'text-slate-300 hover:bg-surface-800 hover:text-white'
+            }"
+          >
+            <span class="flex items-center gap-2.5 truncate">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${brand.color}"></span>
+              <span class="truncate">${brand.name}</span>
+            </span>
+            ${isSelected ? '<svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>' : ''}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderModelOptions(filterText) {
+      const list = document.getElementById('model-options-list');
+      const brand = getBrand(selectedBrandId);
+      const q = (filterText || '').toLowerCase().trim();
+      const filtered = brand.profiles.filter(p => p.name.toLowerCase().includes(q));
+
+      if (filtered.length === 0) {
+        list.innerHTML = `<div class="px-3 py-3 text-xs text-slate-500 text-center">No matching OS/Series</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map(profile => {
+        const isSelected = profile.id === selectedProfileId;
+        return `
+          <button
+            type="button"
+            onclick="selectProfile('${profile.id}')"
+            class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm transition-colors ${
+              isSelected
+                ? 'bg-cyan-500/15 text-cyan-300 font-semibold'
+                : 'text-slate-300 hover:bg-surface-800 hover:text-white'
+            }"
+          >
+            <span class="leading-snug">${profile.name}</span>
+            ${isSelected ? '<svg class="w-4 h-4 text-cyan-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>' : ''}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectBrand(brandId, profileId = null) {
+      selectedBrandId = brandId;
+      const brand = getBrand(brandId);
+      selectedProfileId = profileId || brand.profiles[0].id;
+      tapCount = 0;
+
+      updateDropdownButtons();
+      closeAllDropdowns();
+      renderResult();
+    }
+
+    function selectProfile(profileId) {
+      selectedProfileId = profileId;
+      tapCount = 0;
+      updateDropdownButtons();
+      closeAllDropdowns();
+      renderResult();
+    }
+
+    function updateDropdownButtons() {
+      const brand = getBrand(selectedBrandId);
+      const profile = getProfile(selectedBrandId, selectedProfileId);
+
+      document.getElementById('selected-brand-text').textContent = brand.name;
+      document.getElementById('selected-brand-badge').style.backgroundColor = brand.color;
+      document.getElementById('selected-model-text').textContent = profile.name;
+    }
+
+    // ================= QUICK SEARCH =================
+    const quickSearchInput = document.getElementById('quick-search-input');
+    const quickSearchResults = document.getElementById('quick-search-results');
+    const clearSearchBtn = document.getElementById('clear-search-btn');
+
+    quickSearchInput.addEventListener('input', function () {
+      const val = this.value.trim();
+      clearSearchBtn.classList.toggle('hidden', val.length === 0);
+      renderQuickSearch(val);
+    });
+
+    quickSearchInput.addEventListener('focus', function () {
+      renderQuickSearch(this.value.trim());
+    });
+
+    function clearQuickSearch() {
+      quickSearchInput.value = '';
+      clearSearchBtn.classList.add('hidden');
+      quickSearchResults.classList.add('hidden');
+      quickSearchInput.focus();
+    }
+
+    function renderQuickSearch(query) {
+      const q = query.toLowerCase();
+      let matches = [];
+
+      if (!q) {
+        matches = QUICK_MODELS.slice(0, 7);
+      } else {
+        // Match against quick models + brand/profile keywords
+        const seen = new Set();
+        QUICK_MODELS.forEach(item => {
+          if (item.label.toLowerCase().includes(q)) {
+            matches.push(item);
+            seen.add(item.profileId);
+          }
+        });
+
+        BRAND_DATABASE.forEach(brand => {
+          brand.profiles.forEach(profile => {
+            const hay = `${brand.name} ${profile.name} ${(profile.keywords || []).join(' ')}`.toLowerCase();
+            if (hay.includes(q) && !seen.has(profile.id)) {
+              matches.push({
+                label: `${brand.name} Ã¢â‚¬â€ ${profile.name}`,
+                brandId: brand.id,
+                profileId: profile.id
+              });
+              seen.add(profile.id);
+            }
+          });
+        });
+      }
+
+      if (matches.length === 0) {
+        quickSearchResults.innerHTML = `
+          <div class="p-4 text-xs text-slate-400 text-center">
+            ${UI_STRINGS[currentLang].noResults}
+          </div>
+        `;
+      } else {
+        quickSearchResults.innerHTML = matches.map(m => {
+          const brand = getBrand(m.brandId);
+          return `
+            <button
+              type="button"
+              onclick="pickQuickSearch('${m.brandId}', '${m.profileId}', '${m.label.replace(/'/g, "\\'")}')"
+              class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-surface-800/90 border-b border-slate-800/60 last:border-b-0 transition-colors"
+            >
+              <span class="flex items-center gap-2.5 truncate">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${brand.color}"></span>
+                <span class="text-xs sm:text-sm text-slate-200 font-medium truncate">${m.label}</span>
+              </span>
+              <span class="text-[11px] font-semibold text-emerald-400 shrink-0">${brand.name}</span>
+            </button>
+          `;
+        }).join('');
+      }
+
+      quickSearchResults.classList.remove('hidden');
+    }
+
+    function pickQuickSearch(brandId, profileId, label) {
+      quickSearchInput.value = label;
+      clearSearchBtn.classList.remove('hidden');
+      selectBrand(brandId, profileId);
+    }
+
+    // ================= INTERACTIVE TAP 7x BADGE =================
+    function handleTap7x() {
+      const btn = document.getElementById('tap-7x-btn');
+      const profile = getProfile(selectedBrandId, selectedProfileId);
+      const t = UI_STRINGS[currentLang];
+
+      btn.classList.remove('tap-pop');
+      void btn.offsetWidth; // trigger reflow
+      btn.classList.add('tap-pop');
+
+      if (tapCount < 7) {
+        tapCount++;
+      } else {
+        tapCount = 1;
+      }
+
+      updateTap7xUI(profile, t);
+    }
+
+    function updateTap7xUI(profile, t) {
+      const btn = document.getElementById('tap-7x-btn');
+      const labelEl = document.getElementById('tap-7x-label');
+      const counterEl = document.getElementById('tap-7x-counter');
+
+      if (profile.isIOS) {
+        btn.classList.add('hidden');
+        return;
+      }
+      btn.classList.remove('hidden');
+
+      if (tapCount >= 7) {
+        labelEl.textContent = t.tapDone;
+        counterEl.textContent = '7/7 âœ“';
+        btn.className = 'inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500 text-slate-950 text-xs font-extrabold transition-all cursor-pointer select-none self-start sm:self-auto shadow-glow-emerald';
+        counterEl.className = 'px-1.5 py-0.5 rounded-md bg-slate-950/20 text-[10px] font-extrabold text-slate-950';
+      } else {
+        labelEl.textContent = `${t.tapPrefix} ${profile.tapTarget}`;
+        counterEl.textContent = `${tapCount}/7`;
+        btn.className = 'inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition-all cursor-pointer select-none self-start sm:self-auto';
+        counterEl.className = 'px-1.5 py-0.5 rounded-md bg-emerald-500/25 text-[10px] font-extrabold text-emerald-200';
+      }
+    }
+
+    // ================= USB ACCORDION =================
+    function toggleUsbSection() {
+      usbOpen = !usbOpen;
+      const content = document.getElementById('usb-accordion-content');
+      const chev = document.getElementById('usb-chevron');
+      content.classList.toggle('hidden', !usbOpen);
+      chev.classList.toggle('rotate-180', usbOpen);
+    }
+
+    // ================= RENDER RESULT PANEL =================
+    function repairText(value) {
+      return String(value)
+        .replaceAll('ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â', 'â€”')
+        .replaceAll('ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢', 'â†’')
+        .replaceAll('Ã¢â‚¬â€', 'â€”')
+        .replaceAll('Ã¢â€ â€™', 'â†’')
+        .replaceAll('Ã¢Å“â€œ', 'âœ“');
+    }
+
+    function renderStepsList(elementId, stepsArray, accentClass) {
+      const container = document.getElementById(elementId);
+      container.innerHTML = stepsArray.map((stepHtml, idx) => `
+        <li class="flex items-start gap-3 p-3 rounded-xl bg-surface-900/70 border border-slate-800/80">
+          <span class="w-6 h-6 rounded-full ${accentClass} flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
+            ${idx + 1}
+          </span>
+          <span class="text-xs sm:text-sm text-slate-200 leading-relaxed">${repairText(stepHtml)}</span>
+        </li>
+      `).join('');
+    }
+
+    function renderResult() {
+      const brand = getBrand(selectedBrandId);
+      const profile = getProfile(selectedBrandId, selectedProfileId);
+      const t = UI_STRINGS[currentLang];
+
+      // Trigger subtle re-animation
+      const panel = document.getElementById('result-panel');
+      panel.classList.remove('animate-fade-slide');
+      void panel.offsetWidth;
+      panel.classList.add('animate-fade-slide');
+
+      // Header pills
+      document.getElementById('result-brand-pill').textContent = brand.name;
+      document.getElementById('result-os-name').textContent = profile.name;
+
+      // Breadcrumbs
+      const bcContainer = document.getElementById('breadcrumb-container');
+      bcContainer.innerHTML = profile.breadcrumb.map((crumb, idx) => {
+        const isLast = idx === profile.breadcrumb.length - 1;
+        return `
+          <span class="px-2.5 py-1 rounded-lg text-xs font-semibold ${
+            isLast
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+              : 'bg-surface-850 text-slate-300 border border-slate-700/70'
+          }">
+            ${crumb}
+          </span>
+          ${!isLast ? '<svg class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>' : ''}
+        `;
+      }).join('');
+
+      // iOS Special Notice
+      const iosBox = document.getElementById('ios-notice-box');
+      if (profile.isIOS && profile.iosNotice) {
+        iosBox.classList.remove('hidden');
+        document.getElementById('ios-notice-desc').textContent = profile.iosNotice[currentLang];
+      } else {
+        iosBox.classList.add('hidden');
+      }
+
+      // Tap 7x Badge
+      updateTap7xUI(profile, t);
+
+      // Render Step Lists
+      renderStepsList('part1-steps-list', profile.unlock[currentLang], 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30');
+      renderStepsList('part2-steps-list', profile.find[currentLang], 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30');
+      renderStepsList('part3-steps-list', profile.usb[currentLang], 'bg-purple-500/15 text-purple-300 border border-purple-500/30');
+
+      // Extra USB Note
+      const usbNoteBox = document.getElementById('usb-extra-note');
+      if (profile.usbNote && profile.usbNote[currentLang]) {
+        usbNoteBox.classList.remove('hidden');
+        document.getElementById('usb-extra-note-text').textContent = repairText(profile.usbNote[currentLang]);
+      } else {
+        usbNoteBox.classList.add('hidden');
+      }
+    }
+
+    // ================= COPY TO CLIPBOARD =================
+    function stripHtml(html) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      return tmp.textContent || tmp.innerText || '';
+    }
+
+    function copyGuideToClipboard() {
+      const brand = getBrand(selectedBrandId);
+      const profile = getProfile(selectedBrandId, selectedProfileId);
+      const t = UI_STRINGS[currentLang];
+
+      const lines = [
+        `Ã°Å¸â€œÂ± ${brand.name} Ã¢â‚¬â€ ${profile.name}`,
+        `Path: ${profile.breadcrumb.join(' Ã¢â€ â€™ ')}`,
+        '',
+        `1. ${t.part1Title}:`,
+        ...profile.unlock[currentLang].map((s, i) => `   ${i + 1}. ${stripHtml(s)}`),
+        '',
+        `2. ${t.part2Title}:`,
+        ...profile.find[currentLang].map((s, i) => `   ${i + 1}. ${stripHtml(s)}`),
+        '',
+        `3. ${t.part3Title}:`,
+        ...profile.usb[currentLang].map((s, i) => `   ${i + 1}. ${stripHtml(s)}`)
+      ];
+
+      if (profile.usbNote && profile.usbNote[currentLang]) {
+        lines.push('', `Note: ${profile.usbNote[currentLang]}`);
+      }
+
+      const textToCopy = lines.join('\n');
+
+      // Reliable iFrame-safe copy using execCommand
+      const textarea = document.createElement('textarea');
+      textarea.value = textToCopy;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast(t.copiedToast);
+      } catch (err) {
+        showToast('Could not copy automatically.');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-message').textContent = msg;
+      toast.classList.remove('opacity-0', 'translate-y-3');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-3');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2400);
+    }
+
+    // Close dropdowns when clicking outside
+    document.addEventListener('click', function (e) {
+      if (
+        !e.target.closest('#brand-dropdown-wrapper') &&
+        !e.target.closest('#model-dropdown-wrapper') &&
+        !e.target.closest('#quick-search-wrapper')
+      ) {
+        closeAllDropdowns();
+      }
+    });
+
+    // ================= INITIALIZE =================
+    setLanguage(currentLang);
+    updateDropdownButtons();
+    renderResult();
+  </script>
+</body>
+</html>
+
+
+

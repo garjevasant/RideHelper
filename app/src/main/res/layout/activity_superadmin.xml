@@ -1361,6 +1361,14 @@
                         android:text="Show as a pop-up alert"
                         android:textColor="@color/adm_text" />
 
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/adminMandatoryUpdateSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Mandatory App Update for All Drivers (Install button)"
+                        android:textColor="#FFD21C" />
+
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/adminSendMessage"
                         style="@style/AdmBtnFilled"

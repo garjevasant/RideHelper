@@ -253,7 +253,14 @@ object FirebaseUserRepo {
     private const val BOOKINGS_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/bookings"
     private val bookingIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "RideHelper-booking-sync").apply { isDaemon = true } }
 
-    data class Announcement(val message: String = "", val active: Boolean = false, val showAlert: Boolean = false, val updatedAt: Long = 0L)
+    data class Announcement(
+        val message: String = "",
+        val active: Boolean = false,
+        val showAlert: Boolean = false,
+        val updatedAt: Long = 0L,
+        val mandatoryUpdate: Boolean = false,
+        val minAppVersion: String = ""
+    )
     data class BookingSummary(val id: String, val driverEmail: String, val app: String, val fare: Double, val bookedAt: Long)
 
     fun freshIdToken(onResult: (String?) -> Unit) {
@@ -508,11 +515,21 @@ object FirebaseUserRepo {
         return patchFields(idToken, targetEmail, fields)
     }
 
-    fun setAnnouncement(idToken: String, actingEmail: String, message: String, active: Boolean, showAlert: Boolean = false): String? {
+    fun setAnnouncement(
+        idToken: String,
+        actingEmail: String,
+        message: String,
+        active: Boolean,
+        showAlert: Boolean = false,
+        mandatoryUpdate: Boolean = false,
+        minAppVersion: String = ""
+    ): String? {
         if (!AuthValidator.isSuperAdmin(actingEmail)) return "Only superadmin can edit the announcement."
         val fields = JSONObject().put("message", strField(message.trim().take(500)))
             .put("active", JSONObject().put("booleanValue", active))
             .put("showAlert", JSONObject().put("booleanValue", active && showAlert))
+            .put("mandatoryUpdate", JSONObject().put("booleanValue", active && mandatoryUpdate))
+            .put("minAppVersion", strField(if (active && mandatoryUpdate) minAppVersion.trim().take(32) else ""))
             .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
         return patchDocument(idToken, ANNOUNCEMENT_URL, fields)
     }
@@ -534,7 +551,9 @@ object FirebaseUserRepo {
                     f.optJSONObject("message")?.optString("stringValue", "").orEmpty(),
                     f.optJSONObject("active")?.optBoolean("booleanValue", false) ?: false,
                     f.optJSONObject("showAlert")?.optBoolean("booleanValue", false) ?: false,
-                    f.optJSONObject("updatedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L
+                    f.optJSONObject("updatedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L,
+                    f.optJSONObject("mandatoryUpdate")?.optBoolean("booleanValue", false) ?: false,
+                    f.optJSONObject("minAppVersion")?.optString("stringValue", "").orEmpty()
                 ))
             }
         } catch (t: Throwable) { Result.failure(t) } finally { conn.disconnect() }

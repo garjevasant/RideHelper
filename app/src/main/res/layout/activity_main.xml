@@ -470,6 +470,20 @@
                         android:scrollbars="vertical"
                         android:textColor="#FFFFFF"
                         android:textSize="15sp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/announcementUpdateButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="42dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_clay_btn_green"
+                        android:paddingHorizontal="18dp"
+                        android:text="⬇️ Install Update"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        app:backgroundTint="@null" />
                 </LinearLayout>
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
@@ -1821,7 +1835,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="v4.2.0.37"
+                            android:text="v4.2.0.38"
                             android:textColor="#69F0AE"
                             android:textSize="11sp"
                             android:textStyle="bold" />

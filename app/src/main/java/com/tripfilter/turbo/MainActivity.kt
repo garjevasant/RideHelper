@@ -1020,6 +1020,43 @@ class MainActivity : AppCompatActivity() {
                         if (!::b.isInitialized || isFinishing) return@runOnUiThread
                         b.announcementText.text = localizedMsg
                         b.announcementCard.visibility = if (announcement.active && localizedMsg.isNotBlank()) View.VISIBLE else View.GONE
+                        val localVer = AppUpdater.currentVersionName(this)
+                        val needsGlobalUpdate = announcement.active && announcement.mandatoryUpdate &&
+                            (announcement.minAppVersion.isBlank() || AppUpdater.isNewerVersion(announcement.minAppVersion, localVer))
+                        b.announcementUpdateButton.visibility = if (needsGlobalUpdate) View.VISIBLE else View.GONE
+                        b.announcementUpdateButton.setOnClickListener {
+                            b.announcementUpdateButton.isEnabled = false
+                            AppUpdater.checkLatest(this) { updRes ->
+                                b.announcementUpdateButton.isEnabled = true
+                                updRes.onSuccess { info ->
+                                    if (!isFinishing && !isDestroyed) {
+                                        if (info.isNewer || needsGlobalUpdate) {
+                                            AppUpdater.showUpdateDialog(this, info, mandatory = needsGlobalUpdate)
+                                        } else {
+                                            Toast.makeText(this, getString(R.string.update_latest_msg_fmt, localVer), Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }.onFailure { err ->
+                                    Toast.makeText(this, err.message ?: getString(R.string.update_error_toast), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        if (needsGlobalUpdate && !AuthSession.isSuperAdmin(this) && !mandatoryUpdateShownThisLaunch) {
+                            mandatoryUpdateShownThisLaunch = true
+                            AppUpdater.checkLatest(this) { updRes ->
+                                updRes.onSuccess { info ->
+                                    if (!isFinishing && !isDestroyed && info.isNewer) {
+                                        AppNotifier.showHeadsUpNotification(
+                                            this,
+                                            2003,
+                                            getString(R.string.notif_update_title),
+                                            localizedMsg.ifBlank { getString(R.string.update_available_msg_fmt, info.tagName) }
+                                        )
+                                        AppUpdater.showUpdateDialog(this, info, mandatory = true)
+                                    }
+                                }
+                            }
+                        }
                         if (announcement.active && localizedMsg.isNotBlank()) {
                             val notifKey = "notified_announcement_${announcement.updatedAt}_${announcement.message.hashCode()}"
                             if (!reminderPrefs.getBoolean(notifKey, false)) {

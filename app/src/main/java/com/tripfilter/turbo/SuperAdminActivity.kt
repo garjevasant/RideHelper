@@ -1004,13 +1004,19 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     private fun saveMessage(active: Boolean) {
-        val message = b.adminMessageInput.text?.toString().orEmpty().trim()
+        var message = b.adminMessageInput.text?.toString().orEmpty().trim()
         val alert = b.adminMessageAlert.isChecked
+        val mandatory = active && b.adminMandatoryUpdateSwitch.isChecked
+        if (active && mandatory && message.isBlank()) {
+            message = "A new version of the app is available. Please install the update to continue."
+            b.adminMessageInput.setText(message)
+        }
         if (active && message.isBlank()) { toast("Write a message first."); return }
+        val minVer = if (mandatory) com.vasant.cab.update.AppUpdater.currentVersionName(this) else ""
         beginLoad()
         authed(onError = { endLoad() }) { token ->
             val error = FirebaseUserRepo.setAnnouncement(
-                token, AuthSession.email(this), if (active) message else "", active, alert
+                token, AuthSession.email(this), if (active) message else "", active, alert, mandatory, minVer
             )
             runUi {
                 endLoad()
@@ -1018,6 +1024,7 @@ class SuperAdminActivity : AppCompatActivity() {
                 if (error == null) {
                     b.adminMessageInput.setText("")
                     b.adminMessageAlert.isChecked = false
+                    b.adminMandatoryUpdateSwitch.isChecked = false
                     showPublishedMessage(if (active) message else "", active)
                 }
             }
@@ -1033,7 +1040,10 @@ class SuperAdminActivity : AppCompatActivity() {
     private fun loadAnnouncement() {
         authed { token ->
             FirebaseUserRepo.fetchAnnouncement(token).onSuccess { announcement ->
-                runUi { showPublishedMessage(announcement.message, announcement.active) }
+                runUi {
+                    showPublishedMessage(announcement.message, announcement.active)
+                    b.adminMandatoryUpdateSwitch.isChecked = announcement.active && announcement.mandatoryUpdate
+                }
             }
         }
     }

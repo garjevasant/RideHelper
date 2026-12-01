@@ -176,7 +176,10 @@ class SuperAdminActivity : AppCompatActivity() {
                     b.adminOverviewUserGrowth.text = "+${userGrowthPct}% (+${new7d} in 7d)"
                     b.adminProRateLabel.text = "Active Pro conversion: $proConversionPct% ($activePro / $totalDrivers)"
                     b.adminProRateBar.progress = proConversionPct.coerceIn(0, 100)
-                    if (confirmedBookings.isNotEmpty()) renderDriverRevenue(confirmedBookings)
+                    if (confirmedBookings.isNotEmpty()) {
+                        renderBookingLists()
+                        renderDriverRevenue(confirmedBookings)
+                    }
                 }.onFailure { toast("Could not load users: ${it.message}") }
             }
         } }
@@ -682,9 +685,10 @@ class SuperAdminActivity : AppCompatActivity() {
         })
         card.addView(top)
         card.addView(TextView(this).apply {
-            text = booking.driverEmail
+            text = driverNameForEmail(booking.driverEmail)
             setTextColor(ContextCompat.getColor(this@SuperAdminActivity, R.color.turbo_text))
-            textSize = 13f
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(0, dp(8), 0, 0)
         })
         card.addView(TextView(this).apply {

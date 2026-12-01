@@ -73,6 +73,8 @@ open class TripAccessibilityService : AccessibilityService() {
     @Volatile private var olaSeenNs = 0L
     @Volatile private var seenKey = ""
     @Volatile private var seenAt = 0L
+    @Volatile private var lastDeclineKey = ""
+    @Volatile private var lastDeclineAt = 0L
     private val gestureBusy = AtomicBoolean(false)
     @Volatile private var gestureAtMs = 0L
     private var watchTick = 0
@@ -469,14 +471,24 @@ open class TripAccessibilityService : AccessibilityService() {
             return true
         }
 
-        val eligible = TurboRuntime.shouldAccept(
+        val fareEligible = TurboRuntime.shouldAccept(
             pkg, trip.fare, trip.pickupKm, trip.airport, trip.longTrip, trip.surge, trip.displayedFarePerKm
         )
-        if (!eligible) {
+        val gotoEligible = !TurboRuntime.gotoEnabled || TurboRuntime.gotoAreas.isEmpty() ||
+            PlaceMatch.matchesTrip(trip.pickupAddr, trip.dropAddr, scan.texts, TurboRuntime.gotoAreas)
+        if (!fareEligible || !gotoEligible) {
             val minRequired = TurboRuntime.minFareFor(pkg).toInt()
-            val reason = "Below minimum fare (₹${trip.fare.toInt()} < ₹$minRequired)"
-            TurboRuntime.observeTrip(pkg, trip.fare, true, "Offer ₹${trip.fare.toInt()} skipped ($reason)")
-            RideStore.get(this).recordOffer(app, trip, "SKIPPED", reason)
+            val reason = if (!fareEligible) {
+                "Below minimum fare (₹${trip.fare.toInt()} < ₹$minRequired)"
+            } else {
+                "Outside Go-To areas (${TurboRuntime.gotoAreas.joinToString(", ")})"
+            }
+            if (TurboRuntime.autoDecline) {
+                tryAutoDecline(app, pkg, scan, acceptNode, tripKey, trip, acceptWords, reason)
+            } else {
+                TurboRuntime.observeTrip(pkg, trip.fare, true, "Offer ₹${trip.fare.toInt()} skipped ($reason)")
+                RideStore.get(this).recordOffer(app, trip, "SKIPPED", reason)
+            }
             return false
         }
 
@@ -1480,6 +1492,97 @@ open class TripAccessibilityService : AccessibilityService() {
         TurboRuntime.observeTrip(activePkg, activeFare, false, reason)
         clearActive()
         TurboForegroundService.refreshEnhanced(this)
+    }
+
+    private fun tryAutoDecline(
+        app: String,
+        pkg: String,
+        scan: Scan,
+        acceptNode: AccessibilityNodeInfo,
+        tripKey: String,
+        trip: RideParser.Trip,
+        acceptWords: Array<String>,
+        reason: String
+    ) {
+        val now = System.currentTimeMillis()
+        if (tripKey == lastDeclineKey && now - lastDeclineAt < 1200L) return
+        val density = resources.displayMetrics.density
+        val r = Rect()
+        acceptNode.getBoundsInScreen(r)
+        if (r.isEmpty) return
+        val acceptDeclineNode = DeclinePick.Node(
+            text = acceptNode.text?.toString().orEmpty(),
+            desc = acceptNode.contentDescription?.toString().orEmpty(),
+            id = acceptNode.viewIdResourceName.orEmpty(),
+            left = r.left, top = r.top, right = r.right, bottom = r.bottom,
+            clickable = acceptNode.isClickable, visible = acceptNode.isVisibleToUser
+        )
+        val mapped = ArrayList<DeclinePick.Node>(scan.nodes.size)
+        val nr = Rect()
+        for (n in scan.nodes) {
+            n.getBoundsInScreen(nr)
+            mapped.add(
+                DeclinePick.Node(
+                    text = n.text?.toString().orEmpty(),
+                    desc = n.contentDescription?.toString().orEmpty(),
+                    id = n.viewIdResourceName.orEmpty(),
+                    left = nr.left, top = nr.top, right = nr.right, bottom = nr.bottom,
+                    clickable = n.isClickable, visible = n.isVisibleToUser
+                )
+            )
+        }
+        val pickedIdx = DeclinePick.pick(mapped, acceptDeclineNode, density, acceptWords)
+        var cx = 0
+        var cy = 0
+        var rawTarget: AccessibilityNodeInfo? = null
+        if (pickedIdx in scan.nodes.indices) {
+            rawTarget = scan.nodes[pickedIdx]
+            val dn = mapped[pickedIdx]
+            cx = dn.cx
+            cy = dn.cy
+        } else if (app == "Rapido") {
+            val hasRejectWord = scan.texts.any {
+                val l = it.trim().lowercase(Locale.ROOT)
+                l == "reject" || l == "decline" || l == "नाकारा" || l == "नाकार" || l == "अस्वीकार"
+            }
+            if (hasRejectWord) {
+                val bx = r.left - maxOf((24f * density).toInt(), (r.height() * 6) / 10)
+                if (bx >= (8f * density).toInt() && (r.left - bx) <= (90f * density).toInt()) {
+                    cx = bx
+                    cy = r.centerY()
+                }
+            }
+        }
+        if (cx <= 0 || cy <= 0) {
+            TurboRuntime.observeTrip(pkg, trip.fare, true, "Offer ₹${trip.fare.toInt()} skipped ($reason)")
+            RideStore.get(this).recordOffer(app, trip, "SKIPPED", reason)
+            return
+        }
+        lastDeclineKey = tripKey
+        lastDeclineAt = now
+        var sent = HelperTap.available() && HelperTap.tap(cx, cy, 25)
+        if (!sent && rawTarget != null) {
+            val clickable = findSaneClickable(rawTarget, Rect(cx - 10, cy - 10, cx + 10, cy + 10))
+            if (clickable != null) {
+                sent = runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+            }
+        }
+        if (!sent) {
+            TurboForegroundService.clearForTap(cx, cy)
+            val path = Path().apply { moveTo(cx.toFloat(), cy.toFloat()) }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, 40L)
+            sent = runCatching {
+                dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), gestureCallback, null)
+            }.getOrDefault(false)
+        }
+        if (sent) {
+            TurboRuntime.observeTrip(pkg, trip.fare, true, "Auto-declined ₹${trip.fare.toInt()} ($reason)")
+            RideStore.get(this).recordOffer(app, trip, "DECLINED", "Auto-declined ($reason)")
+            Log.i("ServiceCore", "Auto-declined $app ₹${trip.fare.toInt()} ($reason) at $cx,$cy")
+        } else {
+            TurboRuntime.observeTrip(pkg, trip.fare, true, "Offer ₹${trip.fare.toInt()} skipped ($reason)")
+            RideStore.get(this).recordOffer(app, trip, "SKIPPED", reason)
+        }
     }
 
     private fun pollCard(serial: Int, app: String, pkg: String, idleSteps: Int) {

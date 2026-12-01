@@ -58,6 +58,9 @@ object TurboRuntime {
     @Volatile var surgeRequired = false
     @Volatile var dryRun = false
     @Volatile var manualConfirm = false
+    @Volatile var autoDecline = false
+    @Volatile var gotoEnabled = false
+    @Volatile var gotoAreas: Array<String> = emptyArray()
     @Volatile var dailyLimit = 0
     @Volatile var acceptedToday = 0
     @Volatile var workingStartHour = 0
@@ -288,6 +291,9 @@ object TurboRuntime {
         minFarePerKm = 0.0; maxPickupKm = 0.0
         airportOnly = false; longTripOnly = false; surgeRequired = false
         dryRun = false; manualConfirm = false; dailyLimit = 0
+        autoDecline = p.getBoolean("auto_decline", false)
+        gotoEnabled = p.getBoolean("goto_enabled", false)
+        gotoAreas = parseAreas(p.getString("goto_areas", ""))
         workingStartHour = 0; workingEndHour = 0
         if (!perAppFareRulesCustom) { olaMinFare = minFare; uberMinFare = minFare; rapidoMinFare = minFare; bharatTaxiMinFare = minFare }
         lastError = p.getString("last_error", "").orEmpty()
@@ -305,9 +311,14 @@ object TurboRuntime {
             .putLong("delay", clickDelayMs).putBoolean("ola", targetOla).putBoolean("uber", targetUber).putBoolean("rapido", targetRapido).putBoolean("bharattaxi", targetBharatTaxi)
             .putString("keywords", keywords.joinToString(",")).putString("ola_keywords", olaKeywords.joinToString(",")).putString("uber_keywords", uberKeywords.joinToString(",")).putString("rapido_keywords", rapidoKeywords.joinToString(",")).putString("bharattaxi_keywords", bharatTaxiKeywords.joinToString(","))
             .putString("min_fare_per_km", minFarePerKm.toString()).putString("max_pickup_km", maxPickupKm.toString()).putBoolean("airport_only", airportOnly).putBoolean("long_trip_only", longTripOnly).putBoolean("surge_required", surgeRequired)
-            .putBoolean("dry_run", dryRun).putBoolean("manual_confirm", manualConfirm).putInt("daily_limit", dailyLimit).putInt("working_start", workingStartHour).putInt("working_end", workingEndHour).putBoolean("per_app_fares_custom", perAppFareRulesCustom).putBoolean("per_app_keywords_custom", perAppKeywordsCustom)
+            .putBoolean("dry_run", dryRun).putBoolean("manual_confirm", manualConfirm)
+            .putBoolean("auto_decline", autoDecline).putBoolean("goto_enabled", gotoEnabled).putString("goto_areas", gotoAreas.joinToString(","))
+            .putInt("daily_limit", dailyLimit).putInt("working_start", workingStartHour).putInt("working_end", workingEndHour).putBoolean("per_app_fares_custom", perAppFareRulesCustom).putBoolean("per_app_keywords_custom", perAppKeywordsCustom)
             .putString("day_key", dayKey).putInt("accepted_today", acceptedToday).putString("last_error", lastError).apply()
     }
+
+    fun parseAreas(value: String?): Array<String> =
+        value.orEmpty().split(',').asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList().toTypedArray()
 
     fun parseKeywords(value: String?): Array<String> = value.orEmpty().ifBlank { defaultKeywords().joinToString(",") }.split(',').asSequence().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toList().toTypedArray().ifEmpty { arrayOf("accept") }
     fun defaultKeywords() = arrayOf(

@@ -275,4 +275,23 @@ class TurboRuntimeTest {
             TrustedClock.resetForTest()
         }
     }
+
+    @Test
+    fun placeMatchSupportsEnglishHindiMarathiAndTypos() {
+        val targets = arrayOf("Airport", "Wakad", "पुणे स्टेशन")
+        assertTrue(PlaceMatch.match("Drop at Wakad Bridge, Pune", targets) == "Wakad")
+        assertTrue(PlaceMatch.match("Wakd Chowk", targets) == "Wakad")
+        assertTrue(PlaceMatch.match("Pune Station Gate 2", targets) == "पुणे स्टेशन")
+        assertTrue(PlaceMatch.match("वाकड फाटा", targets) == "Wakad")
+        assertTrue(PlaceMatch.match("Hinjewadi Phase 2", targets) == null)
+    }
+
+    @Test
+    fun declinePickSelectsRejectButtonInsideCard() {
+        val accept = DeclinePick.Node(text = "Accept", left = 180, top = 800, right = 900, bottom = 900, clickable = true)
+        val reject = DeclinePick.Node(text = "×", left = 40, top = 800, right = 140, bottom = 900, clickable = true)
+        val fare = DeclinePick.Node(text = "₹120", left = 40, top = 500, right = 240, bottom = 560, clickable = false)
+        val idx = DeclinePick.pick(listOf(fare, reject, accept), accept, 2.5f, arrayOf("accept"))
+        org.junit.Assert.assertEquals(1, idx)
+    }
 }

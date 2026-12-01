@@ -191,6 +191,7 @@ object HelperTap {
                 pingAt = 0L
                 ready = true
             }
+            ctx?.let { Helper.syncAnimationsIfWanted(it) }
             Thread({ readLoop(socket, reader) }, "tf-helper-read").apply { isDaemon = true }.start()
             true
         } catch (_: Throwable) {
@@ -372,6 +373,12 @@ object Helper {
         if (!HelperTap.available() && !SysSettings.canWrite(context)) return false
         worker.post { applyAnimations(context, enabled) }
         return true
+    }
+
+    fun syncAnimationsIfWanted(context: Context) {
+        if (!animDisabledWanted()) return
+        if (!HelperTap.available() && !SysSettings.canWrite(context)) return
+        worker.post { applyAnimations(context, true) }
     }
 
     private fun applyAnimations(context: Context, disable: Boolean) {

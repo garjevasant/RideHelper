@@ -729,3 +729,256 @@ object TapPolicy {
         return sb.toString().trim()
     }
 }
+
+/** Picks the Reject / Decline / × / − node inside an offer card while avoiding Accept, Cancel, or fare/km text. */
+object DeclinePick {
+    private val WORDS = arrayOf(
+        "reject", "decline", "dismiss", "ignore", "skip", "no thanks", "not interested", "pass",
+        "नाकार", "नाकारा", "अस्वीकार", "इनकार", "close", "बंद"
+    )
+    private val ID_WORDS = arrayOf(
+        "reject", "decline", "dismiss", "ignore", "skip", "close", "cross", "btn_x", "iv_x",
+        "cancel_offer", "32e5d85e", "dispatch_reject_tap"
+    )
+    private val GLYPHS = arrayOf("×", "✕", "✖", "✗", "✘", "x", "❌", "╳")
+    private val MINUS = arrayOf("−", "–", "—", "-", "➖", "⊝", "⊖")
+
+    data class Node(
+        val text: String = "",
+        val desc: String = "",
+        val id: String = "",
+        val left: Int = 0,
+        val top: Int = 0,
+        val right: Int = 0,
+        val bottom: Int = 0,
+        val clickable: Boolean = false,
+        val visible: Boolean = true
+    ) {
+        val w: Int get() = right - left
+        val h: Int get() = bottom - top
+        val cx: Int get() = (left + right) / 2
+        val cy: Int get() = (top + bottom) / 2
+    }
+
+    fun pick(nodes: List<Node>, accept: Node, density: Float, acceptWords: Array<String>): Int {
+        if (nodes.isEmpty()) return -1
+        val bounds = cardBounds(accept, nodes, density)
+        var bestIdx = -1
+        var bestRank = Int.MAX_VALUE
+        var bestDist = Long.MAX_VALUE
+
+        for (i in nodes.indices) {
+            val n = nodes[i]
+            if (!n.visible || n.w <= 0 || n.h <= 0) continue
+            if (!inside(n, bounds, (8f * density).toInt()) || overlaps(n, accept)) continue
+            val combined = "${n.text} ${n.desc}".trim()
+            val lower = combined.lowercase(Locale.ROOT)
+            if (lower.contains('₹') || lower.matches(Regex(".*\\d.*km.*"))) continue
+            if (acceptWords.any { it.isNotBlank() && ButtonText.matches(combined, it) } ||
+                lower.contains("cancel") || lower.contains("रद्द")
+            ) continue
+
+            val beside = besideAccept(n, accept, density)
+            val rank = when {
+                WORDS.any { w -> lower == w || lower.startsWith("$w ") || lower.contains(w) } -> 0
+                ID_WORDS.any { idw -> n.id.lowercase(Locale.ROOT).contains(idw) } -> 1
+                GLYPHS.any { g -> n.text.trim().equals(g, true) || n.desc.trim().equals(g, true) } -> 2
+                beside && MINUS.any { m -> n.text.trim() == m || n.desc.trim() == m } -> 2
+                combined.isEmpty() && beside && n.clickable -> 3
+                else -> continue
+            }
+            if (rank >= 2 && n.w > 120f * density) continue
+            val dx = (bounds[2] - n.cx).toLong()
+            val dy = (n.cy - bounds[1]).toLong()
+            val dist = if (beside) 0L else dx * dx + dy * dy
+            if (rank < bestRank || (rank == bestRank && dist < bestDist)) {
+                bestRank = rank
+                bestDist = dist
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
+    private fun besideAccept(n: Node, accept: Node, d: Float): Boolean {
+        val w = n.w.toFloat()
+        val h = n.h.toFloat()
+        if (w < 18f * d || h < 18f * d || w > 90f * d || h > 90f * d) return false
+        val ratio = w / h
+        if (ratio < 0.6f || ratio > 1.67f) return false
+        val cy = n.cy.toFloat()
+        val pad = 8f * d
+        return cy >= accept.top - pad && cy <= accept.bottom + pad &&
+            n.right <= accept.left + 4f * d && (accept.left - n.right) <= 140f * d
+    }
+
+    private fun cardBounds(accept: Node, nodes: List<Node>, d: Float): IntArray {
+        val left = maxOf(0, accept.left - (260f * d).toInt())
+        val top = maxOf(0, accept.top - (460f * d).toInt())
+        val right = accept.right + (40f * d).toInt()
+        val bottom = accept.bottom + (24f * d).toInt()
+        var minL = accept.left
+        var minT = accept.top
+        var maxR = accept.right
+        var maxB = accept.bottom
+        for (n in nodes) {
+            if (!n.visible || n.w <= 0 || n.h <= 0) continue
+            if (n.left >= left && n.top >= top && n.right <= right && n.bottom <= bottom &&
+                (n.text.isNotBlank() || n.desc.isNotBlank() || n.clickable)
+            ) {
+                if (n.left < minL) minL = n.left
+                if (n.top < minT) minT = n.top
+                if (n.right > maxR) maxR = n.right
+                if (n.bottom > maxB) maxB = n.bottom
+            }
+        }
+        return intArrayOf(minL, minT, maxR, maxB)
+    }
+
+    private fun inside(n: Node, b: IntArray, pad: Int): Boolean =
+        n.cx >= b[0] - pad && n.cx <= b[2] + pad && n.cy >= b[1] - pad && n.cy <= b[3] + pad
+
+    private fun overlaps(a: Node, b: Node): Boolean =
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+/**
+ * Multilingual fuzzy place matcher (English, Hindi, Marathi + 1-edit typo tolerance)
+ * for Go-To Area / Drop Location filtering.
+ */
+object PlaceMatch {
+    fun matchesTrip(pickupAddr: String?, dropAddr: String?, lines: List<String>, targets: Array<String>): Boolean {
+        if (targets.isEmpty()) return true
+        if (!dropAddr.isNullOrBlank() && match(dropAddr, targets) != null) return true
+        if (!pickupAddr.isNullOrBlank() && match(pickupAddr, targets) != null) return true
+        for (line in lines) {
+            if (line.length >= 4 && match(line, targets) != null) return true
+        }
+        return false
+    }
+
+    fun match(text: String?, targets: Array<String>): String? {
+        if (text.isNullOrBlank() || targets.isEmpty()) return null
+        val words = skeletonWords(text)
+        if (words.isEmpty()) return null
+        val plainText = " ${plain(roman(text))} "
+        for (target in targets) {
+            val t = target.trim()
+            if (t.isEmpty()) continue
+            val targetSkel = collapse(skeletonWords(t).joinToString(""))
+            if (targetSkel.length < 2) {
+                val p = plain(roman(t))
+                if (p.length >= 3 && plainText.contains(" $p ")) return target
+                continue
+            }
+            for (i in words.indices) {
+                val sb = StringBuilder()
+                for (j in 0 until 4) {
+                    if (i + j >= words.size) break
+                    sb.append(words[i + j])
+                    val cand = collapse(sb.toString())
+                    if (cand == targetSkel) return target
+                    if (targetSkel.length >= 4 && cand.length >= 4 && oneEdit(cand, targetSkel)) return target
+                    if (cand.length > targetSkel.length + 1) break
+                }
+            }
+        }
+        return null
+    }
+
+    private fun skeletonWords(raw: String): List<String> {
+        val rom = roman(raw.lowercase(Locale.ROOT))
+        val out = ArrayList<String>()
+        val cur = StringBuilder()
+        for (c in rom) {
+            if (c.isLetterOrDigit()) {
+                cur.append(c)
+            } else if (cur.isNotEmpty()) {
+                out.add(skeleton(cur.toString()))
+                cur.setLength(0)
+            }
+        }
+        if (cur.isNotEmpty()) out.add(skeleton(cur.toString()))
+        return out.filter { it.isNotEmpty() }
+    }
+
+    private fun skeleton(word: String): String {
+        val sb = StringBuilder(word.length)
+        for (i in word.indices) {
+            val c = word[i]
+            val mapped = when (c) {
+                'q' -> 'k'
+                'z' -> 's'
+                'w' -> 'v'
+                else -> c
+            }
+            if (i == 0 || mapped !in "aeiouy") {
+                if (sb.isEmpty() || sb.last() != mapped) sb.append(mapped)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun collapse(s: String): String {
+        val sb = StringBuilder(s.length)
+        for (c in s) {
+            if (sb.isEmpty() || sb.last() != c) sb.append(c)
+        }
+        return sb.toString()
+    }
+
+    private fun plain(s: String): String =
+        s.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    private fun oneEdit(a: String, b: String): Boolean {
+        val la = a.length
+        val lb = b.length
+        if (kotlin.math.abs(la - lb) > 1) return false
+        var i = 0; var j = 0; var diff = 0
+        while (i < la && j < lb) {
+            if (a[i] == b[j]) {
+                i++; j++
+            } else {
+                if (++diff > 1) return false
+                if (la > lb) i++ else if (lb > la) j++ else { i++; j++ }
+            }
+        }
+        if (i < la || j < lb) diff++
+        return diff <= 1
+    }
+
+    private fun roman(s: String): String {
+        if (!s.any { it.code in 0x0900..0x097F }) return s
+        val sb = StringBuilder(s.length)
+        for (c in s) {
+            sb.append(
+                when (c) {
+                    'अ', 'आ', 'ा' -> "a"
+                    'इ', 'ई', 'ि', 'ी' -> "i"
+                    'उ', 'ऊ', 'ु', 'ू' -> "u"
+                    'ए', 'ऐ', 'े', 'ै' -> "e"
+                    'ओ', 'औ', 'ो', 'ौ' -> "o"
+                    'क', 'ख' -> "k"
+                    'ग', 'घ' -> "g"
+                    'च', 'छ' -> "ch"
+                    'ज', 'झ' -> "j"
+                    'ट', 'ठ', 'त', 'थ' -> "t"
+                    'ड', 'ढ', 'द', 'ध' -> "d"
+                    'ण', 'न', 'ं' -> "n"
+                    'प', 'फ' -> "p"
+                    'ब', 'भ' -> "b"
+                    'म' -> "m"
+                    'य' -> "y"
+                    'र' -> "r"
+                    'ल', 'ळ' -> "l"
+                    'व' -> "v"
+                    'श', 'ष', 'स' -> "s"
+                    'ह' -> "h"
+                    '्' -> ""
+                    else -> c.toString()
+                }
+            )
+        }
+        return sb.toString()
+    }
+}

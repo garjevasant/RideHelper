@@ -204,6 +204,10 @@ class MainActivity : AppCompatActivity() {
         b.uberSwitch.isChecked = TurboRuntime.targetUber
         b.rapidoSwitch.isChecked = TurboRuntime.targetRapido
         b.bharatTaxiSwitch.isChecked = TurboRuntime.targetBharatTaxi
+        b.autoDeclineSwitch.isChecked = TurboRuntime.autoDecline
+        b.gotoEnabledSwitch.isChecked = TurboRuntime.gotoEnabled
+        b.gotoAreasInput.setText(TurboRuntime.gotoAreas.joinToString(", "))
+        b.gotoAreasContainer.visibility = if (TurboRuntime.gotoEnabled) View.VISIBLE else View.GONE
         b.keywords.setText(TurboRuntime.defaultKeywords().joinToString(", "))
         b.disableAnimSwitch.isChecked = Helper.animDisabledWanted()
         b.autoDisableDeveloperOptionsSwitch.isChecked = Helper.autoDisableDeveloperOptionsAfterPairing()
@@ -279,6 +283,26 @@ class MainActivity : AppCompatActivity() {
         b.uberSwitch.setOnCheckedChangeListener { _, value -> TurboRuntime.targetUber = value; TurboRuntime.save(this) }
         b.rapidoSwitch.setOnCheckedChangeListener { _, value -> TurboRuntime.targetRapido = value; TurboRuntime.save(this) }
         b.bharatTaxiSwitch.setOnCheckedChangeListener { _, value -> TurboRuntime.targetBharatTaxi = value; TurboRuntime.save(this) }
+        b.autoDeclineSwitch.setOnCheckedChangeListener { _, value ->
+            TurboRuntime.autoDecline = value
+            TurboRuntime.save(this)
+        }
+        b.gotoEnabledSwitch.setOnCheckedChangeListener { _, value ->
+            TurboRuntime.gotoEnabled = value
+            b.gotoAreasContainer.visibility = if (value) View.VISIBLE else View.GONE
+            TurboRuntime.gotoAreas = TurboRuntime.parseAreas(b.gotoAreasInput.text?.toString())
+            TurboRuntime.save(this)
+        }
+        b.gotoSaveButton.setOnClickListener {
+            TurboRuntime.gotoAreas = TurboRuntime.parseAreas(b.gotoAreasInput.text?.toString())
+            TurboRuntime.save(this)
+            hideKeyboard()
+            Toast.makeText(
+                this,
+                if (TurboRuntime.gotoAreas.isEmpty()) "Go-To areas cleared" else "Go-To areas saved (${TurboRuntime.gotoAreas.size})",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
 
         b.helperPairButton.setOnClickListener {
             if (Build.VERSION.SDK_INT >= 33 &&

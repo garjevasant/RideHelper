@@ -176,6 +176,7 @@ class SuperAdminActivity : AppCompatActivity() {
                     b.adminOverviewUserGrowth.text = "+${userGrowthPct}% (+${new7d} in 7d)"
                     b.adminProRateLabel.text = "Active Pro conversion: $proConversionPct% ($activePro / $totalDrivers)"
                     b.adminProRateBar.progress = proConversionPct.coerceIn(0, 100)
+                    if (confirmedBookings.isNotEmpty()) renderDriverRevenue(confirmedBookings)
                 }.onFailure { toast("Could not load users: ${it.message}") }
             }
         } }
@@ -812,6 +813,13 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminRevenueArchiveList.visibility = if (revenueArchiveExpanded && archiveDays.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
+    private fun driverNameForEmail(email: String): String {
+        val norm = AuthValidator.normalizeEmail(email)
+        return users.firstOrNull { AuthValidator.normalizeEmail(it.email) == norm }
+            ?.username?.trim()?.takeIf { it.isNotBlank() }
+            ?: email.substringBefore('@')
+    }
+
     private fun addRevenueDriverRow(container: LinearLayout, daily: DriverDayTotal, showDate: Boolean) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -821,9 +829,9 @@ class SuperAdminActivity : AppCompatActivity() {
         }
         val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         details.addView(TextView(this).apply {
-            text = daily.email
+            text = driverNameForEmail(daily.email)
             setTextColor(android.graphics.Color.WHITE)
-            textSize = 13f
+            textSize = 14f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         details.addView(TextView(this).apply {

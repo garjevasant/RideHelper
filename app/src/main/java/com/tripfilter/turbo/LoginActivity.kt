@@ -103,6 +103,12 @@ class LoginActivity : AppCompatActivity() {
                 }
             }
         }
+        StartupPermissions.requestOnFirstLaunch(this)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        StartupPermissions.onRequestPermissionsResult(this, requestCode)
     }
 
     private fun firebaseSignInAndVerify(googleIdToken: String, email: String, displayName: String) {

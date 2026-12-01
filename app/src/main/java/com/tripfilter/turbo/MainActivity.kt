@@ -118,6 +118,7 @@ class MainActivity : AppCompatActivity() {
         b.bottomNav.selectedItemId = initialPage
         b.updateCardStatusPill.text = "v${AppUpdater.currentVersionName(this)}"
         checkAppUpdate(autoPrompt = true)
+        StartupPermissions.requestOnFirstLaunch(this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (b.ridesPanel.visibility == View.VISIBLE ||
@@ -130,6 +131,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        StartupPermissions.onRequestPermissionsResult(this, requestCode)
+        refreshPermissionState()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -952,6 +959,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this@MainActivity)) add("Overlay permission")
         if (!isIgnoringBatteryOptimizations()) add("Battery optimization exemption")
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) add("Notifications")
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) add("Nearby devices")
     }
 
     private fun allPermissionsReady() = missingPermissions().isEmpty()
@@ -978,6 +986,8 @@ class MainActivity : AppCompatActivity() {
             !isIgnoringBatteryOptimizations() -> openBatterySettings()
             Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 40)
+            Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED ->
+                requestPermissions(arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES), 40)
         }
     }
 

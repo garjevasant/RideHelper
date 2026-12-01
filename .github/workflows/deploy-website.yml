@@ -4,7 +4,7 @@ on:
   push:
     branches: ["main", "master"]
     paths:
-      - "index.html"
+      - "*.html"
       - "app.js"
       - "styles.css"
       - "assets/**"

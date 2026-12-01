@@ -88,7 +88,7 @@ if (previewToggleCard) {
       previewToggleTitle.textContent = isOn ? "Ride Helper ON" : "Ride Helper OFF";
     }
     if (previewToggleSub) {
-      previewToggleSub.textContent = isOn ? "Auto-accepting above target" : "Tap to turn ON";
+      previewToggleSub.textContent = isOn ? "Filtering rides above target" : "Tap to turn ON";
     }
     if (previewStatusPill) {
       previewStatusPill.textContent = isOn ? "● ACTIVE" : "● STANDBY";

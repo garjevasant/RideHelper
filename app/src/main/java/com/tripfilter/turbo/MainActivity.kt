@@ -381,7 +381,12 @@ class MainActivity : AppCompatActivity() {
         }
         val logoutAction = {
             LogoutDialog.show(this, AuthSession.email(this)) {
+                TurboRuntime.enabled = false
+                TurboRuntime.pause = false
+                saveAndService()
+                FloatingOverlayController.clearPausedBadge()
                 AuthSession.clear(this)
+                FloatingOverlayController.refreshNow()
                 startActivity(Intent(this, LoginActivity::class.java))
                 finish()
             }
@@ -1321,8 +1326,33 @@ class MainActivity : AppCompatActivity() {
     private fun isIgnoringBatteryOptimizations(): Boolean =
         if (Build.VERSION.SDK_INT >= 23) (getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true) else true
 
-    private fun openAccessibility() = startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-    private fun openNotificationAccess() = startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+    private fun openAccessibility() {
+        val component = "$packageName/com.core.helper.UiAssistService"
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            val bundle = Bundle().apply { putString(":settings:fragment_args_key", component) }
+            putExtra(":settings:fragment_args_key", component)
+            putExtra(":settings:show_fragment_args", bundle)
+        }
+        runCatching { startActivity(intent) }
+            .onFailure { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    }
+
+    private fun openNotificationAccess() {
+        val component = ComponentName(this, com.core.helper.NoticeBridgeService::class.java).flattenToString()
+        if (Build.VERSION.SDK_INT >= 30) {
+            val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
+                putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component)
+            }
+            if (runCatching { startActivity(detail) }.isSuccess) return
+        }
+        val listIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+            val bundle = Bundle().apply { putString(":settings:fragment_args_key", component) }
+            putExtra(":settings:fragment_args_key", component)
+            putExtra(":settings:show_fragment_args", bundle)
+        }
+        runCatching { startActivity(listIntent) }
+            .onFailure { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
+    }
     private fun openOverlay() = startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
     private fun openBatterySettings() {
         if (isIgnoringBatteryOptimizations()) {
@@ -1379,6 +1409,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             runCatching { stopService(Intent(this, com.core.helper.BackgroundKeepService::class.java)) }
+            FloatingOverlayController.clearPausedBadge()
         }
         TripAccessibilityService.refreshPill(this)
     }

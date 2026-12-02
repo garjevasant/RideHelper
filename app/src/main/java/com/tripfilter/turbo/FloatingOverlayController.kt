@@ -315,9 +315,11 @@ class FloatingOverlayController(private val ctx: Context) {
 
     private fun shouldShow(): Boolean {
         if (!TurboRuntime.accessibilityConnected) return false
+        if (!AuthSession.isLoggedIn(ctx)) return false
+        if (TurboRuntime.upiSafetyPaused) return false
         if (appVisible) return false
         if (SystemClock.uptimeMillis() < tapHideUntil) return false
-        return TurboRuntime.enabled || offByCircle || HelperTap.available()
+        return (TurboRuntime.enabled && !TurboRuntime.pause) || offByCircle
     }
 
     fun update() {
@@ -673,6 +675,11 @@ class FloatingOverlayController(private val ctx: Context) {
         }
 
         fun refreshNow() {
+            current?.refresh()
+        }
+
+        fun clearPausedBadge() {
+            offByCircle = false
             current?.refresh()
         }
 

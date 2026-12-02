@@ -96,6 +96,7 @@ object HelperTap {
 
     fun available(): Boolean = ready && !injectBroken && injectPath != "none"
     fun fastReady(): Boolean = available()
+    fun isConnected(): Boolean = ready
     fun isTouchVerified(): Boolean = available() && touchVerified
     fun version(): Int = version
     fun injectPath(): String = injectPath
@@ -324,6 +325,8 @@ object Helper {
     @Volatile private var connectHost = "127.0.0.1"
     @Volatile private var lastReconnect = 0L
     @Volatile private var lastStartAt = 0L
+    @Volatile private var lastConnectedAtMs = 0L
+    @Volatile private var lastLaunchMode = ""
     @Volatile private var nextStartAt = 0L
     @Volatile private var quickAt = 0L
     @Volatile private var fails = 0
@@ -418,6 +421,7 @@ object Helper {
 
     fun statusSummary(): String = when {
         HelperTap.available() -> "Running (${HelperTap.injectPath().ifBlank { "ready" }})"
+        HelperTap.isConnected() -> "Accessibility fallback active — enable 'Disable permission monitoring' in Developer options for Real-Touch"
         pairing || phase in setOf("wrong", "error", "starting") ->
             if (phaseText.isBlank()) phaseTitle.ifBlank { title } else "$phaseTitle — $phaseText"
         phase == "startfail" ->
@@ -444,7 +448,7 @@ object Helper {
 
     fun kick(context: Context, reason: String) {
         init(context)
-        if (HelperTap.available() || queued || busy) return
+        if (HelperTap.available() || HelperTap.isConnected() || queued || busy) return
         val now = SystemClock.elapsedRealtime()
         if (reason in setOf("app", "wifi", "user", "lost") || now - lastReconnect >= 3000L) {
             queued = true
@@ -457,9 +461,15 @@ object Helper {
 
     fun lost() {
         syncRuntime()
+        if (::sp.isInitialized && lastLaunchMode == "detach" &&
+            !autoDisableDeveloperOptionsAfterPairing() &&
+            SystemClock.elapsedRealtime() - lastConnectedAtMs < 15_000L
+        ) {
+            sp.edit().putString("launch", "stream").apply()
+        }
         app?.let { ctx ->
             worker.postDelayed({
-                if (!HelperTap.available()) kick(ctx, "lost")
+                if (!HelperTap.available() && !HelperTap.isConnected()) kick(ctx, "lost")
             }, 1500L)
         }
     }
@@ -716,7 +726,11 @@ object Helper {
                 val apk = apkPath(ctx)
                 val cls = TapDaemon::class.java.name
                 val uid = Process.myUid()
-                val preferStream = !autoDisableDeveloperOptionsAfterPairing() && sp.getString("launch", "") == "stream"
+                val mfg = android.os.Build.MANUFACTURER.lowercase(java.util.Locale.ROOT)
+                val isColorOs = mfg.contains("oppo") || mfg.contains("realme") || mfg.contains("oneplus")
+                val savedLaunch = sp.getString("launch", "").orEmpty()
+                val preferStream = !autoDisableDeveloperOptionsAfterPairing() &&
+                    (savedLaunch == "stream" || (savedLaunch.isEmpty() && isColorOs))
                 var started = false
                 for (attempt in 0..1) {
                     if (started) break
@@ -727,7 +741,9 @@ object Helper {
                         launchDetached(adb, apk, cls, port, uid, tok)
                     }
                     if (started) {
-                        sp.edit().putString("launch", if (useStream) "stream" else "detach").apply()
+                        lastConnectedAtMs = SystemClock.elapsedRealtime()
+                        lastLaunchMode = if (useStream) "stream" else "detach"
+                        sp.edit().putString("launch", lastLaunchMode).apply()
                     }
                 }
                 if (!started) {

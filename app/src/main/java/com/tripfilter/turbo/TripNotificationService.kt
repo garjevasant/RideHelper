@@ -37,7 +37,10 @@ open class TripNotificationService : NotificationListenerService() {
             ButtonText.isAccept(it.title?.toString().orEmpty(), keywords)
         } == true
         val combinedText = lines.joinToString(" ")
-        if (!hasAcceptAction && RideParser.isNonTripPromo(combinedText)) return
+        if (!hasAcceptAction && (RideParser.isNonTripPromo(combinedText) ||
+                OutcomeText.hasStrongPostAccept(lines) ||
+                lines.any { OutcomeText.isPostAccept(it) })
+        ) return
         val trip = RideParser.parse(lines, keywords)
         if (!TurboRuntime.shouldAccept(
                 sbn.packageName,

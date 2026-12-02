@@ -341,6 +341,23 @@ class SuperAdminActivity : AppCompatActivity() {
         }
     }
 
+    private fun cleanBookings(list: List<Booking>): List<Booking> {
+        val valid = list.filter { it.fare > 0.0 && it.fare < 10_000.0 }
+            .sortedBy { it.bookedAt }
+        val deduped = ArrayList<Booking>(valid.size)
+        val lastSeenByKey = HashMap<String, Long>()
+        for (b in valid) {
+            val key = "${b.driverEmail.lowercase()}|${AdminAnalytics.canonicalApp(b.app)}|${b.fare.toInt()}"
+            val prevAt = lastSeenByKey[key]
+            if (prevAt != null && b.bookedAt > 0L && (b.bookedAt - prevAt) < 90_000L) {
+                continue
+            }
+            if (b.bookedAt > 0L) lastSeenByKey[key] = b.bookedAt
+            deduped.add(b)
+        }
+        return deduped.sortedByDescending { it.bookedAt }
+    }
+
     private fun refreshBookings(userTriggered: Boolean = false) {
         beginLoad()
         authed(onError = { endLoad() }) { token ->
@@ -348,7 +365,7 @@ class SuperAdminActivity : AppCompatActivity() {
             runUi {
                 endLoad()
                 result.onSuccess { list ->
-                    bookings = list.sortedByDescending { it.bookedAt }
+                    bookings = cleanBookings(list)
                     bookingsError = null
                     bookingsLoadedAt = System.currentTimeMillis()
                     if (userTriggered) {

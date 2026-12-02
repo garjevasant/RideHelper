@@ -158,6 +158,7 @@ object CardOcrFallback {
         if (rawLines.isEmpty()) return null
         val sorted = rawLines.sortedWith(compareBy<OcrLine> { it.box.centerY() }.thenBy { it.box.left })
         val texts = sorted.map { it.text }
+        if (OutcomeText.hasStrongPostAccept(texts)) return null
         val trip = RideParser.parse(texts, acceptWords)
         if (trip.fare < 0.0) return null
 

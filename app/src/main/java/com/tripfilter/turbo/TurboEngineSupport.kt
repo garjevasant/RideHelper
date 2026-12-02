@@ -251,7 +251,7 @@ object RideParser {
     private val LONG_TRIP = Pattern.compile("\\b([2-9][0-9]|[1-9][0-9]{2,})\\s*(?:km|kilometer)", Pattern.CASE_INSENSITIVE)
     private val SURGE = Pattern.compile("surge|bonus|boost|peak", Pattern.CASE_INSENSITIVE)
     private val NON_TRIP_PROMO = Pattern.compile(
-        "\\b(?:earn\\s+up\\s+to|up\\s+to\\s*(?:₹|rs\\.?|inr)|save\\s*(?:₹|rs\\.?|inr)|(?:ad\\s+choices|exchange|deal|sponsored|advertisement|refer(?:ral)?|subscription|expire[sd]?|wallet|loan|emi|cashback|recharge|credit\\s+card|bill\\s+due|per\\s+(?:week|month)|weekly|monthly|incentive|deposit|penalty|simulator|leaderboard|insurance|challan|install)\\b)",
+        "\\b(?:earn\\s+up\\s+to|get\\s+up\\s+to|up\\s+to\\s*(?:₹|rs\\.?|inr)|win\\s*(?:up\\s+to\\s*)?(?:₹|rs\\.?|inr)|save\\s*(?:₹|rs\\.?|inr)|(?:ad\\s+choices|exchange|deal|sponsored|advertisement|refer(?:ral)?|subscription|expire[sd]?|wallet|loan|emi|cashback|recharge|credit\\s+card|bill\\s+due|per\\s+(?:week|month)|weekly|monthly|incentive|deposit|penalty|simulator|leaderboard|insurance|challan|install|prize|jackpot|voucher)\\b)",
         Pattern.CASE_INSENSITIVE
     )
     private val HEADER_NON_FARE = Pattern.compile(
@@ -392,7 +392,13 @@ object RideParser {
                     farePerKm = rateMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: -1.0
                 }
             }
-            if (!NON_TRIP_PROMO.matcher(line).find() &&
+            val prevLine = if (i > 0) lines[i - 1] else ""
+            val nextLine = if (i + 1 < lines.size) lines[i + 1] else ""
+            val promoContext = NON_TRIP_PROMO.matcher(line).find() ||
+                NON_TRIP_PROMO.matcher(prevLine).find() ||
+                NON_TRIP_PROMO.matcher(nextLine).find()
+            if (fare < 20.0 &&
+                !promoContext &&
                 !HEADER_NON_FARE.matcher(line).find() &&
                 !PLUS_START.matcher(line).find()
             ) {
@@ -401,10 +407,7 @@ object RideParser {
                     if (!RATE_AFTER.matcher(line.substring(priceMatcher.end())).matches()) {
                         val base = priceMatcher.group(1)?.replace(",", "")?.toDoubleOrNull()
                         if (base != null) {
-                            val candidate = base + extras(lines, i, line, priceMatcher.end())
-                            if (candidate > fare) {
-                                fare = candidate
-                            }
+                            fare = base + extras(lines, i, line, priceMatcher.end())
                             break
                         }
                     }
@@ -598,13 +601,15 @@ object OutcomeText {
         "accepted successfully", "confirmed successfully",
         "captain assigned", "driver assigned", "booking success",
         "driver has been assigned", "you have been assigned", "ride has been assigned",
+        "complete ride", "complete trip", "end ride", "end trip", "collect cash", "dropping off",
         "reached pickup", "drop location", "arrived at drop",
         "cancel ride", "cancel trip", "waiting time", "contact customer", "directions",
         "navigate", "heading to", "on the way", "arriving", "recenter", "reached drop",
         "reach pickup", "i've arrived", "slide to arrive", "slide to start", "slide to complete",
         "ask for otp", "share otp", "verify otp", "customer otp", "4-digit otp", "4 digit otp",
         "crn", "booking id", "ride details", "trip details", "customer details", "pickup details",
-        "cancel booking", "call rider",
+        "cancel booking", "call rider", "complete ride", "complete trip", "end ride", "end trip",
+        "collect cash", "cash collected", "dropping off", "trip summary", "rate customer", "rate rider",
         "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी", "नेव्हिगेट",
         "ग्राहकाला कॉल", "पिकअप पर जाएं", "राइड शुरू", "यात्रा शुरू", "ग्राहक को कॉल",
         "ग्राहक स्थान", "रद्द करा",
@@ -635,6 +640,7 @@ object OutcomeText {
         "call customer", "call rider", "contact customer", "navigate to pickup", "ride accepted",
         "trip accepted", "booking accepted", "ride confirmed", "trip confirmed", "booking confirmed",
         "driver has been assigned", "you have been assigned", "ride has been assigned",
+        "complete ride", "complete trip", "end ride", "end trip", "collect cash", "dropping off",
         "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी टाका", "ओटीपी दर्ज करें"
     )
 

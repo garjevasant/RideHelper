@@ -543,7 +543,8 @@ open class TripAccessibilityService : AccessibilityService() {
             }
             val acceptNode = findAccept(root, scan, app, pkg, trip.hasDistances)
             val hasOfferSignal = acceptNode != null || OutcomeText.looksLikeOffer(scan.texts, acceptWords)
-            val promoScreen = RideParser.isNonTripPromo(scan.texts.joinToString(" ")) && !hasOfferSignal
+            val promoScreen = (RideParser.isNonTripPromo(scan.texts.joinToString(" ")) && !hasOfferSignal) ||
+                (trip.fare >= 5000.0 && !trip.hasDistances)
             if (!promoScreen && trip.fare >= 0.0 && (acceptNode != null || trip.hasDistances)) {
                 if (bestOffer == null || (bestOffer.third == null && acceptNode != null)) {
                     bestOffer = Triple(scan, trip, acceptNode)
@@ -564,8 +565,15 @@ open class TripAccessibilityService : AccessibilityService() {
             return true
         }
 
+        if (postAcceptSeen) {
+            if (!suppressIdleObserve) {
+                TurboRuntime.observeTrip(pkg, status = "Active trip screen detected")
+            }
+            return false
+        }
+
         if (app == "Uber" && st.sent && bestOffer?.third == null &&
-            (postAcceptSeen || uberTripShowing(pkg))
+            uberTripShowing(pkg)
         ) {
             confirmActiveBooking(pkg)
             return true
@@ -827,7 +835,9 @@ open class TripAccessibilityService : AccessibilityService() {
             node.getBoundsInScreen(rect)
             if (rect.width() >= screenW * 0.30 && rect.height() in 24..(screenH * 0.16).toInt()) {
                 val lbl = btnLabel(node).lowercase(Locale.ROOT)
-                if (!ButtonText.isDecline(lbl) && !lbl.contains("view all") && rect.width() > maxW) {
+                if (!ButtonText.isDecline(lbl) && !OutcomeText.isPostAccept(lbl) &&
+                    !OutcomeText.isPending(lbl) && !lbl.contains("view all") && rect.width() > maxW
+                ) {
                     maxW = rect.width()
                     widest = node
                 }

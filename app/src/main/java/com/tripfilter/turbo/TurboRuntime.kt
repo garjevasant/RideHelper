@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.Executors
 import java.util.regex.Pattern
@@ -21,7 +22,7 @@ data class SpeedLog(
 
 object TurboRuntime {
     const val CLICK_COOLDOWN_MS = 3_000L
-    const val DUPLICATE_TRIP_WINDOW_MS = 15_000L
+    const val DUPLICATE_TRIP_WINDOW_MS = 4_000L
     private const val PENDING_ACCEPTANCE_WINDOW_MS = 45_000L
     const val OLA = "com.olacabs.oladriver"
     const val UBER = "com.ubercab.driver"
@@ -82,7 +83,7 @@ object TurboRuntime {
     val lastClickAt = AtomicLong(0L)
     private val lastTripKey = AtomicLong(0L)
     private val lastTripAt = AtomicLong(0L)
-    @Volatile private var pendingAcceptance: PendingAcceptance? = null
+    private val pendingAcceptances = ConcurrentHashMap<String, PendingAcceptance>()
     val logs = ArrayDeque<SpeedLog>(100)
 
     private data class PendingAcceptance(val packageName: String, val fare: Double, val pickupKm: Double, val farePerKm: Double, val clickedAt: Long, val clickMs: Long)
@@ -178,22 +179,24 @@ object TurboRuntime {
 
     fun armPendingAcceptance(packageName: String, fare: Double, pickupKm: Double, farePerKm: Double, clickMs: Long,
                              now: Long = android.os.SystemClock.elapsedRealtime()) {
-        pendingAcceptance = PendingAcceptance(packageName, fare, pickupKm, farePerKm, now, clickMs)
+        pendingAcceptances[appName(packageName)] = PendingAcceptance(packageName, fare, pickupKm, farePerKm, now, clickMs)
     }
 
     fun hasPendingAcceptance(packageName: String): Boolean {
-        val pending = pendingAcceptance ?: return false
+        val key = appName(packageName)
+        val pending = pendingAcceptances[key] ?: return false
         if (android.os.SystemClock.elapsedRealtime() - pending.clickedAt > PENDING_ACCEPTANCE_WINDOW_MS) {
-            pendingAcceptance = null
+            pendingAcceptances.remove(key, pending)
             return false
         }
-        return pending.packageName == packageName || appName(pending.packageName) == appName(packageName)
+        return true
     }
 
     fun isSamePendingAcceptance(packageName: String, fare: Double, pickupKm: Double, farePerKm: Double): Boolean {
-        val pending = pendingAcceptance ?: return false
+        val key = appName(packageName)
+        val pending = pendingAcceptances[key] ?: return false
         if (android.os.SystemClock.elapsedRealtime() - pending.clickedAt > DUPLICATE_TRIP_WINDOW_MS) {
-            pendingAcceptance = null
+            pendingAcceptances.remove(key, pending)
             return false
         }
         if (pending.packageName != packageName || kotlin.math.abs(pending.fare - fare) > 0.001) return false
@@ -202,13 +205,13 @@ object TurboRuntime {
     }
 
     fun confirmPendingAcceptance(packageName: String, context: Context): Boolean {
-        val pending = pendingAcceptance ?: return false
-        val sameApp = pending.packageName == packageName || appName(pending.packageName) == appName(packageName)
-        if (!sameApp || android.os.SystemClock.elapsedRealtime() - pending.clickedAt > PENDING_ACCEPTANCE_WINDOW_MS) {
-            if (sameApp) pendingAcceptance = null
+        val key = appName(packageName)
+        val pending = pendingAcceptances[key] ?: return false
+        if (android.os.SystemClock.elapsedRealtime() - pending.clickedAt > PENDING_ACCEPTANCE_WINDOW_MS) {
+            pendingAcceptances.remove(key, pending)
             return false
         }
-        pendingAcceptance = null
+        pendingAcceptances.remove(key, pending)
         lastSpeedMs = pending.clickMs
         lastFare = pending.fare
         observeTrip(pending.packageName, pending.fare, true, "Booking confirmation detected")
@@ -218,9 +221,10 @@ object TurboRuntime {
     }
 
     fun clearPendingAcceptance(packageName: String? = null) {
-        val pending = pendingAcceptance ?: return
-        if (packageName == null || pending.packageName == packageName || appName(pending.packageName) == appName(packageName)) {
-            pendingAcceptance = null
+        if (packageName == null) {
+            pendingAcceptances.clear()
+        } else {
+            pendingAcceptances.remove(appName(packageName))
         }
     }
 

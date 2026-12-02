@@ -254,6 +254,10 @@ object RideParser {
         "\\b(?:earn\\s+up\\s+to|up\\s+to\\s*(?:₹|rs\\.?|inr)|save\\s*(?:₹|rs\\.?|inr)|(?:ad\\s+choices|exchange|deal|sponsored|advertisement|refer(?:ral)?|subscription|expire[sd]?|wallet|loan|emi|cashback|recharge|credit\\s+card|bill\\s+due|per\\s+(?:week|month)|weekly|monthly|incentive|deposit|penalty|simulator|leaderboard|insurance|challan|install)\\b)",
         Pattern.CASE_INSENSITIVE
     )
+    private val HEADER_NON_FARE = Pattern.compile(
+        "\\b(?:today(?:'s)?\\s+earn(?:ing|ings)?|earnings?|balance|collected|payout|cash\\s+limit|due\\s+amount|withdraw)\\b",
+        Pattern.CASE_INSENSITIVE
+    )
     private val NOT_PLACE = arrayOf(
         "payment", "exclusive", "trip", "away", "fare", "rating", "verified", "surge",
         "included", "toll", "bonus", "incentive", "match", "confirm", "accept", "decline",
@@ -388,13 +392,19 @@ object RideParser {
                     farePerKm = rateMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: -1.0
                 }
             }
-            if (fare < 0.0 && !NON_TRIP_PROMO.matcher(line).find()) {
+            if (!NON_TRIP_PROMO.matcher(line).find() &&
+                !HEADER_NON_FARE.matcher(line).find() &&
+                !PLUS_START.matcher(line).find()
+            ) {
                 val priceMatcher = PRICE.matcher(line)
                 while (priceMatcher.find()) {
                     if (!RATE_AFTER.matcher(line.substring(priceMatcher.end())).matches()) {
                         val base = priceMatcher.group(1)?.replace(",", "")?.toDoubleOrNull()
                         if (base != null) {
-                            fare = base + extras(lines, i, line, priceMatcher.end())
+                            val candidate = base + extras(lines, i, line, priceMatcher.end())
+                            if (candidate > fare) {
+                                fare = candidate
+                            }
                             break
                         }
                     }
@@ -676,9 +686,9 @@ object TapPolicy {
     const val GIVE_UP_MS = 12_000L
     const val UBER_BLIND_MS = 6_000L
     const val UBER_TAP_WINDOW_MS = 8_000L
-    const val UBER_ONE_WAIT_MS = 640L
-    const val UBER_ONE_BACKUPS = 3
-    val UBER_ONE_GAPS_MS = longArrayOf(300L, 500L, 1000L)
+    const val UBER_ONE_WAIT_MS = 0L
+    const val UBER_ONE_BACKUPS = 4
+    val UBER_ONE_GAPS_MS = longArrayOf(120L, 250L, 450L, 800L)
     val RAPIDO_SPOTS = arrayOf(
         intArrayOf(0, 0), intArrayOf(-25, 0), intArrayOf(25, 0),
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),
@@ -688,14 +698,15 @@ object TapPolicy {
 
     fun gapFor(app: String): Long = when (app) {
         "Uber" -> 60L
-        "Ola" -> 300L
+        "Rapido" -> 120L
+        "Ola" -> 200L
         "BharatTaxi" -> 250L
         else -> 400L
     }
 
     fun maxTaps(app: String): Int = when (app) {
         "Uber" -> 12
-        "BharatTaxi" -> 8
+        "Rapido", "BharatTaxi" -> 8
         else -> 6
     }
 

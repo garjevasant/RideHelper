@@ -125,6 +125,7 @@ open class TurboForegroundService : Service() {
             }
             ACTION_UPI_PAUSED -> {
                 pausedForUpi = true
+                setAccessibilityEnabledViaSecure(false)
                 getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification())
                 return START_STICKY
             }
@@ -162,7 +163,7 @@ open class TurboForegroundService : Service() {
         if (latestPkg.isBlank()) return
         lastKnownForegroundPkg = latestPkg
 
-        val inUpi = latestPkg in TripAccessibilityService.UPI_PACKAGES
+        val inUpi = TripAccessibilityService.isSensitivePaymentOrBankingApp(latestPkg)
         if (inUpi && !pausedForUpi) {
             pausedForUpi = true
             TurboRuntime.lastError = "Accessibility paused for UPI safety"
@@ -174,7 +175,22 @@ open class TurboForegroundService : Service() {
                 TurboRuntime.lastError = ""
                 getSystemService(NotificationManager::class.java).notify(7, notification())
             }
+        } else if (!inUpi && !pausedForUpi && TurboRuntime.enabled && !isAccessibilityEnabledInSettings()) {
+            if (setAccessibilityEnabledViaSecure(true)) {
+                if (TurboRuntime.lastError.contains("Accessibility", ignoreCase = true)) {
+                    TurboRuntime.lastError = ""
+                }
+                getSystemService(NotificationManager::class.java).notify(7, notification())
+            }
         }
+    }
+
+    private fun isAccessibilityEnabledInSettings(): Boolean {
+        val component = "${packageName}/com.core.helper.UiAssistService"
+        val existing = android.provider.Settings.Secure.getString(
+            contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        return existing.split(':').any { it.equals(component, ignoreCase = true) }
     }
 
     private fun setAccessibilityEnabledViaSecure(enable: Boolean): Boolean {

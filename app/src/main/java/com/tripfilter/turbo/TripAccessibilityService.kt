@@ -157,16 +157,18 @@ open class TripAccessibilityService : AccessibilityService() {
         override fun run() {
             try {
                 val foregroundPackage = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
-                if (foregroundPackage != null && foregroundPackage in UPI_PACKAGES) {
-                    TurboRuntime.lastError = "Accessibility paused for UPI safety"
-                    TurboForegroundService.notifyUpiPaused(this@TripAccessibilityService)
-                    disableSelf()
+                if (isSensitivePaymentOrBankingApp(foregroundPackage)) {
+                    handleSensitiveAppForeground()
+                    engHandler.postDelayed(this, 250L)
                     return
+                }
+                if (TurboRuntime.upiSafetyPaused && foregroundPackage != null && foregroundPackage != "com.android.systemui") {
+                    clearUpiSafetyPause()
                 }
                 FloatingOverlayController.setTargetDriverAppForeground(
                     foregroundPackage != null && TurboRuntime.isTarget(foregroundPackage)
                 )
-                if (TurboRuntime.enabled && !TurboRuntime.pause) {
+                if (TurboRuntime.enabled && !TurboRuntime.pause && !TurboRuntime.upiSafetyPaused) {
                     watchTick++
                     if (watchTick % 25 == 0) HelperTap.ping()
                     val windowList = runCatching { windows }.getOrNull()
@@ -185,15 +187,15 @@ open class TripAccessibilityService : AccessibilityService() {
                             }
                         }
                         if (byPkg.isNotEmpty()) {
-                            val entries = byPkg.entries.toList()
-                            val entry = entries[watchTick % entries.size]
-                            val pkg = entry.key
-                            val app = resolveApp(pkg)
-                            if (app != null) {
-                                entry.value.forEach { runCatching { it.refresh() } }
-                                scanWindowAndAct(app, pkg, entry.value, startedNs)
+                            for ((pkg, roots) in byPkg) {
+                                val app = resolveApp(pkg) ?: continue
+                                roots.forEach { runCatching { it.refresh() } }
+                                if (scanWindowAndAct(app, pkg, roots, startedNs)) break
                             }
                         }
+                        val nextDelayMs = if (byPkg.isNotEmpty()) 60L else 120L
+                        engHandler.postDelayed(this, nextDelayMs)
+                        return
                     }
                 }
             } catch (_: Throwable) {
@@ -203,6 +205,7 @@ open class TripAccessibilityService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        instance = this
         instance = this
         runCatching { TurboRuntime.load(this) }
         runCatching { HelperTap.init(this) }
@@ -233,11 +236,12 @@ open class TripAccessibilityService : AccessibilityService() {
                 return
             }
             val pkg = event.packageName?.toString() ?: return
-            if (pkg in UPI_PACKAGES) {
-                TurboRuntime.lastError = "Accessibility paused for UPI safety"
-                TurboForegroundService.notifyUpiPaused(this)
-                disableSelf()
+            if (isSensitivePaymentOrBankingApp(pkg)) {
+                handleSensitiveAppForeground()
                 return
+            }
+            if (TurboRuntime.upiSafetyPaused && pkg != "com.android.systemui") {
+                clearUpiSafetyPause()
             }
             if (pkg == packageName) return
             if (DriverApps.nameOf(pkg) == null && TurboRuntime.targetUber) {
@@ -354,9 +358,10 @@ open class TripAccessibilityService : AccessibilityService() {
         var lostSeen = false
         val acceptWords = TurboRuntime.effectiveKeywordsFor(pkg)
 
-        if (app == "BharatTaxi" && !activeSent) {
+        if (app == "BharatTaxi") {
             for (root in roots) {
-                if (tryFastPathBharat(pkg, root, acceptWords, startedNs)) return true
+                val fastResult = tryFastPathBharat(pkg, root, acceptWords, startedNs)
+                if (fastResult != null) return fastResult
             }
         }
 
@@ -453,6 +458,18 @@ open class TripAccessibilityService : AccessibilityService() {
             return false
         }
 
+        return evaluateAndActOnOffer(app, pkg, scan, trip, acceptNode, acceptWords, startedNs)
+    }
+
+    private fun evaluateAndActOnOffer(
+        app: String,
+        pkg: String,
+        scan: Scan,
+        trip: RideParser.Trip,
+        acceptNode: AccessibilityNodeInfo,
+        acceptWords: Array<String>,
+        startedNs: Long
+    ): Boolean {
         val tripKey = if (app == "Ola" || app == "Uber") {
             "$app:${trip.fare.toInt()}"
         } else {
@@ -1452,6 +1469,8 @@ open class TripAccessibilityService : AccessibilityService() {
         val appLabel = TurboRuntime.appName(pkg)
         if (rideId > 0L) {
             playAcceptedSound()
+            VoiceAnnouncer.get(this).announceAccepted(appLabel, fare)
+            FloatingOverlayController.showRideAcceptedPopup(appLabel, fare, pickupKm, tripKm, speedMs)
             val confirmedAt = TrustedClock.nowMs(this)
             RideStore.get(this).updateState(rideId, "ACCEPTED", "Confirmed by driver app", speedMs)
             FirebaseUserRepo.publishConfirmedBooking(
@@ -1489,6 +1508,7 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         clearRecentTap()
         TurboRuntime.clearPendingAcceptance(activePkg)
+        TurboRuntime.clearTripClaim()
         TurboRuntime.observeTrip(activePkg, activeFare, false, reason)
         clearActive()
         TurboForegroundService.refreshEnhanced(this)
@@ -1780,7 +1800,7 @@ open class TripAccessibilityService : AccessibilityService() {
         root: AccessibilityNodeInfo,
         acceptWords: Array<String>,
         startedNs: Long
-    ): Boolean {
+    ): Boolean? {
         val searchWords = LinkedHashSet<String>()
         learnedWord[pkg]?.let { searchWords.add(it) }
         searchWords.add("Accept")
@@ -1802,23 +1822,16 @@ open class TripAccessibilityService : AccessibilityService() {
                 break
             }
         }
-        if (btn == null) return false
+        if (btn == null) return null
 
-        val parsedFull = RideParser.parse(scanRoot(root).texts, acceptWords)
-        val fare = if (parsedFull.fare >= 0.0) parsedFull.fare else fastExtractFare(root)
-        if (fare < 0.0) return false
-        val trip = if (parsedFull.fare >= 0.0) parsedFull else parsedFull.copy(fare = fare)
-        val tripKey = "BharatTaxi:${trip.fare.toInt()}:${trip.pickupKm}:${trip.tripKm}"
-        if (!TurboRuntime.shouldAccept(pkg, trip.fare, trip.pickupKm, trip.airport, trip.longTrip, trip.surge, trip.displayedFarePerKm)) {
-            val minRequired = TurboRuntime.minFareFor(pkg).toInt()
-            val reason = "Below minimum fare (₹${trip.fare.toInt()} < ₹$minRequired)"
-            TurboRuntime.observeTrip(pkg, trip.fare, true, "Offer ₹${trip.fare.toInt()} skipped ($reason)")
-            RideStore.get(this).recordOffer("BharatTaxi", trip, "SKIPPED", reason)
-            return true
+        val scan = scanRoot(root)
+        var trip = RideParser.parse(scan.texts, acceptWords)
+        if (trip.fare < 0.0) {
+            val fastFare = fastExtractFare(root)
+            if (fastFare >= 0.0) trip = trip.copy(fare = fastFare)
         }
-        if (!TurboRuntime.tryClaimTrip(pkg, trip.fare, trip.pickupKm, trip.displayedFarePerKm)) return true
-        executeAccept(btn, "BharatTaxi", pkg, tripKey, trip, startedNs)
-        return true
+        if (trip.fare < 0.0) return null
+        return evaluateAndActOnOffer("BharatTaxi", pkg, scan, trip, btn, acceptWords, startedNs)
     }
 
     private fun olaPoll(pkg: String, startedNs: Long, startedMs: Long = SystemClock.uptimeMillis()) {
@@ -1844,22 +1857,87 @@ open class TripAccessibilityService : AccessibilityService() {
         }, 8L)
     }
 
+    private fun handleSensitiveAppForeground() {
+        val canToggleOs = checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (canToggleOs) {
+            TurboRuntime.lastError = "Accessibility paused for UPI/Banking safety"
+            TurboForegroundService.notifyUpiPaused(this)
+            disableSelf()
+        } else if (!TurboRuntime.upiSafetyPaused) {
+            TurboRuntime.upiSafetyPaused = true
+            TurboRuntime.lastError = "Paused for UPI/Banking safety (auto-resumes on exit)"
+            FloatingOverlayController.setTargetDriverAppForeground(false)
+            TurboForegroundService.refreshEnhanced(this)
+        }
+    }
+
+    private fun clearUpiSafetyPause() {
+        if (!TurboRuntime.upiSafetyPaused) return
+        TurboRuntime.upiSafetyPaused = false
+        if (TurboRuntime.lastError.startsWith("Paused for UPI")) {
+            TurboRuntime.lastError = ""
+        }
+        TurboForegroundService.refreshEnhanced(this)
+    }
+
     companion object {
         @Volatile private var instance: TripAccessibilityService? = null
 
         internal val UPI_PACKAGES = setOf(
             "com.google.android.apps.nbu.paisa.user",
             "com.phonepe.app",
+            "com.phonepe.app.business",
             "net.one97.paytm",
+            "com.paytm.business",
             "in.org.npci.upiapp",
             "com.dreamplug.androidapp",
             "com.csam.icici.bank.imobile",
             "com.sbi.lotusintouch",
+            "com.sbi.SBIFreedomPlus",
             "com.axis.mobile",
+            "com.snapwork.hdfc",
             "com.hdfc.payzapp",
+            "com.msf.kbank.mobile",
+            "com.kotak811mobilebankingapp.instan",
+            "com.bankofbaroda.mconnect",
+            "com.fss.pnbpsp",
+            "com.canarabank.mobility",
+            "com.uboi.vyom",
+            "com.indusind.indie",
+            "com.idfcfirstbank.optimus",
+            "com.fedmobile",
+            "com.yesbank",
+            "com.rblbank.mobank",
             "com.mobikwik_new",
-            "com.freecharge.android"
+            "com.freecharge.android",
+            "in.amazon.mShop.android.shopping",
+            "com.jio.myjio",
+            "indwin.c3.shareapp",
+            "com.fampay.in",
+            "money.jupiter",
+            "com.epifi.paisa",
+            "com.naviapp",
+            "money.super.payments",
+            "com.myairtelapp",
+            "org.altruist.BajajExperia"
         )
+
+        private val SENSITIVE_KEYWORDS = arrayOf(
+            "upi", "bank", "banking", "yono", "imobile", "payzapp", "kotak",
+            "bhim", "phonepe", "paytm", "cred", "fampay", "jupiter", "epifi",
+            "vyom", "fedmobile", "mobikwik", "freecharge"
+        )
+
+        fun isSensitivePaymentOrBankingApp(pkg: String?): Boolean {
+            if (pkg.isNullOrBlank()) return false
+            if (pkg in UPI_PACKAGES) return true
+            val lower = pkg.lowercase(Locale.ROOT)
+            if (lower == "com.android.systemui" || DriverApps.nameOf(lower) != null || lower.contains("ridehelper")) {
+                return false
+            }
+            return SENSITIVE_KEYWORDS.any { lower.contains(it) }
+        }
 
         fun refreshPill(context: Context) {
             FloatingOverlayController.refreshNow()
@@ -1867,6 +1945,18 @@ open class TripAccessibilityService : AccessibilityService() {
 
         fun clearOverlayForTap(x: Int, y: Int) {
             FloatingOverlayController.clearForTap(x, y)
+        }
+
+        fun requestImmediateScan(pkg: String) {
+            val svc = instance ?: return
+            if (!TurboRuntime.enabled || TurboRuntime.pause || !TurboRuntime.isTarget(pkg)) return
+            svc.engHandler.post {
+                val app = svc.resolveApp(pkg) ?: return@post
+                val roots = svc.collectRoots(pkg, null)
+                if (roots.isNotEmpty()) {
+                    svc.scanWindowAndAct(app, pkg, roots, System.nanoTime())
+                }
+            }
         }
     }
 }

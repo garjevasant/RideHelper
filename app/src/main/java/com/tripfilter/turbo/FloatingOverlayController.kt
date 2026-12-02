@@ -13,6 +13,7 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -26,7 +27,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.hypot
@@ -134,6 +138,8 @@ class FloatingOverlayController(private val ctx: Context) {
     private var anim: ValueAnimator? = null
     private var lastToast: Toast? = null
     private var acceptedBadgeUntil = 0L
+    private var popupView: View? = null
+    private var dismissPopupRunnable: Runnable? = null
 
     @Volatile private var gx0 = 0
     @Volatile private var gy0 = 0
@@ -148,6 +154,7 @@ class FloatingOverlayController(private val ctx: Context) {
 
     fun onServiceDetached() {
         ui.post {
+            dismissPopupInternal()
             removeViewInternal()
             if (current === this) current = null
         }
@@ -158,8 +165,146 @@ class FloatingOverlayController(private val ctx: Context) {
         SoundChime.playAccepted()
         ui.post {
             update()
-            if (added) toast("Ride accepted. Tap icon to pause.")
         }
+    }
+
+    fun showAcceptedPopup(
+        appLabel: String,
+        fare: Double,
+        pickupKm: Double,
+        tripKm: Double,
+        speedMs: Long
+    ) {
+        ui.post {
+            showAcceptedPopupInternal(appLabel, fare, pickupKm, tripKm, speedMs)
+        }
+    }
+
+    private fun showAcceptedPopupInternal(
+        appLabel: String,
+        fare: Double,
+        pickupKm: Double,
+        tripKm: Double,
+        speedMs: Long
+    ) {
+        val manager = wm ?: return
+        dismissPopupInternal()
+
+        val card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16f), px(14f), px(16f), px(14f))
+            elevation = px(12f).toFloat()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = px(20f).toFloat()
+                setColor(0xF50B2419.toInt())
+                setStroke(px(2f), 0xFF22C55E.toInt())
+            }
+        }
+
+        val badgeSize = px(44f)
+        val badge = TextView(ctx).apply {
+            text = "✓"
+            textSize = 20f
+            setTextColor(0xFFFFFFFF.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF16A34A.toInt())
+            }
+        }
+        card.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
+            marginEnd = px(14f)
+        })
+
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val tag = TextView(ctx).apply {
+            text = "TRIP CONFIRMED · ${appLabel.uppercase(Locale.ROOT)}"
+            textSize = 11f
+            setTextColor(0xFF4ADE80.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.06f
+        }
+        val headline = TextView(ctx).apply {
+            text = if (fare > 0.0) "Trip Accepted! ₹${fare.toInt()}" else "Trip Accepted!"
+            textSize = 18f
+            setTextColor(0xFFFFFFFF.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val parts = ArrayList<String>(3)
+        if (pickupKm >= 0.0) parts.add("${String.format(Locale.US, "%.1f", pickupKm)} km pickup")
+        if (tripKm > 0.0) parts.add("${String.format(Locale.US, "%.1f", tripKm)} km trip")
+        if (speedMs > 0L) parts.add("${speedMs}ms")
+        val subText = parts.joinToString(" · ").ifEmpty { "Confirmed on screen · Saved to Rides" }
+        val sub = TextView(ctx).apply {
+            text = subText
+            textSize = 12f
+            setTextColor(0xFFCBD5E1.toInt())
+        }
+        col.addView(tag)
+        col.addView(headline)
+        col.addView(sub)
+        card.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val closeHint = TextView(ctx).apply {
+            text = "✕"
+            textSize = 14f
+            setTextColor(0xFF94A3B8.toInt())
+            setPadding(px(8f), px(4f), px(2f), px(4f))
+        }
+        card.addView(closeHint)
+
+        card.setOnClickListener { dismissPopupAnimated() }
+
+        val dm = screenMetrics()
+        val maxWidth = minOf(dm.widthPixels - px(28f), px(420f))
+        val params = WindowManager.LayoutParams(
+            maxWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = px(56f)
+        }
+
+        val ok = runCatching {
+            manager.addView(card, params)
+            popupView = card
+            card.alpha = 0f
+            card.translationY = -px(28f).toFloat()
+            card.animate().alpha(1f).translationY(0f).setDuration(240L).start()
+            true
+        }.getOrDefault(false)
+
+        if (ok) {
+            val r = Runnable { dismissPopupAnimated() }
+            dismissPopupRunnable = r
+            ui.postDelayed(r, 4500L)
+        }
+    }
+
+    private fun dismissPopupAnimated() {
+        val v = popupView ?: return
+        dismissPopupRunnable?.let { ui.removeCallbacks(it) }
+        dismissPopupRunnable = null
+        v.animate().alpha(0f).translationY(-px(24f).toFloat()).setDuration(180L).withEndAction {
+            dismissPopupInternal()
+        }.start()
+    }
+
+    private fun dismissPopupInternal() {
+        dismissPopupRunnable?.let { ui.removeCallbacks(it) }
+        dismissPopupRunnable = null
+        val v = popupView ?: return
+        popupView = null
+        runCatching { wm?.removeViewImmediate(v) }
     }
 
     fun refresh() {
@@ -533,6 +678,16 @@ class FloatingOverlayController(private val ctx: Context) {
 
         fun notifyRideAccepted() {
             current?.notifyAccepted()
+        }
+
+        fun showRideAcceptedPopup(
+            appLabel: String,
+            fare: Double,
+            pickupKm: Double,
+            tripKm: Double,
+            speedMs: Long
+        ) {
+            current?.showAcceptedPopup(appLabel, fare, pickupKm, tripKm, speedMs)
         }
 
         fun clearForTap(x: Int, y: Int) {

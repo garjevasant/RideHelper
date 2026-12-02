@@ -20,7 +20,7 @@ open class TripNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (!TurboRuntime.enabled || TurboRuntime.pause || !TurboRuntime.isTarget(sbn.packageName)) return
+        if (!TurboRuntime.enabled || TurboRuntime.pause || TurboRuntime.upiSafetyPaused || !TurboRuntime.isTarget(sbn.packageName)) return
         val extras = sbn.notification.extras ?: return
         val lines = listOf(
             Notification.EXTRA_TITLE,
@@ -75,6 +75,8 @@ open class TripNotificationService : NotificationListenerService() {
             }
         }
         if (!acceptSent) {
+            // Wake AccessibilityService immediately so the incoming card is filtered & acted on with 0ms wait.
+            TripAccessibilityService.requestImmediateScan(sbn.packageName)
             // A content intent only opens the offer; AccessibilityService handles clicking Accept.
             runCatching { sbn.notification.contentIntent?.send() }
         }

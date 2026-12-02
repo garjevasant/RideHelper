@@ -1317,7 +1317,13 @@ class MainActivity : AppCompatActivity() {
     private fun openAccessibility() = startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     private fun openNotificationAccess() = startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
     private fun openOverlay() = startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-    private fun openBatterySettings() = startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    private fun openBatterySettings() {
+        if (isIgnoringBatteryOptimizations()) {
+            StartupPermissions.openOemAutostartOrBatterySettings(this)
+        } else {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }
+    }
 
     private fun openAboutPhone() {
         runCatching { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }

@@ -41,6 +41,7 @@ object TurboRuntime {
     @Volatile var perAppFareRulesCustom = false
     @Volatile var clickDelayMs = 0L
     @Volatile var pause = false
+    @Volatile var upiSafetyPaused = false
     @Volatile var targetOla = true
     @Volatile var targetUber = true
     @Volatile var targetRapido = true
@@ -166,6 +167,13 @@ object TurboRuntime {
             lastTripKey.set(key)
             return true
         }
+    }
+
+    /** Clears the recent trip claim lock when an offer is lost so back-to-back same-fare trips are not blocked. */
+    @Synchronized
+    fun clearTripClaim() {
+        lastTripKey.set(0L)
+        lastTripAt.set(0L)
     }
 
     fun armPendingAcceptance(packageName: String, fare: Double, pickupKm: Double, farePerKm: Double, clickMs: Long,

@@ -1,0 +1,77 @@
+package com.vasant.cab
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import java.util.Locale
+
+/** Speaks a clear voice announcement when a ride is confirmed/accepted. */
+class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInitListener {
+    private var tts: TextToSpeech? = null
+    @Volatile private var ready = false
+    @Volatile private var pending: String? = null
+
+    init {
+        runCatching { tts = TextToSpeech(context.applicationContext, this) }
+    }
+
+    override fun onInit(status: Int) {
+        val engine = tts
+        if (status != TextToSpeech.SUCCESS || engine == null) {
+            tts = null
+            return
+        }
+        runCatching {
+            val langRes = engine.setLanguage(Locale("en", "IN"))
+            if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.setLanguage(Locale.US)
+            }
+            val bestVoice: Voice? = engine.voices
+                ?.filter { v ->
+                    v.locale?.language == "en" &&
+                        v.name.lowercase(Locale.ROOT).let { n -> n.contains("female") && !n.contains("male ") }
+                }
+                ?.sortedByDescending { if (it.locale?.country == "IN") 1 else 0 }
+                ?.firstOrNull()
+            if (bestVoice != null) {
+                engine.voice = bestVoice
+            }
+            engine.setPitch(1.12f)
+            engine.setSpeechRate(0.98f)
+            ready = true
+            pending?.let { text ->
+                pending = null
+                say(text)
+            }
+        }
+    }
+
+    fun announceAccepted(appLabel: String, fare: Double) {
+        val msg = if (fare > 0.0) {
+            "Trip confirmed! $appLabel ${fare.toInt()} rupees"
+        } else {
+            "Trip confirmed! $appLabel"
+        }
+        say(msg)
+    }
+
+    fun say(text: String) {
+        val engine = tts ?: return
+        if (!ready) {
+            pending = text
+            return
+        }
+        runCatching {
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "rh-trip-accepted")
+        }
+    }
+
+    companion object {
+        @Volatile private var instance: VoiceAnnouncer? = null
+
+        fun get(context: Context): VoiceAnnouncer =
+            instance ?: synchronized(this) {
+                instance ?: VoiceAnnouncer(context.applicationContext).also { instance = it }
+            }
+    }
+}

@@ -161,6 +161,46 @@ class RideStore private constructor(context: Context) :
         }
     }
 
+    private fun todayStartMillis(): Long = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    @Synchronized
+    fun listTodayAccepted(limit: Int = 200): List<RideEntry> {
+        val todayStart = todayStartMillis()
+        writableDatabase.delete("rides", "state!='ACCEPTED' AND ts<?", arrayOf(todayStart.toString()))
+        val rows = ArrayList<RideEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id,ts,app,fare,fpk,pkm,tkm,pmin,tmin,paddr,daddr,state,reason,speed_ms FROM rides WHERE state='ACCEPTED' AND ts>=? ORDER BY id DESC LIMIT ?",
+            arrayOf(todayStart.toString(), limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                rows.add(
+                    RideEntry(
+                        id = c.getLong(0),
+                        ts = c.getLong(1),
+                        app = c.getString(2),
+                        fare = c.getDouble(3),
+                        farePerKm = c.getDouble(4),
+                        pickupKm = c.getDouble(5),
+                        tripKm = c.getDouble(6),
+                        pickupMin = c.getInt(7),
+                        tripMin = c.getInt(8),
+                        pickupAddr = c.getString(9),
+                        dropAddr = c.getString(10),
+                        state = c.getString(11),
+                        reason = c.getString(12),
+                        speedMs = c.getLong(13)
+                    )
+                )
+            }
+        }
+        return rows
+    }
+
     @Synchronized
     fun list(limit: Int = 200): List<RideEntry> {
         val rows = ArrayList<RideEntry>()

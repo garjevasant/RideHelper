@@ -43,6 +43,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityMainBinding
     private val historyAdapter = RideHistoryAdapter()
+    private var selectedHistoryApp: String = "ALL"
+    private var cachedTodayAccepted: List<RideEntry> = emptyList()
     private val adminIo = Executors.newSingleThreadExecutor()
     private var permissionDialogShown = false
     private var guidingPermissions = false
@@ -242,6 +244,7 @@ class MainActivity : AppCompatActivity() {
 
         b.historyLogs.layoutManager = LinearLayoutManager(this)
         b.historyLogs.adapter = historyAdapter
+        setupHistoryControls()
 
         setupLanguageSelector()
 
@@ -1503,7 +1506,76 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshRevenueAndHistory(allRides: List<RideEntry>) {
+    private fun setupHistoryControls() {
+        val tabs = listOf(
+            "ALL" to b.historyFilterAll,
+            "Ola" to b.historyFilterOla,
+            "Uber" to b.historyFilterUber,
+            "Rapido" to b.historyFilterRapido,
+            "BharatTaxi" to b.historyFilterBharat
+        )
+        tabs.forEach { (key, view) ->
+            view.setOnClickListener {
+                selectedHistoryApp = key
+                applyHistoryFilter(cachedTodayAccepted)
+            }
+        }
+        b.clearHistoryBtn.setOnClickListener {
+            if (cachedTodayAccepted.isEmpty()) {
+                Toast.makeText(this, "No rides to clear", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Clear today's rides?")
+                .setMessage("This will clear today's accepted rides from your Rides tab.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Clear") { _, _ ->
+                    RideStore.get(this).clear()
+                    refreshLogs()
+                    Toast.makeText(this, "Today's rides cleared", Toast.LENGTH_SHORT).show()
+                }
+                .show()
+        }
+    }
+
+    private fun applyHistoryFilter(todayAccepted: List<RideEntry>) {
+        cachedTodayAccepted = todayAccepted
+        val olaCount = todayAccepted.count { it.app.equals("Ola", ignoreCase = true) }
+        val uberCount = todayAccepted.count { it.app.equals("Uber", ignoreCase = true) }
+        val rapidoCount = todayAccepted.count { it.app.equals("Rapido", ignoreCase = true) }
+        val bharatCount = todayAccepted.count { it.app.equals("BharatTaxi", ignoreCase = true) }
+
+        b.historyFilterAll.text = "All (${todayAccepted.size})"
+        b.historyFilterOla.text = "Ola ($olaCount)"
+        b.historyFilterUber.text = "Uber ($uberCount)"
+        b.historyFilterRapido.text = "Rapido ($rapidoCount)"
+        b.historyFilterBharat.text = "BharatTaxi ($bharatCount)"
+
+        val tabs = listOf(
+            "ALL" to b.historyFilterAll,
+            "Ola" to b.historyFilterOla,
+            "Uber" to b.historyFilterUber,
+            "Rapido" to b.historyFilterRapido,
+            "BharatTaxi" to b.historyFilterBharat
+        )
+        tabs.forEach { (key, view) ->
+            val active = selectedHistoryApp == key
+            view.setTextColor(if (active) 0xFFFFFFFF.toInt() else 0xFF94A3B8.toInt())
+            view.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (active) 0xFF2563EB.toInt() else 0xFF1E293B.toInt()
+            )
+        }
+
+        val filtered = if (selectedHistoryApp == "ALL") {
+            todayAccepted
+        } else {
+            todayAccepted.filter { it.app.equals(selectedHistoryApp, ignoreCase = true) }
+        }
+        historyAdapter.replace(filtered)
+        b.emptyHistoryText.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun refreshRevenueAndHistory(todayAccepted: List<RideEntry>) {
         val sum = RideStore.get(this).summary()
         fun money(value: Double) = String.format(Locale.US, "₹%.0f", value)
         b.revenueToday.text = money(sum.todayEarned)
@@ -1523,20 +1595,19 @@ class MainActivity : AppCompatActivity() {
         } else {
             ""
         }
-        val latestAccepted = allRides.firstOrNull { it.state == "ACCEPTED" }
+        val latestAccepted = todayAccepted.firstOrNull()
         val latestLine = latestAccepted?.let {
             "Latest confirmed: ${it.app} • ${money(it.fare)} • ${it.pickupAddr ?: "Pickup"} → ${it.dropAddr ?: "Drop"}"
-        } ?: "Only driver-app confirmed bookings count toward revenue; all requests appear in Rides tab."
+        } ?: "Only driver-app confirmed bookings count toward revenue."
         b.revenueLatest.text = if (breakdownLine.isNotEmpty()) "$breakdownLine\n$latestLine" else latestLine
 
-        historyAdapter.replace(allRides)
-        b.emptyHistoryText.visibility = if (allRides.isEmpty()) View.VISIBLE else View.GONE
+        applyHistoryFilter(todayAccepted)
     }
 
     private fun refreshLogs() {
-        val allRides = RideStore.get(this).list(200)
+        val todayAccepted = RideStore.get(this).listTodayAccepted(200)
         if (::b.isInitialized) {
-            refreshRevenueAndHistory(allRides)
+            refreshRevenueAndHistory(todayAccepted)
         }
     }
 

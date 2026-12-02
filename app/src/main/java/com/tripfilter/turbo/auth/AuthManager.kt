@@ -669,11 +669,11 @@ object FirebaseUserRepo {
         val all = mutableListOf<BookingSummary>()
         var pageToken = ""
         return try {
-            for (page in 0 until 10) {
+            for (page in 0 until 50) {
                 val urlStr = if (pageToken.isBlank()) {
-                    "$BOOKINGS_URL?pageSize=300"
+                    "$BOOKINGS_URL?pageSize=300&orderBy=bookedAt%20desc"
                 } else {
-                    "$BOOKINGS_URL?pageSize=300&pageToken=${java.net.URLEncoder.encode(pageToken, "UTF-8")}"
+                    "$BOOKINGS_URL?pageSize=300&orderBy=bookedAt%20desc&pageToken=${java.net.URLEncoder.encode(pageToken, "UTF-8")}"
                 }
                 val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"; connectTimeout = 10_000; readTimeout = 10_000

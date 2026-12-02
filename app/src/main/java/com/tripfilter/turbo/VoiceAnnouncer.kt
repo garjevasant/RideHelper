@@ -12,6 +12,8 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
     private var tts: TextToSpeech? = null
     @Volatile private var ready = false
     @Volatile private var pending: String? = null
+    @Volatile private var lastAnnouncedKey = ""
+    @Volatile private var lastAnnouncedAt = 0L
 
     init {
         runCatching { tts = TextToSpeech(appContext, this) }
@@ -60,6 +62,11 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
 
     fun announceAccepted(appLabel: String, fare: Double) {
         if (isOnPhoneCall()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val key = "${appLabel.lowercase(Locale.ROOT)}:${fare.toInt()}"
+        if (key == lastAnnouncedKey && now - lastAnnouncedAt < 15_000L) return
+        lastAnnouncedKey = key
+        lastAnnouncedAt = now
         val msg = if (fare > 0.0) {
             "Trip confirmed! $appLabel ${fare.toInt()} rupees"
         } else {

@@ -1,0 +1,194 @@
+package com.vasant.cab
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import android.view.Display
+import androidx.annotation.RequiresApi
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Android 11+ AccessibilityService.takeScreenshot + ML Kit OCR fallback.
+ * Used only when a driver app hides fare or Accept button text from the Accessibility tree.
+ */
+object CardOcrFallback {
+    private const val TAG = "CardOcr"
+    private const val MIN_GAP_MS = 450L
+
+    data class OcrLine(val text: String, val box: Rect)
+    data class OcrMatch(
+        val trip: RideParser.Trip,
+        val texts: List<String>,
+        val acceptRect: Rect
+    )
+
+    private val busy = AtomicBoolean(false)
+    @Volatile private var lastShotAtMs = 0L
+    private val ocrExec = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "TurboOcr").apply { isDaemon = true }
+    }
+    private val latinClient: TextRecognizer by lazy {
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+    private val devaClient: TextRecognizer by lazy {
+        TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+    }
+
+    fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+    fun tryScanAsync(
+        service: AccessibilityService,
+        acceptWords: Array<String>,
+        screenHeight: Int,
+        onResult: (OcrMatch?) -> Unit
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastShotAtMs < MIN_GAP_MS) return
+        if (!busy.compareAndSet(false, true)) return
+        lastShotAtMs = now
+        takeAndRecognize(service, acceptWords, screenHeight, onResult)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun takeAndRecognize(
+        service: AccessibilityService,
+        acceptWords: Array<String>,
+        screenHeight: Int,
+        onResult: (OcrMatch?) -> Unit
+    ) {
+        try {
+            service.takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                ocrExec,
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                        var hwBitmap: Bitmap? = null
+                        var swBitmap: Bitmap? = null
+                        try {
+                            val buffer = screenshot.hardwareBuffer
+                            val colorSpace = screenshot.colorSpace
+                            hwBitmap = Bitmap.wrapHardwareBuffer(buffer, colorSpace)
+                            buffer.close()
+                            val src = hwBitmap ?: run {
+                                onResult(null)
+                                return
+                            }
+                            swBitmap = src.copy(Bitmap.Config.ARGB_8888, false) ?: run {
+                                onResult(null)
+                                return
+                            }
+                            val match = recognizeFromBitmap(swBitmap, acceptWords, screenHeight)
+                            onResult(match)
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "OCR processing failed: ${t.javaClass.simpleName}")
+                            onResult(null)
+                        } finally {
+                            runCatching { swBitmap?.recycle() }
+                            runCatching { hwBitmap?.recycle() }
+                            busy.set(false)
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        busy.set(false)
+                        onResult(null)
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            busy.set(false)
+            Log.w(TAG, "takeScreenshot failed: ${t.javaClass.simpleName}")
+            onResult(null)
+        }
+    }
+
+    private fun recognizeFromBitmap(
+        bitmap: Bitmap,
+        acceptWords: Array<String>,
+        screenHeight: Int
+    ): OcrMatch? {
+        val image = InputImage.fromBitmap(bitmap, 0)
+        val lines = ArrayList<OcrLine>(32)
+        runCatching {
+            val latinRes = Tasks.await(latinClient.process(image), 900L, TimeUnit.MILLISECONDS)
+            collectLines(latinRes, lines)
+        }
+        var match = parseOcrLines(lines, acceptWords, screenHeight)
+        if (match == null) {
+            runCatching {
+                val devaRes = Tasks.await(devaClient.process(image), 900L, TimeUnit.MILLISECONDS)
+                collectLines(devaRes, lines)
+            }
+            match = parseOcrLines(lines, acceptWords, screenHeight)
+        }
+        return match
+    }
+
+    private fun collectLines(result: Text, out: MutableList<OcrLine>) {
+        for (block in result.textBlocks) {
+            for (line in block.lines) {
+                val box = line.boundingBox ?: continue
+                val txt = line.text.trim()
+                if (txt.isNotEmpty() && !box.isEmpty) {
+                    out.add(OcrLine(txt, box))
+                }
+            }
+        }
+    }
+
+    internal fun parseOcrLines(
+        rawLines: List<OcrLine>,
+        acceptWords: Array<String>,
+        screenHeight: Int
+    ): OcrMatch? {
+        if (rawLines.isEmpty()) return null
+        val sorted = rawLines.sortedWith(compareBy<OcrLine> { it.box.centerY() }.thenBy { it.box.left })
+        val texts = sorted.map { it.text }
+        val trip = RideParser.parse(texts, acceptWords)
+        if (trip.fare < 0.0) return null
+
+        val acceptLine = pickAcceptLine(sorted, acceptWords, screenHeight) ?: return null
+        return OcrMatch(trip, texts, acceptLine.box)
+    }
+
+    private fun pickAcceptLine(
+        lines: List<OcrLine>,
+        acceptWords: Array<String>,
+        screenHeight: Int
+    ): OcrLine? {
+        val minTop = (screenHeight * 0.25f).toInt()
+        var best: OcrLine? = null
+        var bestScore = Int.MIN_VALUE
+        for (line in lines) {
+            val txt = line.text.trim()
+            if (txt.length > 32) continue
+            if (ButtonText.isDecline(txt) || OutcomeText.isPending(txt)) continue
+            if (!ButtonText.isAccept(txt, acceptWords)) continue
+            val lower = txt.lowercase(Locale.ROOT)
+            if (lower.contains("terms") || lower.contains("policy")) continue
+            var score = 0
+            if (line.box.top >= minTop) score += 50
+            if (line.box.centerY() >= (screenHeight * 0.50f).toInt()) score += 30
+            if (txt.length <= 16) score += 20
+            if (score > bestScore) {
+                bestScore = score
+                best = line
+            }
+        }
+        return best
+    }
+}

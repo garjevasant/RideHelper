@@ -73,6 +73,8 @@ internal object SysSettings {
 object HelperTap {
     @Volatile private var ctx: Context? = null
     @Volatile private var ready = false
+    @Volatile private var injectBroken = false
+    @Volatile private var touchVerified = false
     @Volatile private var version = 0
     @Volatile private var injectPath = ""
     @Volatile private var lastHeard = 0L
@@ -92,11 +94,16 @@ object HelperTap {
         Helper.init(context)
     }
 
-    fun available(): Boolean = ready
-    fun fastReady(): Boolean = ready
+    fun available(): Boolean = ready && !injectBroken && injectPath != "none"
+    fun fastReady(): Boolean = available()
+    fun isTouchVerified(): Boolean = available() && touchVerified
     fun version(): Int = version
     fun injectPath(): String = injectPath
-    fun why(): String = if (ready) "ok" else Helper.reason()
+    fun why(): String = when {
+        injectBroken || (ready && injectPath == "none") -> "Touch injection blocked by device"
+        ready -> "ok"
+        else -> Helper.reason()
+    }
 
     fun warm() {
         val app = ctx ?: return
@@ -187,6 +194,8 @@ object HelperTap {
                 out = outStream
                 version = okParts.getOrNull(1)?.toIntOrNull() ?: 0
                 injectPath = okParts.getOrNull(3).orEmpty()
+                injectBroken = injectPath == "none"
+                touchVerified = false
                 lastHeard = System.currentTimeMillis()
                 pingAt = 0L
                 ready = true
@@ -211,6 +220,12 @@ object HelperTap {
                         reply = line
                         replyLock.notifyAll()
                     }
+                } else if (line.startsWith("OK touch injected") || line.startsWith("OK fast tap injected")) {
+                    touchVerified = true
+                } else if (line.startsWith("ERR inject") || line.startsWith("ERR input tap")) {
+                    injectBroken = true
+                    touchVerified = false
+                    Log.w("ServiceHelper", "TapDaemon blocked, switching to Accessibility tap: $line")
                 } else if (line.startsWith("ERR") || line.startsWith("WARN")) {
                     Log.w("ServiceHelper", line)
                 }

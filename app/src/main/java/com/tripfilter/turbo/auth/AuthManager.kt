@@ -591,8 +591,75 @@ object FirebaseUserRepo {
     fun syncPendingBookings(context: Context, entries: List<com.vasant.cab.RideEntry>) {
         if (!AuthSession.isLoggedIn(context) || AuthSession.isSuperAdmin(context)) return
         for (entry in entries) {
-            if (entry.state == "ACCEPTED" && entry.fare > 0.0 && entry.id > 0L) {
+            if (entry.state == "ACCEPTED" && entry.fare > 0.0 && entry.id > 0L &&
+                entry.reason != "Synced from Firebase"
+            ) {
                 publishConfirmedBooking(context, entry.id, entry.app, entry.fare, entry.ts)
+            }
+        }
+    }
+
+    /** Restores this driver's confirmed bookings from Firestore so revenue survives uninstall/clear-data. */
+    fun fetchDriverBookings(context: Context, onComplete: (List<BookingSummary>) -> Unit) {
+        val email = AuthValidator.normalizeEmail(AuthSession.email(context))
+        if (!AuthSession.isLoggedIn(context) || email.isBlank() || AuthValidator.isSuperAdmin(email)) {
+            onComplete(emptyList())
+            return
+        }
+        freshIdToken { token ->
+            if (token.isNullOrBlank()) {
+                onComplete(emptyList())
+                return@freshIdToken
+            }
+            bookingIo.execute {
+                val out = ArrayList<BookingSummary>()
+                val queryUrl = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents:runQuery"
+                val payload = JSONObject().put(
+                    "structuredQuery",
+                    JSONObject()
+                        .put("from", org.json.JSONArray().put(JSONObject().put("collectionId", "bookings")))
+                        .put(
+                            "where",
+                            JSONObject().put(
+                                "fieldFilter",
+                                JSONObject()
+                                    .put("field", JSONObject().put("fieldPath", "driverEmail"))
+                                    .put("op", "EQUAL")
+                                    .put("value", strField(email))
+                            )
+                        )
+                ).toString()
+                val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 10_000
+                    readTimeout = 10_000
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
+                try {
+                    conn.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
+                    if (conn.responseCode in 200..299) {
+                        val arr = org.json.JSONArray(readBody(conn.inputStream))
+                        for (i in 0 until arr.length()) {
+                            val doc = arr.optJSONObject(i)?.optJSONObject("document") ?: continue
+                            val f = doc.optJSONObject("fields") ?: JSONObject()
+                            fun string(name: String) = f.optJSONObject(name)?.optString("stringValue", "").orEmpty()
+                            val bookedAt = f.optJSONObject("bookedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L
+                            val fareField = f.optJSONObject("fare") ?: JSONObject()
+                            val fare = fareField.optString("doubleValue").toDoubleOrNull()
+                                ?: fareField.optString("integerValue").toDoubleOrNull() ?: 0.0
+                            val id = doc.optString("name").substringAfterLast('/')
+                            if (bookedAt > 0L && fare >= 0.0) {
+                                out.add(BookingSummary(id, string("driverEmail"), string("app"), fare, bookedAt))
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    conn.disconnect()
+                }
+                onComplete(out)
             }
         }
     }

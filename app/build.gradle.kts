@@ -19,8 +19,8 @@ android {
         applicationId = "com.vasant.ridehelper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 72
-        versionName = "4.2.0.39"
+        versionCode = 73
+        versionName = "4.2.0.40"
     }
 
     buildFeatures { viewBinding = true }
@@ -41,8 +41,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // Uses keystore.properties when supplied; keeps local builds directly buildable otherwise.
             signingConfig = if (releasePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }

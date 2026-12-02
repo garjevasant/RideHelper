@@ -107,7 +107,7 @@ class RideStore private constructor(context: Context) :
             put("speed_ms", speedMs)
         }
         val id = writableDatabase.insert("rides", null, cv)
-        writableDatabase.execSQL("DELETE FROM rides WHERE id <= (SELECT MAX(id) - 500 FROM rides)")
+        writableDatabase.execSQL("DELETE FROM rides WHERE state!='ACCEPTED' AND id <= (SELECT MAX(id) - 500 FROM rides)")
         lastSig = sig
         lastSigId = id
         lastSigTs = now
@@ -254,6 +254,60 @@ class RideStore private constructor(context: Context) :
             totalConfirmedKm = totalKm,
             totalDetected = totalDetected
         )
+    }
+
+    /** Returns today's confirmed (ACCEPTED) earnings grouped by driver app. */
+    @Synchronized
+    fun todayBreakdownByApp(): Map<String, Double> {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val out = LinkedHashMap<String, Double>()
+        readableDatabase.rawQuery(
+            "SELECT app, IFNULL(SUM(fare),0) FROM rides WHERE state='ACCEPTED' AND ts>=? GROUP BY app ORDER BY SUM(fare) DESC",
+            arrayOf(cal.timeInMillis.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val appName = c.getString(0)?.ifBlank { "Ride" } ?: "Ride"
+                val earned = c.getDouble(1)
+                if (earned > 0.0) {
+                    out[appName] = (out[appName] ?: 0.0) + earned
+                }
+            }
+        }
+        return out
+    }
+
+    /** Inserts any cloud-synced confirmed bookings missing locally so revenue persists across reinstalls. */
+    @Synchronized
+    fun restoreCloudBookings(bookings: List<FirebaseUserRepo.BookingSummary>): Int {
+        if (bookings.isEmpty()) return 0
+        var inserted = 0
+        val db = writableDatabase
+        for (b in bookings) {
+            if (b.bookedAt <= 0L || b.fare < 0.0) continue
+            val minTs = b.bookedAt - 2_000L
+            val maxTs = b.bookedAt + 2_000L
+            val exists = db.rawQuery(
+                "SELECT 1 FROM rides WHERE state='ACCEPTED' AND ts BETWEEN ? AND ? AND ABS(fare - ?) < 0.01 LIMIT 1",
+                arrayOf(minTs.toString(), maxTs.toString(), b.fare.toString())
+            ).use { c -> c.moveToFirst() }
+            if (!exists) {
+                val cv = ContentValues().apply {
+                    put("ts", b.bookedAt)
+                    put("app", b.app.ifBlank { "Ride" })
+                    put("fare", b.fare)
+                    put("state", "ACCEPTED")
+                    put("reason", "Synced from Firebase")
+                    put("speed_ms", 0L)
+                }
+                if (db.insert("rides", null, cv) > 0L) inserted++
+            }
+        }
+        return inserted
     }
 
     @Synchronized

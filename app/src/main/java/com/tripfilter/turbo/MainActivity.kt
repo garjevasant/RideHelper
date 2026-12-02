@@ -91,6 +91,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!AppIntegrity.isTrusted(this)) {
+            TurboRuntime.enabled = false
+            Toast.makeText(this, "Modified app build detected. Please install official Ride Helper.", Toast.LENGTH_LONG).show()
+            finishAffinity()
+            return
+        }
         if (!AuthSession.isLoggedIn(this)) {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
@@ -155,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         b.bottomNav.selectedItemId = initialPage
         b.updateCardStatusPill.text = "v${AppUpdater.currentVersionName(this)}"
         checkAppUpdate(autoPrompt = true)
+        restoreCloudBookingsFromFirebase()
         StartupPermissions.requestOnFirstLaunch(this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -396,7 +403,7 @@ class MainActivity : AppCompatActivity() {
         }
         b.creditWhatsappButton.setOnClickListener {
             runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://whatsapp.com/channel/0029VbEOOM4GpLHOkjZ9uW1W")))
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://chat.whatsapp.com/DzNObXWXTRc2fui7bB9RRZ?s=cl&p=a&iam=2")))
             }.onFailure {
                 Toast.makeText(this, getString(R.string.toast_whatsapp_error), Toast.LENGTH_SHORT).show()
             }
@@ -1376,6 +1383,18 @@ class MainActivity : AppCompatActivity() {
         TripAccessibilityService.refreshPill(this)
     }
 
+    private fun restoreCloudBookingsFromFirebase() {
+        FirebaseUserRepo.fetchDriverBookings(this) { bookings ->
+            if (bookings.isEmpty()) return@fetchDriverBookings
+            val inserted = RideStore.get(this).restoreCloudBookings(bookings)
+            if (inserted > 0) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) refreshLogs()
+                }
+            }
+        }
+    }
+
     private fun refreshRevenueAndHistory(allRides: List<RideEntry>) {
         val sum = RideStore.get(this).summary()
         fun money(value: Double) = String.format(Locale.US, "₹%.0f", value)
@@ -1388,10 +1407,19 @@ class MainActivity : AppCompatActivity() {
             String.format(Locale.US, "%.1f", sum.totalConfirmedKm),
             sum.totalDetected
         )
+        val appBreakdown = RideStore.get(this).todayBreakdownByApp()
+        val breakdownLine = if (appBreakdown.isNotEmpty()) {
+            "Today by App: " + appBreakdown.entries.joinToString(" • ") { (appName, amt) ->
+                "$appName ${money(amt)}"
+            }
+        } else {
+            ""
+        }
         val latestAccepted = allRides.firstOrNull { it.state == "ACCEPTED" }
-        b.revenueLatest.text = latestAccepted?.let {
+        val latestLine = latestAccepted?.let {
             "Latest confirmed: ${it.app} • ${money(it.fare)} • ${it.pickupAddr ?: "Pickup"} → ${it.dropAddr ?: "Drop"}"
         } ?: "Only driver-app confirmed bookings count toward revenue; all requests appear in Rides tab."
+        b.revenueLatest.text = if (breakdownLine.isNotEmpty()) "$breakdownLine\n$latestLine" else latestLine
 
         historyAdapter.replace(allRides)
         b.emptyHistoryText.visibility = if (allRides.isEmpty()) View.VISIBLE else View.GONE

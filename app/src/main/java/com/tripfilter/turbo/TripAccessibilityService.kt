@@ -205,6 +205,11 @@ open class TripAccessibilityService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        if (!AppIntegrity.isTrusted(this)) {
+            TurboRuntime.enabled = false
+            disableSelf()
+            return
+        }
         instance = this
         instance = this
         runCatching { TurboRuntime.load(this) }

@@ -1,18 +1,20 @@
 package com.vasant.cab
 
 import android.content.Context
+import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import java.util.Locale
 
-/** Speaks a clear voice announcement when a ride is confirmed/accepted. */
+/** Speaks a clear voice announcement when a ride is confirmed/accepted (mutes during active calls). */
 class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInitListener {
+    private val appContext = context.applicationContext
     private var tts: TextToSpeech? = null
     @Volatile private var ready = false
     @Volatile private var pending: String? = null
 
     init {
-        runCatching { tts = TextToSpeech(context.applicationContext, this) }
+        runCatching { tts = TextToSpeech(appContext, this) }
     }
 
     override fun onInit(status: Int) {
@@ -46,7 +48,18 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
         }
     }
 
+    private fun isOnPhoneCall(): Boolean {
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return when (am.mode) {
+            AudioManager.MODE_IN_CALL,
+            AudioManager.MODE_IN_COMMUNICATION,
+            AudioManager.MODE_RINGTONE -> true
+            else -> false
+        }
+    }
+
     fun announceAccepted(appLabel: String, fare: Double) {
+        if (isOnPhoneCall()) return
         val msg = if (fare > 0.0) {
             "Trip confirmed! $appLabel ${fare.toInt()} rupees"
         } else {
@@ -56,6 +69,7 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
     }
 
     fun say(text: String) {
+        if (isOnPhoneCall()) return
         val engine = tts ?: return
         if (!ready) {
             pending = text

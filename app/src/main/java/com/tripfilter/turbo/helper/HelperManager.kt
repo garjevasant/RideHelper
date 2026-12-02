@@ -1068,15 +1068,29 @@ object Helper {
         val k = keys()
         var lastEx: Exception? = null
         val hosts = if (connectHost == "127.0.0.1") arrayOf("127.0.0.1") else arrayOf("127.0.0.1", connectHost)
-        for (p in ports) {
-            for (h in hosts) {
-                try {
-                    return AdbConnection.open(h, p, k, 8000)
-                } catch (nt: AdbConnection.NotTrusted) {
-                    throw nt
-                } catch (e: Exception) {
-                    lastEx = e
+        for (attempt in 0..1) {
+            if (attempt > 0) runCatching { Thread.sleep(500L) }
+            for (p in ports) {
+                for (h in hosts) {
+                    try {
+                        return AdbConnection.open(h, p, k, 8000)
+                    } catch (nt: AdbConnection.NotTrusted) {
+                        throw nt
+                    } catch (e: Exception) {
+                        lastEx = e
+                    }
                 }
+            }
+        }
+        // Fallback: mDNS or prop port can be stale right after pairing; scan localhost for live adbd TLS port.
+        val scanned = scanLocal()
+        if (scanned > 0 && scanned !in ports) {
+            try {
+                return AdbConnection.open("127.0.0.1", scanned, k, 8000)
+            } catch (nt: AdbConnection.NotTrusted) {
+                throw nt
+            } catch (e: Exception) {
+                lastEx = e
             }
         }
         throw lastEx ?: IllegalStateException("no ADB port")

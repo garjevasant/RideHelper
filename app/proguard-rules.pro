@@ -28,10 +28,8 @@
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
 
-# Keep TapDaemon (launched via app_process by Wireless ADB helper)
--keep class com.vasant.cab.helper.TapDaemon {
-    public static void main(java.lang.String[]);
-}
+# Keep Wireless ADB & TapDaemon helper stack intact under R8
+-keep class com.vasant.cab.helper.** { *; }
 
 # Keep ViewBinding classes
 -keepclassmembers class * implements androidx.viewbinding.ViewBinding {

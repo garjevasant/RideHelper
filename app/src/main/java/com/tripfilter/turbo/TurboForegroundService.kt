@@ -26,11 +26,16 @@ open class TurboForegroundService : Service() {
     private var lastAccountValidationAt = 0L
     @Volatile private var pausedForUpi = false
     @Volatile private var lastKnownForegroundPkg = ""
+    private var helperHealTick = 0
     private val expiryHandler = Handler(Looper.getMainLooper())
     private val upiCheckRunnable = object : Runnable {
         override fun run() {
             if (TurboRuntime.enabled) {
                 runCatching { checkForegroundUpiState() }
+            }
+            helperHealTick++
+            if (helperHealTick % 10 == 0 && Helper.paired() && !Helper.stopped() && !HelperTap.available() && Helper.wifi()) {
+                runCatching { Helper.kick(this@TurboForegroundService, "lost") }
             }
             expiryHandler.postDelayed(this, 1_500L)
         }
@@ -91,6 +96,7 @@ open class TurboForegroundService : Service() {
         expiryHandler.post(expiryCheck)
         expiryHandler.postDelayed(upiCheckRunnable, 1_500L)
         runCatching { HelperTap.init(this) }
+        runCatching { Helper.init(this) }
         TurboRuntime.foregroundRunning = true
         createChannel()
         val fgsOk = runCatching {

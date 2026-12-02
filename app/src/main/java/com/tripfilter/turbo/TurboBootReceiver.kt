@@ -8,7 +8,8 @@ import androidx.core.content.ContextCompat
 open class TurboBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         TurboRuntime.load(context)
-        if (!TurboRuntime.enabled) return
+        runCatching { Helper.init(context) }
+        if (!TurboRuntime.enabled && !Helper.paired()) return
         runCatching {
             ContextCompat.startForegroundService(context, Intent(context, com.core.helper.BackgroundKeepService::class.java))
         }

@@ -666,6 +666,7 @@ object Helper {
                     runCatching { adb.exec("pm grant ${ctx.packageName} ${SysSettings.WRITE_SECURE} 2>&1", 10_000) }
                 }
                 runCatching { adb.exec("appops set ${ctx.packageName} GET_USAGE_STATS allow 2>&1", 8_000) }
+                runCatching { adb.exec("appops set ${ctx.packageName} ACCESS_RESTRICTED_SETTINGS allow 2>&1", 6_000) }
                 if (!sp.getBoolean("noTimeout", false)) {
                     runCatching {
                         adb.exec("settings put global adb_allowed_connection_time 0", 6000)
@@ -831,6 +832,15 @@ object Helper {
                 setPhase("done", "Connected & Ready", "Wireless debugging connected. RideHelper is ready.")
                 endPairing("done", stopService = false)
                 HelperService.finish(ctx, 8000L)
+                main.post {
+                    runCatching {
+                        ctx.startActivity(
+                            Intent(ctx, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                .putExtra("open_tab", R.id.nav_home)
+                        )
+                    }
+                }
             } else {
                 Log.w("RideHelper", "Paired ok, helper not started yet: ${statusSummary()}")
                 setPhase("startfail", "Paired ✓ Helper not started", statusSummary())
@@ -1193,6 +1203,7 @@ open class HelperService : Service() {
         }
         if (!keep) nm(this).cancel(NOTE_ID)
         updateCodeBox(this)
+        hidePairingOverlay()
         super.onDestroy()
     }
 
@@ -1209,6 +1220,8 @@ open class HelperService : Service() {
         @Volatile private var running = false
         @Volatile private var channelsReady = false
         @Volatile private var codeShownFor = ""
+        @Volatile private var pairingOverlay: android.view.View? = null
+        @Volatile private var pairingOverlayDismissedFor = ""
         private val main = Handler(Looper.getMainLooper())
 
         fun start(context: Context) {
@@ -1258,7 +1271,7 @@ open class HelperService : Service() {
         @Synchronized
         private fun updateCodeBox(context: Context) {
             val phase = Helper.phase
-            if (phase in setOf("waiting_wireless", "code", "wrong", "error", "pairing", "starting")) {
+            if (phase in setOf("code", "wrong", "error", "pairing", "starting")) {
                 if (codeShownFor != phase) {
                     codeShownFor = phase
                     nm(context).notify(CODE_NOTE_ID, buildCode(context, phase))
@@ -1267,6 +1280,171 @@ open class HelperService : Service() {
                 codeShownFor = ""
                 nm(context).cancel(CODE_NOTE_ID)
             }
+            val appCtx = context.applicationContext
+            if (phase in setOf("code", "wrong", "error")) {
+                if (pairingOverlayDismissedFor != phase) {
+                    main.post { showPairingOverlay(appCtx, phase) }
+                }
+            } else {
+                pairingOverlayDismissedFor = ""
+                main.post { hidePairingOverlay(appCtx) }
+            }
+        }
+
+        private fun showPairingOverlay(context: Context, phase: String) {
+            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(context)) return
+            if (pairingOverlay != null) return
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager ?: return
+            val d = context.resources.displayMetrics.density
+            fun px(dp: Float) = (dp * d + 0.5f).toInt()
+
+            val card = android.widget.LinearLayout(context).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(px(14f), px(12f), px(14f), px(12f))
+                elevation = px(14f).toFloat()
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = px(20f).toFloat()
+                    setColor(0xF50E1630.toInt())
+                    setStroke(px(1.5f), 0xFF38BDF8.toInt())
+                }
+            }
+
+            val topRow = android.widget.LinearLayout(context).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val titleView = android.widget.TextView(context).apply {
+                text = if (phase == "wrong") "CODE REJECTED • TRY AGAIN" else "ENTER 6-DIGIT PAIRING CODE"
+                textSize = 11f
+                setTextColor(if (phase == "wrong") 0xFFFCA5A5.toInt() else 0xFF60D5FF.toInt())
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                letterSpacing = 0.06f
+            }
+            val closeBtn = android.widget.TextView(context).apply {
+                text = "✕"
+                textSize = 15f
+                setTextColor(0xFF94A3B8.toInt())
+                setPadding(px(10f), px(2f), px(4f), px(2f))
+                setOnClickListener {
+                    pairingOverlayDismissedFor = Helper.phase
+                    hidePairingOverlay(context)
+                }
+            }
+            topRow.addView(titleView, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            topRow.addView(closeBtn)
+            card.addView(topRow)
+
+            val inputRow = android.widget.LinearLayout(context).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val codeInput = android.widget.EditText(context).apply {
+                hint = "6-digit code"
+                setHintTextColor(0xFF7D8BB2.toInt())
+                setTextColor(0xFFFFFFFF.toInt())
+                textSize = 17f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                isSingleLine = true
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                filters = arrayOf(android.text.InputFilter.LengthFilter(12))
+                setPadding(px(14f), px(10f), px(14f), px(10f))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = px(14f).toFloat()
+                    setColor(0xFF192444.toInt())
+                    setStroke(px(1f), 0xFF3B82F6.toInt())
+                }
+            }
+
+            val submitAction = {
+                val raw = codeInput.text?.toString().orEmpty().trim()
+                val err = Helper.submitCode(context, raw)
+                if (err.isNotEmpty()) {
+                    android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    hidePairingOverlay(context)
+                }
+            }
+
+            codeInput.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
+                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                ) {
+                    submitAction()
+                    true
+                } else {
+                    false
+                }
+            }
+
+            val connectBtn = android.widget.TextView(context).apply {
+                text = "Connect"
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(0xFF062214.toInt())
+                gravity = android.view.Gravity.CENTER
+                setPadding(px(18f), px(11f), px(18f), px(11f))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = px(14f).toFloat()
+                    setColor(0xFF22D37A.toInt())
+                }
+                setOnClickListener { submitAction() }
+            }
+
+            inputRow.addView(codeInput, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = px(10f)
+            })
+            inputRow.addView(connectBtn)
+            card.addView(inputRow, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = px(8f)
+            })
+
+            val dm = context.resources.displayMetrics
+            val width = minOf(dm.widthPixels - px(24f), px(420f))
+            val type = if (Build.VERSION.SDK_INT >= 26) {
+                android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                android.view.WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val lp = android.view.WindowManager.LayoutParams(
+                width,
+                android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                type,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                android.graphics.PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+                y = px(38f)
+                softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+            }
+
+            val added = runCatching {
+                wm.addView(card, lp)
+                pairingOverlay = card
+                true
+            }.getOrDefault(false)
+
+            if (added) {
+                card.postDelayed({
+                    codeInput.requestFocus()
+                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                    imm?.showSoftInput(codeInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }, 120L)
+            }
+        }
+
+        private fun hidePairingOverlay(context: Context? = null) {
+            val view = pairingOverlay ?: return
+            pairingOverlay = null
+            val ctx = context ?: view.context
+            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager
+            runCatching { wm?.removeViewImmediate(view) }
         }
 
         private fun remoteInputFlags(): Int {
@@ -1294,8 +1472,8 @@ open class HelperService : Service() {
             b.setOngoing(!done).setAutoCancel(done)
             if (p in setOf("search", "error", "wrong")) {
                 val codePi = PendingIntent.getBroadcast(context, 62, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CODE), remoteInputFlags())
-                b.addAction(Notification.Action.Builder(R.drawable.ic_launcher_foreground, "Enter pairing code", codePi)
-                    .addRemoteInput(RemoteInput.Builder("code").setLabel("6-digit code").build()).build())
+                b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Connect", codePi)
+                    .addRemoteInput(RemoteInput.Builder("code").setLabel("Enter 6-digit code").build()).build())
             }
             if (!done) {
                 val cancelPi = PendingIntent.getBroadcast(context, 64, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -1342,8 +1520,8 @@ open class HelperService : Service() {
                 .setContentIntent(openApp)
                 .apply {
                     if (phase !in setOf("pairing", "starting")) {
-                        addAction(Notification.Action.Builder(R.drawable.ic_launcher_foreground, "Type 6-digit code", codePi)
-                            .addRemoteInput(RemoteInput.Builder("code").setLabel("Pairing code - 6 digits").build()).build())
+                        addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Connect", codePi)
+                            .addRemoteInput(RemoteInput.Builder("code").setLabel("Enter 6-digit code").build()).build())
                     }
                 }
                 .build()

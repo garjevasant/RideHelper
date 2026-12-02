@@ -45,6 +45,8 @@ class MainActivity : AppCompatActivity() {
     private val historyAdapter = RideHistoryAdapter()
     private val adminIo = Executors.newSingleThreadExecutor()
     private var permissionDialogShown = false
+    private var guidingPermissions = false
+    private var activeSetupDialog: android.app.Dialog? = null
     private var pairingResultPending = false
     private var pairingResultDialogShowing = false
     private var changingPage = false
@@ -175,6 +177,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val tab = intent.getIntExtra("open_tab", 0)
+        if (tab != 0 && ::b.isInitialized) {
+            b.bottomNav.selectedItemId = tab
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -1269,12 +1280,77 @@ class MainActivity : AppCompatActivity() {
         if (missing.isEmpty() || (!force && (permissionDialogShown || preferences.getBoolean("permission_intro_shown", false)))) return
         permissionDialogShown = true
         preferences.edit().putBoolean("permission_intro_shown", true).apply()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.setup_dialog_title))
-            .setMessage("${missing.size} permission${if (missing.size == 1) " is" else "s are"} needed: ${missing.joinToString(", ")}.")
-            .setNegativeButton(getString(R.string.btn_later), null)
-            .setPositiveButton(getString(R.string.setup_dialog_start)) { _, _ -> openFirstMissingPermission() }
-            .show()
+        activeSetupDialog?.dismiss()
+        val dialog = android.app.Dialog(this)
+        activeSetupDialog = dialog
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_clay_setup)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.90f).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.setCancelable(true)
+        dialog.findViewById<TextView>(R.id.setupDialogSubtitle).text =
+            "${missing.size} permission${if (missing.size == 1) " is" else "s are"} needed to detect and accept rides automatically."
+        dialog.findViewById<TextView>(R.id.setupChecklistText).text =
+            missing.joinToString("\n") { "⚡  $it" }
+        val needsRestrictedHelp = Build.VERSION.SDK_INT >= 33 && (!isAccessibilityEnabled() || !isNotificationAccessEnabled())
+        val restrictedBtn = dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.setupRestrictedBtn)
+        val restrictedHint = dialog.findViewById<TextView>(R.id.setupRestrictedHint)
+        restrictedBtn.visibility = if (needsRestrictedHelp) View.VISIBLE else View.GONE
+        restrictedHint.visibility = if (needsRestrictedHelp) View.VISIBLE else View.GONE
+        restrictedBtn.setOnClickListener {
+            guidingPermissions = true
+            dialog.dismiss()
+            openRestrictedSettingsAppInfo()
+        }
+        dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.setupLaterBtn).setOnClickListener {
+            guidingPermissions = false
+            dialog.dismiss()
+        }
+        dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.setupStartBtn).setOnClickListener {
+            guidingPermissions = true
+            dialog.dismiss()
+            openFirstMissingPermission()
+        }
+        dialog.show()
+    }
+
+    private fun openRestrictedSettingsAppInfo() {
+        val brand = Build.MANUFACTURER.orEmpty().lowercase(Locale.ROOT)
+        val isVivoFamily = brand.contains("vivo") || brand.contains("iqoo")
+        if (isVivoFamily) {
+            val manageIntent = Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val bundle = Bundle().apply {
+                    putString(":settings:fragment_args_key", packageName)
+                    putString(Intent.EXTRA_PACKAGE_NAME, packageName)
+                }
+                putExtra(":settings:fragment_args_key", packageName)
+                putExtra(":settings:show_fragment_args", bundle)
+                putExtra(Intent.EXTRA_PACKAGE_NAME, packageName)
+            }
+            if (runCatching { startActivity(manageIntent) }.isSuccess) {
+                Toast.makeText(
+                    this,
+                    "Tap 'Ride Helper' → ⋮ (top right) → Allow restricted settings!",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
+        }
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            Toast.makeText(
+                this,
+                "Tap ⋮ (top right) → Allow restricted settings, then come back!",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun openFirstMissingPermission() {
@@ -1483,7 +1559,16 @@ class MainActivity : AppCompatActivity() {
             FirebaseUserRepo.syncPendingBookings(this, RideStore.get(this).list(50))
             accountCheckHandler.removeCallbacks(accountCheckRunnable)
             accountCheckHandler.postDelayed(accountCheckRunnable, TimeUnit.MINUTES.toMillis(2))
-            showPermissionSetupIfNeeded()
+            if (guidingPermissions) {
+                if (allPermissionsReady()) {
+                    guidingPermissions = false
+                    Toast.makeText(this, "All required permissions enabled!", Toast.LENGTH_SHORT).show()
+                } else {
+                    showPermissionSetupIfNeeded(force = true)
+                }
+            } else {
+                showPermissionSetupIfNeeded()
+            }
         }
     }
 
@@ -1687,18 +1772,22 @@ class MainActivity : AppCompatActivity() {
             hint = "6-digit code (or PORT CODE / CODE PORT)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT
         }
-        MaterialAlertDialogBuilder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("Wireless debugging pairing code")
-            .setMessage("Best: keep 'Pair device with pairing code' open and enter the 6 digits in the notification bar. Or enter 'CODE PORT' / 'PORT CODE' here.")
+            .setMessage("Keep 'Pair device with pairing code' open and enter the 6 digits below or in the notification bar.")
             .setView(input)
             .setNegativeButton("Cancel") { _, _ -> Helper.cancelPairing(this) }
-            .setPositiveButton("Pair") { _, _ ->
+            .setPositiveButton("Connect") { _, _ ->
                 val msg = Helper.submitCode(this, input.text?.toString().orEmpty())
                 if (msg.isNotEmpty()) Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                else Toast.makeText(this, "Pairing started...", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, "Connecting...", Toast.LENGTH_SHORT).show()
                 refreshHelperUi()
             }
-            .show()
+            .create()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+        input.requestFocus()
+        input.selectAll()
     }
 
     private fun requirePinIfNeeded(): Boolean {

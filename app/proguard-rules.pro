@@ -28,8 +28,21 @@
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
 
-# Keep Wireless ADB & TapDaemon helper stack intact under R8
--keep class com.vasant.cab.helper.** { *; }
+# Keep Wireless ADB & TapDaemon helper stack intact under R8 (package com.vasant.cab)
+-keep class com.vasant.cab.TapDaemon { *; }
+-keep class com.vasant.cab.TapDaemon$* { *; }
+-keep class com.vasant.cab.AdbConnection { *; }
+-keep class com.vasant.cab.AdbConnection$* { *; }
+-keep class com.vasant.cab.AdbPairing { *; }
+-keep class com.vasant.cab.AdbKeys { *; }
+-keep class com.vasant.cab.Spake2 { *; }
+-keep class com.vasant.cab.Ed25519 { *; }
+-keep class com.vasant.cab.Helper { *; }
+-keep class com.vasant.cab.HelperTap { *; }
+-keep class com.vasant.cab.HelperProto { *; }
+-keep class com.vasant.cab.SysSettings { *; }
+-keep class com.vasant.cab.HelperService { *; }
+-keep class com.vasant.cab.HelperReceiver { *; }
 
 # Keep ViewBinding classes
 -keepclassmembers class * implements androidx.viewbinding.ViewBinding {

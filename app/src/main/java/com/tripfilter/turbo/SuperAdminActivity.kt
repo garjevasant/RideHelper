@@ -347,7 +347,7 @@ class SuperAdminActivity : AppCompatActivity() {
         val deduped = ArrayList<Booking>(valid.size)
         val lastSeenByKey = HashMap<String, Long>()
         for (b in valid) {
-            val key = "${b.driverEmail.lowercase()}|${AdminAnalytics.canonicalApp(b.app)}|${b.fare.toInt()}"
+            val key = "${b.driverEmail.lowercase()}|${b.fare.toInt()}"
             val prevAt = lastSeenByKey[key]
             if (prevAt != null && b.bookedAt > 0L && (b.bookedAt - prevAt) < 90_000L) {
                 continue

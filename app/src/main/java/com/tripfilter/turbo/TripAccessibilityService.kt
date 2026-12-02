@@ -413,6 +413,9 @@ open class TripAccessibilityService : AccessibilityService() {
                 val st = stateFor(app)
                 if (st.sent) return@post
                 val trip = match.trip
+                val isOcrPostAccept = OutcomeText.hasStrongPostAccept(match.texts) ||
+                    (!OutcomeText.looksLikeOffer(match.texts, acceptWords) && match.texts.any { OutcomeText.isPostAccept(it) })
+                if (isOcrPostAccept || (trip.fare >= 5000.0 && !trip.hasDistances)) return@post
                 val tripKey = "$app:OCR:${trip.fare.toInt()}"
                 val fareEligible = TurboRuntime.shouldAccept(
                     pkg, trip.fare, trip.pickupKm, trip.airport, trip.longTrip, trip.surge, trip.displayedFarePerKm

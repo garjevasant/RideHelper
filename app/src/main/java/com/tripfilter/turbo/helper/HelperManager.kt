@@ -421,7 +421,15 @@ object Helper {
 
     fun statusSummary(): String = when {
         HelperTap.available() -> "Running (${HelperTap.injectPath().ifBlank { "ready" }})"
-        HelperTap.isConnected() -> "Accessibility fallback active — enable 'Disable permission monitoring' in Developer options for Real-Touch"
+        HelperTap.isConnected() -> {
+            val mfg = android.os.Build.MANUFACTURER.lowercase(java.util.Locale.ROOT)
+            val setting = if (mfg.contains("xiaomi") || mfg.contains("redmi") || mfg.contains("poco")) {
+                "USB debugging (Security settings)"
+            } else {
+                "Disable permission monitoring"
+            }
+            "Accessibility fallback active — enable '$setting' in Developer options for Real-Touch"
+        }
         pairing || phase in setOf("wrong", "error", "starting") ->
             if (phaseText.isBlank()) phaseTitle.ifBlank { title } else "$phaseTitle — $phaseText"
         phase == "startfail" ->
@@ -727,10 +735,11 @@ object Helper {
                 val cls = TapDaemon::class.java.name
                 val uid = Process.myUid()
                 val mfg = android.os.Build.MANUFACTURER.lowercase(java.util.Locale.ROOT)
-                val isColorOs = mfg.contains("oppo") || mfg.contains("realme") || mfg.contains("oneplus")
+                val isAggressiveOem = mfg.contains("oppo") || mfg.contains("realme") || mfg.contains("oneplus") ||
+                    mfg.contains("xiaomi") || mfg.contains("redmi") || mfg.contains("poco")
                 val savedLaunch = sp.getString("launch", "").orEmpty()
                 val preferStream = !autoDisableDeveloperOptionsAfterPairing() &&
-                    (savedLaunch == "stream" || (savedLaunch.isEmpty() && isColorOs))
+                    (savedLaunch == "stream" || (savedLaunch.isEmpty() && isAggressiveOem))
                 var started = false
                 for (attempt in 0..1) {
                     if (started) break

@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private var permissionDialogShown = false
     private var guidingPermissions = false
     private var activeSetupDialog: android.app.Dialog? = null
+    private var pairingPlayer: MediaPlayer? = null
     private var pairingResultPending = false
     private var pairingResultDialogShowing = false
     private var changingPage = false
@@ -1716,9 +1717,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun playPairingSound() {
         runCatching {
+            pairingPlayer?.let { prev ->
+                runCatching { if (prev.isPlaying) prev.stop() }
+                runCatching { prev.release() }
+            }
+            pairingPlayer = null
             MediaPlayer.create(applicationContext, R.raw.connect1)?.let { player ->
-                player.setOnCompletionListener { it.release() }
-                player.setOnErrorListener { mediaPlayer, _, _ -> mediaPlayer.release(); true }
+                pairingPlayer = player
+                player.setOnCompletionListener {
+                    if (pairingPlayer === it) pairingPlayer = null
+                    runCatching { it.release() }
+                }
+                player.setOnErrorListener { mediaPlayer, _, _ ->
+                    if (pairingPlayer === mediaPlayer) pairingPlayer = null
+                    runCatching { mediaPlayer.release() }
+                    true
+                }
                 player.start()
             }
         }

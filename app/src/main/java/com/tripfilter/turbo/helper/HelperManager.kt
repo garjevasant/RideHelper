@@ -492,7 +492,7 @@ object Helper {
         worker.removeCallbacks(pairTimeout)
         worker.postDelayed(pairTimeout, 600_000L)
         onPairingStarted?.invoke()
-        openWirelessDebugging(ctx)
+        openWirelessDebugging(context)
         return ""
     }
 
@@ -529,10 +529,32 @@ object Helper {
     }
 
     private fun openWirelessDebugging(context: Context) {
-        runCatching { context.startActivity(wirelessIntent()) }
-            .onFailure {
-                runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        val needsNewTask = context !is android.app.Activity
+        val isSamsung = Build.MANUFACTURER.orEmpty().lowercase(java.util.Locale.ROOT).contains("samsung")
+        val candidates = ArrayList<Intent>(4)
+        if (!isSamsung) {
+            candidates.add(wirelessIntent())
+        }
+        candidates.add(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        candidates.add(
+            Intent().setComponent(
+                android.content.ComponentName(
+                    "com.android.settings",
+                    "com.android.settings.Settings\$DevelopmentSettingsDashboardActivity"
+                )
+            )
+        )
+        if (isSamsung) {
+            candidates.add(wirelessIntent())
+        }
+        candidates.add(Intent(Settings.ACTION_SETTINGS))
+        for (intent in candidates) {
+            if (needsNewTask) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val resolved = context.packageManager.resolveActivity(intent, 0)
+            if (resolved != null && runCatching { context.startActivity(intent) }.isSuccess) {
+                return
             }
+        }
     }
 
     private fun setState(newState: String, newTitle: String, newDetail: String) {

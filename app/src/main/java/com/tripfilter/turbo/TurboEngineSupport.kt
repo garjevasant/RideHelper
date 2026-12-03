@@ -690,38 +690,40 @@ object OutcomeText {
 /** Tap timing & retry policy modeled after Xacceptor's per-app behavior. */
 object TapPolicy {
     const val GIVE_UP_MS = 12_000L
+    const val LIFT_MS = 3L
     const val UBER_BLIND_MS = 6_000L
     const val UBER_TAP_WINDOW_MS = 8_000L
-    const val UBER_ONE_WAIT_MS = 0L
-    const val UBER_ONE_BACKUPS = 4
-    val UBER_ONE_GAPS_MS = longArrayOf(120L, 250L, 450L, 800L)
+    const val UBER_ONE_WAIT_MS = 640L
+    const val UBER_ONE_BACKUPS = 3
+    val UBER_ONE_GAPS_MS = longArrayOf(300L, 500L, 1000L)
     val RAPIDO_SPOTS = arrayOf(
         intArrayOf(0, 0), intArrayOf(-25, 0), intArrayOf(25, 0),
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),
         intArrayOf(35, -10), intArrayOf(-6, 20), intArrayOf(6, -20)
     )
-    val RAPIDO_HOLDS = intArrayOf(25, 30, 25, 35, 25, 30, 45, 28, 25)
+    val RAPIDO_HOLDS = intArrayOf(0, 18, 0, 32, 8, 0, 45, 12, 0)
+    private val RAPIDO_GAP_PCT = intArrayOf(100, 80, 120, 90, 110, 85, 130, 95, 105)
 
     fun gapFor(app: String): Long = when (app) {
         "Uber" -> 60L
-        "Rapido" -> 120L
-        "Ola" -> 200L
-        "BharatTaxi" -> 250L
-        else -> 400L
+        "Ola" -> 400L
+        else -> 500L
     }
+
+    fun rapidoGap(baseGapMs: Long, tapIdx: Int): Long =
+        maxOf(20L, (baseGapMs * RAPIDO_GAP_PCT[kotlin.math.abs(tapIdx) % RAPIDO_GAP_PCT.size]) / 100L)
 
     fun maxTaps(app: String): Int = when (app) {
         "Uber" -> 12
-        "Rapido", "BharatTaxi" -> 8
-        else -> 6
+        else -> 5
     }
 
     fun holdFor(app: String): Int = when (app) {
-        "Uber" -> 25
-        "Ola" -> 35
-        "BharatTaxi" -> 35
-        else -> 35
+        "Uber" -> 60
+        else -> 22
     }
+
+    fun afterLift(holdMs: Long): Long = if (holdMs <= 0L) 0L else LIFT_MS + holdMs
 
     fun buttonChanged(previous: String?, current: String?): Boolean {
         if (previous == null) return false

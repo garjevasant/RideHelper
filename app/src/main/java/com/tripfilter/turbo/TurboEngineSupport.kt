@@ -591,31 +591,28 @@ object OutcomeText {
     )
     private val POST_ACCEPT = arrayOf(
         "go to pickup", "arrived", "reached", "client located",
-        "start ride", "start trip", "enter otp", "pickup zone",
+        "start ride", "start trip", "enter otp",
         "navigate to pickup", "send message to customer", "message to customer",
         "call customer", "picking up", "pin required", "start auto", "waybill",
-        "drop-off", "open external navigation", "ask customer for the otp",
-        "estimated pickup distance", "customer verified location",
+        "open external navigation", "ask customer for the otp",
+        "customer verified location",
         "ride accepted", "trip accepted", "booking accepted",
         "ride confirmed", "trip confirmed", "booking confirmed",
         "accepted successfully", "confirmed successfully",
         "captain assigned", "driver assigned", "booking success",
         "driver has been assigned", "you have been assigned", "ride has been assigned",
         "complete ride", "complete trip", "end ride", "end trip", "collect cash", "dropping off",
-        "reached pickup", "drop location", "arrived at drop",
-        "cancel ride", "cancel trip", "waiting time", "contact customer", "directions",
-        "navigate", "heading to", "on the way", "arriving", "recenter", "reached drop",
+        "reached pickup", "arrived at drop",
+        "cancel ride", "cancel trip", "contact customer",
+        "heading to", "reached drop",
         "reach pickup", "i've arrived", "slide to arrive", "slide to start", "slide to complete",
         "ask for otp", "share otp", "verify otp", "customer otp", "4-digit otp", "4 digit otp",
-        "crn", "booking id", "ride details", "trip details", "customer details", "pickup details",
-        "cancel booking", "call rider", "complete ride", "complete trip", "end ride", "end trip",
-        "collect cash", "cash collected", "dropping off", "trip summary", "rate customer", "rate rider",
-        "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी", "नेव्हिगेट",
+        "cancel booking", "call rider", "cash collected", "rate customer", "rate rider",
+        "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी",
         "ग्राहकाला कॉल", "पिकअप पर जाएं", "राइड शुरू", "यात्रा शुरू", "ग्राहक को कॉल",
         "ग्राहक स्थान", "रद्द करा",
-        "पिकअप पर पहुंचें", "पिकअपवर पोहोचा", "पहुंच गए", "पोहोचलो", "राइड विवरण",
-        "ट्रिप तपशील", "ओटीपी दर्ज करें", "ओटीपी टाका", "बुकिंग रद्द करें", "राइड रद्द करा",
-        "ग्राहक विवरण", "ग्राहक तपशील"
+        "पिकअप पर पहुंचें", "पिकअपवर पोहोचा", "पहुंच गए", "पोहोचलो",
+        "ओटीपी दर्ज करें", "ओटीपी टाका", "बुकिंग रद्द करें", "राइड रद्द करा"
     )
     private val ROUTE_WORDS = arrayOf(
         "finding the best route", "finding best route", "best route for you"

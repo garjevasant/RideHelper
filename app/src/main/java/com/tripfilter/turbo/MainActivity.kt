@@ -1496,7 +1496,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun restoreCloudBookingsFromFirebase() {
+        val syncMeta = getSharedPreferences("rf_sync_meta", MODE_PRIVATE)
+        val lastRestoreAt = syncMeta.getLong("last_cloud_restore_at", 0L)
+        val now = System.currentTimeMillis()
+        val localEmpty = RideStore.get(this).list(limit = 1).isEmpty()
+        if (!localEmpty && now - lastRestoreAt < TimeUnit.HOURS.toMillis(6)) return
         FirebaseUserRepo.fetchDriverBookings(this) { bookings ->
+            syncMeta.edit().putLong("last_cloud_restore_at", System.currentTimeMillis()).apply()
             if (bookings.isEmpty()) return@fetchDriverBookings
             val inserted = RideStore.get(this).restoreCloudBookings(bookings)
             if (inserted > 0) {
@@ -1651,7 +1657,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val now = android.os.SystemClock.elapsedRealtime()
-        if (!force && now - lastAccountCheckAtMs < TimeUnit.MINUTES.toMillis(5)) return
+        if (!force && now - lastAccountCheckAtMs < TimeUnit.MINUTES.toMillis(30)) return
         lastAccountCheckAtMs = now
         FirebaseUserRepo.freshIdToken { token ->
             if (token.isNullOrBlank()) return@freshIdToken

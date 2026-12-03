@@ -50,7 +50,7 @@ open class TurboForegroundService : Service() {
                 stopSelf()
                 return
             }
-            if (!AuthSession.isSuperAdmin(this@TurboForegroundService) && now - lastAccountValidationAt >= 120_000L) {
+            if (!AuthSession.isSuperAdmin(this@TurboForegroundService) && now - lastAccountValidationAt >= 1_800_000L) {
                 lastAccountValidationAt = now
                 validateAccountInBackground()
             }

@@ -68,21 +68,27 @@ class RideHistoryAdapter : RecyclerView.Adapter<RideHistoryAdapter.Holder>() {
 
             val pAddr = item.pickupAddr?.takeIf { it.isNotBlank() }
             val dAddr = item.dropAddr?.takeIf { it.isNotBlank() }
-            b.pickupRow.visibility = View.VISIBLE
-            b.pickupAddr.text = pAddr ?: ctx.getString(R.string.pickup_location_default)
-            val pickupMetaParts = ArrayList<String>()
-            pickupMetaParts.add("PICKUP")
-            if (item.pickupKm >= 0.0) pickupMetaParts.add("${fmtKm(item.pickupKm)} km away")
-            if (item.pickupMin > 0) pickupMetaParts.add("${item.pickupMin} min")
-            b.pickupMeta.text = pickupMetaParts.joinToString(" · ")
+            val hasRouteDetails = pAddr != null || dAddr != null || item.pickupKm >= 0.0 || item.tripKm >= 0.0
+            if (hasRouteDetails) {
+                b.routeBox.visibility = View.VISIBLE
+                b.pickupRow.visibility = View.VISIBLE
+                b.pickupAddr.text = pAddr ?: ctx.getString(R.string.pickup_location_default)
+                val pickupMetaParts = ArrayList<String>()
+                pickupMetaParts.add("PICKUP")
+                if (item.pickupKm >= 0.0) pickupMetaParts.add("${fmtKm(item.pickupKm)} km away")
+                if (item.pickupMin > 0) pickupMetaParts.add("${item.pickupMin} min")
+                b.pickupMeta.text = pickupMetaParts.joinToString(" · ")
 
-            b.dropRow.visibility = View.VISIBLE
-            b.dropAddr.text = dAddr ?: ctx.getString(R.string.drop_location_default)
-            val dropMetaParts = ArrayList<String>()
-            dropMetaParts.add("DROP")
-            if (item.tripKm >= 0.0) dropMetaParts.add("${fmtKm(item.tripKm)} km")
-            if (item.tripMin > 0) dropMetaParts.add("${item.tripMin} min")
-            b.dropMeta.text = dropMetaParts.joinToString(" · ")
+                b.dropRow.visibility = View.VISIBLE
+                b.dropAddr.text = dAddr ?: ctx.getString(R.string.drop_location_default)
+                val dropMetaParts = ArrayList<String>()
+                dropMetaParts.add("DROP")
+                if (item.tripKm >= 0.0) dropMetaParts.add("${fmtKm(item.tripKm)} km")
+                if (item.tripMin > 0) dropMetaParts.add("${item.tripMin} min")
+                b.dropMeta.text = dropMetaParts.joinToString(" · ")
+            } else {
+                b.routeBox.visibility = View.GONE
+            }
 
             val chips = ArrayList<String>()
             if (item.pickupKm >= 0.0) chips.add("${fmtKm(item.pickupKm)} km pickup")
@@ -97,9 +103,13 @@ class RideHistoryAdapter : RecyclerView.Adapter<RideHistoryAdapter.Holder>() {
                 b.rideChips.visibility = View.GONE
             }
 
-            if (item.reason.isNotBlank()) {
+            val cleanReason = item.reason.trim()
+            if (cleanReason.isNotBlank() &&
+                !cleanReason.equals("Synced from Firebase", ignoreCase = true) &&
+                !cleanReason.equals("Confirmed by driver app", ignoreCase = true)
+            ) {
                 b.rideReason.visibility = View.VISIBLE
-                b.rideReason.text = item.reason
+                b.rideReason.text = cleanReason
             } else {
                 b.rideReason.visibility = View.GONE
             }

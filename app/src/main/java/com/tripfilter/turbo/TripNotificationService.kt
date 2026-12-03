@@ -65,23 +65,27 @@ open class TripNotificationService : NotificationListenerService() {
 
         val started = SystemClock.elapsedRealtime()
         var acceptSent = false
-        sbn.notification.actions?.forEach { action ->
+        val actions = sbn.notification.actions.orEmpty()
+        for (action in actions) {
             val label = action.title?.toString().orEmpty()
-            if (!acceptSent &&
-                ButtonText.isAccept(label, keywords) &&
-                TurboRuntime.tryClaimTrip(sbn.packageName, trip.fare, trip.pickupKm, trip.displayedFarePerKm)
-            ) {
-                runCatching {
+            if (ButtonText.isAccept(label, keywords) &&
+                TurboRuntime.tryClaimTrip(sbn.packageName, trip.fare, trip.pickupKm, trip.displayedFarePerKm)) {
+                val sent = runCatching {
                     action.actionIntent.send()
+                    true
+                }.getOrDefault(false)
+                if (sent) {
                     acceptSent = true
+                    break
                 }
+                // A failed notification action must not suppress the accessibility fallback.
+                TurboRuntime.clearTripClaim()
             }
         }
         if (!acceptSent) {
-            // Wake AccessibilityService immediately so the incoming card is filtered & acted on with 0ms wait.
-            TripAccessibilityService.requestImmediateScan(sbn.packageName)
-            // A content intent only opens the offer; AccessibilityService handles clicking Accept.
+            // Open first; scanning before this can inspect the previous screen and miss the offer.
             runCatching { sbn.notification.contentIntent?.send() }
+            TripAccessibilityService.requestImmediateScan(sbn.packageName)
         }
         if (acceptSent) {
             val elapsed = SystemClock.elapsedRealtime() - started
@@ -89,7 +93,7 @@ open class TripNotificationService : NotificationListenerService() {
                 TurboRuntime.appName(sbn.packageName),
                 trip,
                 "TAPPED",
-                "Notification Accept triggered (${elapsed}ms)",
+                "Notification action dispatch (${elapsed}ms from handler start; confirmation pending)",
                 elapsed
             )
             TurboRuntime.lastSpeedMs = elapsed

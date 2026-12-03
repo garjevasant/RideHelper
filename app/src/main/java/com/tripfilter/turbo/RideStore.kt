@@ -329,8 +329,8 @@ class RideStore private constructor(context: Context) :
         val db = writableDatabase
         for (b in bookings) {
             if (b.bookedAt <= 0L || b.fare < 0.0) continue
-            val minTs = b.bookedAt - 2_000L
-            val maxTs = b.bookedAt + 2_000L
+            val minTs = b.bookedAt - 120_000L
+            val maxTs = b.bookedAt + 120_000L
             val exists = db.rawQuery(
                 "SELECT 1 FROM rides WHERE state='ACCEPTED' AND ts BETWEEN ? AND ? AND ABS(fare - ?) < 0.01 LIMIT 1",
                 arrayOf(minTs.toString(), maxTs.toString(), b.fare.toString())
@@ -347,6 +347,11 @@ class RideStore private constructor(context: Context) :
                 if (db.insert("rides", null, cv) > 0L) inserted++
             }
         }
+        db.execSQL(
+            "DELETE FROM rides WHERE reason='Synced from Firebase' AND EXISTS (" +
+                "SELECT 1 FROM rides r2 WHERE r2.state='ACCEPTED' AND r2.reason!='Synced from Firebase' " +
+                "AND ABS(r2.fare - rides.fare) < 0.01 AND ABS(r2.ts - rides.ts) < 120000)"
+        )
         return inserted
     }
 

@@ -428,7 +428,7 @@ class FloatingOverlayController(private val ctx: Context) {
             }
         }
         runCatching {
-            if (latch.await(80L, TimeUnit.MILLISECONDS)) Thread.sleep(32L)
+            if (latch.await(25L, TimeUnit.MILLISECONDS)) Thread.sleep(6L)
         }
     }
 

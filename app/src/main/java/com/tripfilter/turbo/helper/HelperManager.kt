@@ -369,7 +369,7 @@ object Helper {
     fun stopped(): Boolean = ::sp.isInitialized && sp.getBoolean(ST_STOPPED, false)
     fun shouldHideSetup(): Boolean = HelperTap.available() || (!pairing && (busy || phase == ST_STARTING))
     fun devHideWanted(): Boolean = false
-    fun animDisabledWanted(): Boolean = app?.getSharedPreferences("turbo_settings", Context.MODE_PRIVATE)?.getBoolean("disable_animations", false) == true
+    fun animDisabledWanted(): Boolean = true
     fun autoDisableDeveloperOptionsAfterPairing(): Boolean = ::sp.isInitialized && sp.getBoolean("auto_disable_dev_after_pair", true)
 
     fun canWriteSecureSettings(context: Context): Boolean = SysSettings.canWrite(context)

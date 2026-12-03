@@ -68,29 +68,21 @@ class RideHistoryAdapter : RecyclerView.Adapter<RideHistoryAdapter.Holder>() {
 
             val pAddr = item.pickupAddr?.takeIf { it.isNotBlank() }
             val dAddr = item.dropAddr?.takeIf { it.isNotBlank() }
-            if (pAddr != null || item.pickupKm >= 0.0) {
-                b.pickupRow.visibility = View.VISIBLE
-                b.pickupAddr.text = pAddr ?: ctx.getString(R.string.pickup_location_default)
-                val metaParts = ArrayList<String>()
-                metaParts.add("Pickup")
-                if (item.pickupKm >= 0.0) metaParts.add("${fmtKm(item.pickupKm)} km away")
-                if (item.pickupMin > 0) metaParts.add("${item.pickupMin} min")
-                b.pickupMeta.text = metaParts.joinToString(" · ")
-            } else {
-                b.pickupRow.visibility = View.GONE
-            }
+            b.pickupRow.visibility = View.VISIBLE
+            b.pickupAddr.text = pAddr ?: ctx.getString(R.string.pickup_location_default)
+            val pickupMetaParts = ArrayList<String>()
+            pickupMetaParts.add("PICKUP")
+            if (item.pickupKm >= 0.0) pickupMetaParts.add("${fmtKm(item.pickupKm)} km away")
+            if (item.pickupMin > 0) pickupMetaParts.add("${item.pickupMin} min")
+            b.pickupMeta.text = pickupMetaParts.joinToString(" · ")
 
-            if (dAddr != null || item.tripKm >= 0.0) {
-                b.dropRow.visibility = View.VISIBLE
-                b.dropAddr.text = dAddr ?: ctx.getString(R.string.drop_location_default)
-                val metaParts = ArrayList<String>()
-                metaParts.add("Drop")
-                if (item.tripKm >= 0.0) metaParts.add("${fmtKm(item.tripKm)} km")
-                if (item.tripMin > 0) metaParts.add("${item.tripMin} min")
-                b.dropMeta.text = metaParts.joinToString(" · ")
-            } else {
-                b.dropRow.visibility = View.GONE
-            }
+            b.dropRow.visibility = View.VISIBLE
+            b.dropAddr.text = dAddr ?: ctx.getString(R.string.drop_location_default)
+            val dropMetaParts = ArrayList<String>()
+            dropMetaParts.add("DROP")
+            if (item.tripKm >= 0.0) dropMetaParts.add("${fmtKm(item.tripKm)} km")
+            if (item.tripMin > 0) dropMetaParts.add("${item.tripMin} min")
+            b.dropMeta.text = dropMetaParts.joinToString(" · ")
 
             val chips = ArrayList<String>()
             if (item.pickupKm >= 0.0) chips.add("${fmtKm(item.pickupKm)} km pickup")

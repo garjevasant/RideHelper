@@ -28,6 +28,8 @@ object CardOcrFallback {
     private const val TAG = "CardOcr"
     private const val MIN_GAP_MS = 450L
 
+    enum class PostAcceptStatus { CONFIRMED, LOST, UNKNOWN }
+
     data class OcrLine(val text: String, val box: Rect)
     data class OcrMatch(
         val trip: RideParser.Trip,
@@ -114,6 +116,87 @@ object CardOcrFallback {
             Log.w(TAG, "takeScreenshot failed: ${t.javaClass.simpleName}")
             onResult(null)
         }
+    }
+
+    fun verifyPostAcceptAsync(
+        service: AccessibilityService,
+        acceptWords: Array<String>,
+        onResult: (PostAcceptStatus) -> Unit
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onResult(PostAcceptStatus.UNKNOWN)
+            return
+        }
+        if (!busy.compareAndSet(false, true)) {
+            onResult(PostAcceptStatus.UNKNOWN)
+            return
+        }
+        lastShotAtMs = SystemClock.uptimeMillis()
+        try {
+            service.takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                ocrExec,
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                        var hwBitmap: Bitmap? = null
+                        var swBitmap: Bitmap? = null
+                        try {
+                            val buffer = screenshot.hardwareBuffer
+                            val colorSpace = screenshot.colorSpace
+                            hwBitmap = Bitmap.wrapHardwareBuffer(buffer, colorSpace)
+                            buffer.close()
+                            val src = hwBitmap ?: run {
+                                onResult(PostAcceptStatus.UNKNOWN)
+                                return
+                            }
+                            swBitmap = src.copy(Bitmap.Config.ARGB_8888, false) ?: run {
+                                onResult(PostAcceptStatus.UNKNOWN)
+                                return
+                            }
+                            val texts = extractTextLines(swBitmap)
+                            val status = when {
+                                texts.any { OutcomeText.isLost(it) } -> PostAcceptStatus.LOST
+                                OutcomeText.hasStrongPostAccept(texts) ||
+                                    (!OutcomeText.looksLikeOffer(texts, acceptWords) && texts.any { OutcomeText.isPostAccept(it) }) ->
+                                    PostAcceptStatus.CONFIRMED
+                                else -> PostAcceptStatus.UNKNOWN
+                            }
+                            onResult(status)
+                        } catch (_: Throwable) {
+                            onResult(PostAcceptStatus.UNKNOWN)
+                        } finally {
+                            runCatching { swBitmap?.recycle() }
+                            runCatching { hwBitmap?.recycle() }
+                            busy.set(false)
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        busy.set(false)
+                        onResult(PostAcceptStatus.UNKNOWN)
+                    }
+                }
+            )
+        } catch (_: Throwable) {
+            busy.set(false)
+            onResult(PostAcceptStatus.UNKNOWN)
+        }
+    }
+
+    private fun extractTextLines(bitmap: Bitmap): List<String> {
+        val image = InputImage.fromBitmap(bitmap, 0)
+        val lines = ArrayList<OcrLine>(32)
+        runCatching {
+            val latinRes = Tasks.await(latinClient.process(image), 900L, TimeUnit.MILLISECONDS)
+            collectLines(latinRes, lines)
+        }
+        if (lines.isEmpty()) {
+            runCatching {
+                val devaRes = Tasks.await(devaClient.process(image), 900L, TimeUnit.MILLISECONDS)
+                collectLines(devaRes, lines)
+            }
+        }
+        return lines.sortedWith(compareBy<OcrLine> { it.box.centerY() }.thenBy { it.box.left }).map { it.text }
     }
 
     private fun recognizeFromBitmap(

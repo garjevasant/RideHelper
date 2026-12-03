@@ -80,77 +80,103 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Pickup -->
+    <!-- Pickup & Drop Route Box -->
     <LinearLayout
-        android:id="@+id/pickupRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:gravity="top"
-        android:orientation="horizontal">
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:text="●"
-            android:textColor="@color/turbo_accent"
-            android:textSize="11sp" />
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-            <TextView
-                android:id="@+id/pickupAddr"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="@color/turbo_text"
-                android:textSize="13sp" />
-            <TextView
-                android:id="@+id/pickupMeta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/turbo_text_dim"
-                android:textSize="11sp" />
-        </LinearLayout>
-    </LinearLayout>
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_badge"
+        android:backgroundTint="#111B30"
+        android:orientation="vertical"
+        android:padding="12dp">
 
-    <!-- Drop -->
-    <LinearLayout
-        android:id="@+id/dropRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="top"
-        android:orientation="horizontal">
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:text="●"
-            android:textColor="@color/turbo_pink"
-            android:textSize="11sp" />
+        <!-- Pickup -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/pickupRow"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-            <TextView
-                android:id="@+id/dropAddr"
-                android:layout_width="match_parent"
+            android:gravity="top"
+            android:orientation="horizontal">
+            <LinearLayout
+                android:layout_width="16dp"
                 android:layout_height="wrap_content"
-                android:textColor="@color/turbo_text"
-                android:textSize="13sp" />
-            <TextView
-                android:id="@+id/dropMeta"
-                android:layout_width="match_parent"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="●"
+                    android:textColor="#34D399"
+                    android:textSize="11sp" />
+                <View
+                    android:layout_width="1.5dp"
+                    android:layout_height="22dp"
+                    android:layout_marginTop="2dp"
+                    android:background="#3394A3B8" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/turbo_text_dim"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/pickupMeta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#6EE7B7"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/pickupAddr"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/turbo_text"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Drop -->
+        <LinearLayout
+            android:id="@+id/dropRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="top"
+            android:orientation="horizontal">
+            <TextView
+                android:layout_width="16dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="●"
+                android:textColor="#FB7185"
                 android:textSize="11sp" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/dropMeta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#FDA4AF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/dropAddr"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/turbo_text"
+                    android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
@@ -160,7 +186,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:textColor="@color/turbo_blue"
+        android:background="@drawable/bg_badge"
+        android:backgroundTint="#172542"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        android:textColor="#93C5FD"
         android:textSize="12sp"
         android:textStyle="bold" />
 

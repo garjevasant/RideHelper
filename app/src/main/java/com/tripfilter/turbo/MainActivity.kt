@@ -88,11 +88,12 @@ class MainActivity : AppCompatActivity() {
     private val accountCheckRunnable = object : Runnable {
         override fun run() {
             if (!isFinishing && !isDestroyed) {
-                refreshAccountEntitlement()
-                accountCheckHandler.postDelayed(this, TimeUnit.MINUTES.toMillis(2))
+                refreshAccountEntitlement(force = true)
+                accountCheckHandler.postDelayed(this, TimeUnit.MINUTES.toMillis(15))
             }
         }
     }
+    private var lastAccountCheckAtMs = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1627,10 +1628,10 @@ class MainActivity : AppCompatActivity() {
             refreshLogs()
             updateProMembershipUi()
             showProReminderIfNeeded()
-            refreshAccountEntitlement()
+            refreshAccountEntitlement(force = false)
             FirebaseUserRepo.syncPendingBookings(this, RideStore.get(this).list(50))
             accountCheckHandler.removeCallbacks(accountCheckRunnable)
-            accountCheckHandler.postDelayed(accountCheckRunnable, TimeUnit.MINUTES.toMillis(2))
+            accountCheckHandler.postDelayed(accountCheckRunnable, TimeUnit.MINUTES.toMillis(15))
             if (guidingPermissions) {
                 if (allPermissionsReady()) {
                     guidingPermissions = false
@@ -1644,11 +1645,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshAccountEntitlement() {
+    private fun refreshAccountEntitlement(force: Boolean = false) {
         if (AuthSession.isSuperAdmin(this)) {
             TurboRuntime.proUntilAt = Long.MAX_VALUE
             return
         }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastAccountCheckAtMs < TimeUnit.MINUTES.toMillis(5)) return
+        lastAccountCheckAtMs = now
         FirebaseUserRepo.freshIdToken { token ->
             if (token.isNullOrBlank()) return@freshIdToken
             val email = AuthSession.email(this)

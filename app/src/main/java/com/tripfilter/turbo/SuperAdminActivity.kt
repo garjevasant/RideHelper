@@ -1129,7 +1129,7 @@ class SuperAdminActivity : AppCompatActivity() {
     companion object {
         private const val KEY_TAB = "admin_selected_tab"
         private const val MESSAGE_LIMIT = 280
-        private val STALE_MS = TimeUnit.SECONDS.toMillis(45)
-        private val AUTO_REFRESH_MS = TimeUnit.SECONDS.toMillis(60)
+        private val STALE_MS = TimeUnit.MINUTES.toMillis(5)
+        private val AUTO_REFRESH_MS = TimeUnit.MINUTES.toMillis(10)
     }
 }

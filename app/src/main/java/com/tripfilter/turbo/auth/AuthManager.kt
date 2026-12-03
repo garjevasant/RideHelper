@@ -289,6 +289,24 @@ object FirebaseUserRepo {
         val superAdmin = AuthValidator.isSuperAdmin(email)
         val fetched = fetchUser(idToken, email)
         if (fetched.error != null) {
+            val isQuota = fetched.error.contains("429") || fetched.error.contains("Quota", ignoreCase = true)
+            if (isQuota && superAdmin) {
+                val adminMobile = AuthValidator.normalizeMobile10(enteredMobile)
+                    .takeIf { it.length == 10 } ?: AuthValidator.ADMIN_CONTACT
+                return LoginOutcome.Success(
+                    RegisteredUser(
+                        email = email,
+                        username = googleName.ifBlank { "Garje Vasant" },
+                        mobile = adminMobile,
+                        deviceId = currentDeviceId,
+                        role = "superadmin",
+                        active = true
+                    )
+                )
+            }
+            if (isQuota) {
+                return LoginOutcome.Error("Server busy (Firebase daily quota reached). Please try again shortly.")
+            }
             return LoginOutcome.Error(fetched.error)
         }
 
@@ -669,7 +687,7 @@ object FirebaseUserRepo {
         val all = mutableListOf<BookingSummary>()
         var pageToken = ""
         return try {
-            for (page in 0 until 50) {
+            for (page in 0 until 5) {
                 val urlStr = if (pageToken.isBlank()) {
                     "$BOOKINGS_URL?pageSize=300&orderBy=bookedAt%20desc"
                 } else {

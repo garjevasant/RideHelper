@@ -995,10 +995,9 @@ open class TripAccessibilityService : AccessibilityService() {
         } else {
             TapPolicy.holdFor(app)
         }
-        val effectiveZeroHold = zeroHold || (app == "Rapido" && holdMs == 0)
 
         if (validBounds && HelperTap.available()) {
-            if (HelperTap.tapStyled(x, y, holdMs, effectiveZeroHold)) {
+            if (HelperTap.tapStyled(x, y, holdMs, zeroHold)) {
                 if (!HelperTap.isTouchVerified() || app == "Rapido" || app == "BharatTaxi") {
                     findSaneClickable(node, rect)?.let { clickable ->
                         runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
@@ -1082,11 +1081,9 @@ open class TripAccessibilityService : AccessibilityService() {
             st.sent = false
             return
         }
-        val baseGap = TapPolicy.gapFor(app)
-        val gap = if (app == "Rapido") TapPolicy.rapidoGap(baseGap, st.tapCount) else baseGap
-        val minWait = maxOf(gap, TapPolicy.afterLift(TapPolicy.holdFor(app).toLong()))
+        val gap = TapPolicy.gapFor(app)
         val maxTaps = TapPolicy.maxTaps(app)
-        if (st.tapCount >= maxTaps || now - st.lastTapAt < minWait) return
+        if (st.tapCount >= maxTaps || now - st.lastTapAt < gap) return
         if (app == "Ola" && OlaCountdown.counting(btnLabel(node))) return
         if (performClickOrTouch(node, app, st.tapCount)) {
             st.tapCount++

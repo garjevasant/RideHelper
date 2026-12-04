@@ -646,7 +646,7 @@ class SuperAdminActivity : AppCompatActivity() {
 
     private fun applyPlan(user: RegisteredUser, plan: ProPlan, extend: Boolean) {
         val now = System.currentTimeMillis()
-        val start = AdminTime.dayStart(now)
+        val start = now
         val base = if (extend && user.renewalAt > now) user.renewalAt else start
         val expiry = ProPlans.expiryFrom(base, plan.days)
         val verb = if (extend) "added to" else "activated for"
@@ -656,7 +656,7 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     private fun setMembership(user: RegisteredUser, chosenExpiry: Long) {
-        val start = AdminTime.dayStart(System.currentTimeMillis())
+        val start = System.currentTimeMillis()
         val expiry = AdminTime.endOfDay(chosenExpiry)
         mutate("Pro expiry updated for ${user.email}") { token ->
             FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
@@ -720,12 +720,12 @@ class SuperAdminActivity : AppCompatActivity() {
         }
 
         var planDays = 30
-        var start = AdminTime.dayStart(System.currentTimeMillis())
+        var start = System.currentTimeMillis()
         var expiry = ProPlans.expiryFrom(start, planDays)
 
         fun refreshDates() {
-            f.formStartButton.text = "Starts ${AdminFormat.date(start)}"
-            f.formExpiryButton.text = "Expires ${AdminFormat.date(expiry)} (${AdminTime.daysBetween(start, expiry)}d)"
+            f.formStartButton.text = "Starts ${AdminFormat.date(start)}, ${AdminFormat.time(start)}"
+            f.formExpiryButton.text = "Expires ${AdminFormat.date(expiry)}, ${AdminFormat.time(expiry)} (${AdminTime.daysBetween(start, expiry)}d)"
         }
 
         fun renderPlans() {

@@ -964,11 +964,8 @@ class MainActivity : AppCompatActivity() {
             if (token.isNullOrBlank()) return@freshIdToken
             val start = System.currentTimeMillis()
             val expiry = chosenExpiry?.let { Calendar.getInstance().apply {
-                timeInMillis = it; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis } ?: Calendar.getInstance().apply {
-                timeInMillis = start; add(Calendar.DAY_OF_YEAR, 30)
-                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
+                timeInMillis = it; set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
+            }.timeInMillis } ?: (start + TimeUnit.DAYS.toMillis(30))
             adminIo.execute {
                 val error = FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
                 runOnUiThread {

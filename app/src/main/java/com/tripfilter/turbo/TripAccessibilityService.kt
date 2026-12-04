@@ -995,7 +995,19 @@ open class TripAccessibilityService : AccessibilityService() {
             runCatching { node.refresh() }
         }
         node.getBoundsInScreen(rect)
-        // Dispatch using the freshest bounds immediately; waiting here blocks the accessibility event thread.
+        // Wait for Uber's sliding card animation to settle on the initial touch (up to 8 x 20ms).
+        if (app == "Uber" && tapIdx == 0 && !rect.isEmpty && rect != rectBefore) {
+            val prev = Rect(rect)
+            for (i in 0 until 8) {
+                runCatching {
+                    Thread.sleep(20L)
+                    node.refresh()
+                    node.getBoundsInScreen(rect)
+                }
+                if (rect == prev) break
+                prev.set(rect)
+            }
+        }
         val validBounds = !rect.isEmpty && rect.left >= 0 && rect.top >= 0
 
         var x = if (validBounds) rect.centerX() else 0

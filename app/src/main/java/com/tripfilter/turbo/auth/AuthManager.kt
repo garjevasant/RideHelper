@@ -79,15 +79,7 @@ object ProPlans {
 
     fun expiryFrom(startAt: Long, days: Int): Long {
         val safeDays = days.coerceAtLeast(1)
-        return java.util.Calendar.getInstance().apply {
-            timeInMillis = startAt
-            set(java.util.Calendar.HOUR_OF_DAY, 0)
-            set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-            add(java.util.Calendar.DAY_OF_YEAR, safeDays)
-            add(java.util.Calendar.MILLISECOND, -1)
-        }.timeInMillis
+        return startAt + java.util.concurrent.TimeUnit.DAYS.toMillis(safeDays.toLong())
     }
 }
 

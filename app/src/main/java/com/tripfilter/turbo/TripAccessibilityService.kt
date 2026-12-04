@@ -2047,7 +2047,7 @@ open class TripAccessibilityService : AccessibilityService() {
             val fastFare = fastExtractFare(container)
             if (fastFare >= 0.0) trip = trip.copy(fare = fastFare)
         }
-        if (trip.fare < 0.0) return null
+        if (trip.fare < 0.0 || (!trip.hasDistances && trip.pickupAddr.isNullOrBlank() && trip.dropAddr.isNullOrBlank())) return null
         return scan to trip
     }
 

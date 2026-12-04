@@ -511,11 +511,6 @@ open class TripAccessibilityService : AccessibilityService() {
                 val fastResult = tryFastPathBharat(pkg, root, acceptWords, startedNs)
                 if (fastResult != null) return fastResult
             }
-        } else if (app == "Ola") {
-            for (root in roots) {
-                val fastResult = tryFastPathOla(pkg, root, acceptWords, startedNs)
-                if (fastResult != null) return fastResult
-            }
         }
 
         for (root in roots) {
@@ -1041,7 +1036,7 @@ open class TripAccessibilityService : AccessibilityService() {
 
         if (validBounds && HelperTap.available()) {
             if (HelperTap.tapStyled(x, y, holdMs, zeroHold)) {
-                if (!HelperTap.isTouchVerified() || app == "BharatTaxi") {
+                if (!HelperTap.isTouchVerified() || app == "Rapido" || app == "BharatTaxi") {
                     findSaneClickable(node, rect)?.let { clickable ->
                         runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
                     }

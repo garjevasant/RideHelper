@@ -392,13 +392,7 @@ object RideParser {
                     farePerKm = rateMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: -1.0
                 }
             }
-            val prevLine = if (i > 0) lines[i - 1] else ""
-            val nextLine = if (i + 1 < lines.size) lines[i + 1] else ""
-            val promoContext = NON_TRIP_PROMO.matcher(line).find() ||
-                NON_TRIP_PROMO.matcher(prevLine).find() ||
-                NON_TRIP_PROMO.matcher(nextLine).find()
-            if (fare < 20.0 &&
-                !promoContext &&
+            if (!NON_TRIP_PROMO.matcher(line).find() &&
                 !HEADER_NON_FARE.matcher(line).find() &&
                 !PLUS_START.matcher(line).find()
             ) {
@@ -407,7 +401,10 @@ object RideParser {
                     if (!RATE_AFTER.matcher(line.substring(priceMatcher.end())).matches()) {
                         val base = priceMatcher.group(1)?.replace(",", "")?.toDoubleOrNull()
                         if (base != null) {
-                            fare = base + extras(lines, i, line, priceMatcher.end())
+                            val candidate = base + extras(lines, i, line, priceMatcher.end())
+                            if (candidate > fare) {
+                                fare = candidate
+                            }
                             break
                         }
                     }

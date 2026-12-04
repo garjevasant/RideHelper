@@ -1041,7 +1041,7 @@ open class TripAccessibilityService : AccessibilityService() {
 
         if (validBounds && HelperTap.available()) {
             if (HelperTap.tapStyled(x, y, holdMs, zeroHold)) {
-                if (!HelperTap.isTouchVerified() || app == "Rapido" || app == "BharatTaxi") {
+                if (!HelperTap.isTouchVerified() || app == "BharatTaxi") {
                     findSaneClickable(node, rect)?.let { clickable ->
                         runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
                     }

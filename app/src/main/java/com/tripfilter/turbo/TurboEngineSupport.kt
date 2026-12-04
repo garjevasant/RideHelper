@@ -705,7 +705,6 @@ object TapPolicy {
 
     fun gapFor(app: String): Long = when (app) {
         "Uber" -> 60L
-        "Rapido" -> 120L
         "Ola" -> 200L
         "BharatTaxi" -> 250L
         else -> 400L
@@ -713,7 +712,7 @@ object TapPolicy {
 
     fun maxTaps(app: String): Int = when (app) {
         "Uber" -> 12
-        "Rapido", "BharatTaxi" -> 8
+        "BharatTaxi" -> 8
         else -> 6
     }
 

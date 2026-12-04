@@ -255,7 +255,7 @@ object RideParser {
         Pattern.CASE_INSENSITIVE
     )
     private val HEADER_NON_FARE = Pattern.compile(
-        "\\b(?:today(?:'s)?\\s+earn(?:ing|ings)?|earnings?|balance|collected|payout|cash\\s+limit|due\\s+amount|withdraw)\\b",
+        "\\b(?:today(?:'s)?(?:\\s+earn(?:ing|ings)?)?|total\\s+earn(?:ing|ings)?|net\\s+earn(?:ing|ings)?|earnings?|balance|collected|payout|cash\\s+limit|due\\s+amount|withdraw|wallet|quest|target|bonus|incentive)\\b",
         Pattern.CASE_INSENSITIVE
     )
     private val NOT_PLACE = arrayOf(
@@ -283,6 +283,11 @@ object RideParser {
     fun isNonTripPromo(text: String?): Boolean {
         if (text.isNullOrBlank()) return false
         return NON_TRIP_PROMO.matcher(text).find()
+    }
+
+    fun isHeaderNonFare(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        return HEADER_NON_FARE.matcher(text).find()
     }
 
     fun normalize(raw: String?): String {
@@ -392,17 +397,19 @@ object RideParser {
                     farePerKm = rateMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: -1.0
                 }
             }
+            val prevLine = if (i > 0) lines[i - 1] else ""
+            val headerContext = HEADER_NON_FARE.matcher(line).find() || HEADER_NON_FARE.matcher(prevLine).find()
             if (!NON_TRIP_PROMO.matcher(line).find() &&
-                !HEADER_NON_FARE.matcher(line).find() &&
+                !headerContext &&
                 !PLUS_START.matcher(line).find()
             ) {
                 val priceMatcher = PRICE.matcher(line)
                 while (priceMatcher.find()) {
                     if (!RATE_AFTER.matcher(line.substring(priceMatcher.end())).matches()) {
                         val base = priceMatcher.group(1)?.replace(",", "")?.toDoubleOrNull()
-                        if (base != null) {
+                        if (base != null && base < 5000.0) {
                             val candidate = base + extras(lines, i, line, priceMatcher.end())
-                            if (candidate > fare) {
+                            if (candidate < 5000.0 && candidate > fare) {
                                 fare = candidate
                             }
                             break

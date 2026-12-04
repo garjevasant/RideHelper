@@ -559,6 +559,11 @@ open class TripAccessibilityService : AccessibilityService() {
                 if (fastFare >= 0.0) trip = trip.copy(fare = fastFare)
             }
             val acceptNode = findAccept(root, scan, app, pkg, trip.hasDistances && !rootPostAccept)
+            if (acceptNode != null) {
+                scopedCardScan(acceptNode, root, acceptWords)?.let { (_, cardTrip) ->
+                    trip = cardTrip
+                }
+            }
             val hasOfferSignal = acceptNode != null || OutcomeText.looksLikeOffer(scan.texts, acceptWords)
             val promoScreen = (RideParser.isNonTripPromo(scan.texts.joinToString(" ")) && !hasOfferSignal) ||
                 (trip.fare >= 5000.0 && !trip.hasDistances)
@@ -705,8 +710,18 @@ open class TripAccessibilityService : AccessibilityService() {
         if (candidates.isEmpty() || candidates.size > 12) return -1.0
         for (node in candidates) {
             val txt = nodeText(node).trim()
+            val parent = node.parent
+            if (parent != null) {
+                val sibBuilder = StringBuilder()
+                for (i in 0 until parent.childCount) {
+                    val s = nodeText(parent.getChild(i)).trim()
+                    if (s.isNotEmpty()) sibBuilder.append(s).append(' ')
+                }
+                val sibCtx = sibBuilder.toString()
+                if (RideParser.isNonTripPromo(sibCtx) || RideParser.isHeaderNonFare(sibCtx)) continue
+            }
             if (txt.equals("₹")) {
-                val parent = node.parent ?: continue
+                if (parent == null) continue
                 var foundCurrency = false
                 for (i in 0 until parent.childCount) {
                     val child = parent.getChild(i) ?: continue
@@ -718,7 +733,7 @@ open class TripAccessibilityService : AccessibilityService() {
                             val after = if (i + 1 < parent.childCount) nodeText(parent.getChild(i + 1)).trim() else ""
                             if (!after.startsWith("/")) {
                                 val v = nextTxt.toDoubleOrNull()
-                                if (v != null && v in 10.0..50000.0) return v
+                                if (v != null && v in 10.0..4999.99) return v
                             }
                         } else if (nextTxt.isNotEmpty()) {
                             break
@@ -727,7 +742,7 @@ open class TripAccessibilityService : AccessibilityService() {
                 }
             } else {
                 val parsed = RideParser.parse(listOf(txt))
-                if (parsed.fare >= 10.0) return parsed.fare
+                if (parsed.fare in 10.0..4999.99) return parsed.fare
             }
         }
         return -1.0

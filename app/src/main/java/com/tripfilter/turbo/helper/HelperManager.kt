@@ -1539,7 +1539,7 @@ open class HelperService : Service() {
             }
             if (!done) {
                 val cancelPi = PendingIntent.getBroadcast(context, 64, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                b.addAction(Notification.Action.Builder(R.drawable.ic_launcher_foreground, "Cancel", cancelPi).build())
+                b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Cancel", cancelPi).build())
             }
             return b.build()
         }

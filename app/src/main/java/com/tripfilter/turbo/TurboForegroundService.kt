@@ -132,6 +132,14 @@ open class TurboForegroundService : Service() {
                 TurboRuntime.enabled = false
                 TurboRuntime.save(this)
                 AccessibilityAlertManager.dismiss(this)
+                runCatching {
+                    createChannel()
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        startForeground(7, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                    } else {
+                        startForeground(7, notification())
+                    }
+                }
                 stopSelf()
                 return START_NOT_STICKY
             }

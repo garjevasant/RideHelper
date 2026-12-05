@@ -898,7 +898,7 @@ object FirebaseUserRepo {
                     .put("ts", System.currentTimeMillis())
                     .put("app", AdminAnalytics.canonicalApp(app).ifBlank { app }.take(24))
                     .put("fare", fare.toInt())
-                    .put("reason", reason.take(120))
+                    .put("reason", reason.take(260))
                     .put("qMs", queueMs)
                     .put("sMs", scanMs)
                     .put("dMs", dispatchMs)

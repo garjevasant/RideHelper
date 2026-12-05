@@ -68,6 +68,9 @@ open class TripAccessibilityService : AccessibilityService() {
         @Volatile var seenAt = 0L
         @Volatile var lastConfirmedAt = 0L
         @Volatile var lastConfirmedFare = -1
+        @Volatile var lastTapX = 0
+        @Volatile var lastTapY = 0
+        @Volatile var lastTapBtn = ""
 
         fun rememberTapped(rideId: Long, fare: Double, pickupKm: Double, tripKm: Double, speedMs: Long) {
             if (rideId <= 0L) return
@@ -107,6 +110,9 @@ open class TripAccessibilityService : AccessibilityService() {
             speedMs = 0L
             sent = false
             btn = null
+            lastTapX = 0
+            lastTapY = 0
+            lastTapBtn = ""
         }
     }
 
@@ -1087,6 +1093,11 @@ open class TripAccessibilityService : AccessibilityService() {
         } else {
             TapPolicy.holdFor(app)
         }
+        stateFor(app).apply {
+            lastTapX = x
+            lastTapY = y
+            lastTapBtn = btnLabel(node).take(18)
+        }
 
         if (validBounds && HelperTap.available()) {
             if (HelperTap.tapStyled(x, y, holdMs, zeroHold)) {
@@ -1536,6 +1547,9 @@ open class TripAccessibilityService : AccessibilityService() {
     ): Boolean {
         val st = stateFor("Uber")
         st.tapCount++
+        st.lastTapX = uberX
+        st.lastTapY = uberY
+        if (node != null) st.lastTapBtn = btnLabel(node).take(18)
         val holdMs = TapPolicy.holdFor("Uber")
         val viaHelper = uberX > 0 && uberY > 0 && HelperTap.available() && HelperTap.tap(uberX, uberY, holdMs)
         var sent = viaHelper
@@ -2021,7 +2035,8 @@ open class TripAccessibilityService : AccessibilityService() {
             if (st.rideId > 0L) {
                 RideStore.get(this).updateState(st.rideId, "MISSED", missedReason, st.speedMs)
             }
-            recordMissedTelemetry(app, st.fare, missedReason)
+            val diagDetail = "$missedReason [taps=${st.tapCount} @${st.lastTapX},${st.lastTapY} btn=${st.lastTapBtn}]"
+            recordMissedTelemetry(app, st.fare, diagDetail)
             clearAppActive(app, st)
             return
         }

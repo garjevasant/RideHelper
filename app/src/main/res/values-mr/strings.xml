@@ -243,4 +243,8 @@
     <string name="login_footer">फक्त तुमच्या अ‍ॅडमिनने नोंदणी केलेली खातीच साइन इन करू शकतात.</string>
     <string name="notif_update_title">Ride Helper चे नवीन अपडेट उपलब्ध आहे</string>
     <string name="first_welcome_congrats">🎉 अभिनंदन! Ride Helper मध्ये स्वागत आहे!</string>
+    <string name="accessibility_off_alert_title">Accessibility बंद झाली आहे!</string>
+    <string name="accessibility_off_alert_message">सध्या Ride Helper काम करत नाही. राइड पकडण्यासाठी आधी Accessibility सुरू करा.</string>
+    <string name="accessibility_off_alert_action">Accessibility सुरू करा</string>
+    <string name="accessibility_off_alert_later">नंतर</string>
 </resources>

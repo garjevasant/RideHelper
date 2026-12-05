@@ -66,6 +66,8 @@ open class TripAccessibilityService : AccessibilityService() {
         @Volatile var touchSerial = 0
         @Volatile var seenKey = ""
         @Volatile var seenAt = 0L
+        @Volatile var lastConfirmedAt = 0L
+        @Volatile var lastConfirmedFare = -1
 
         fun rememberTapped(rideId: Long, fare: Double, pickupKm: Double, tripKm: Double, speedMs: Long) {
             if (rideId <= 0L) return
@@ -267,6 +269,7 @@ open class TripAccessibilityService : AccessibilityService() {
         runCatching { HelperTap.init(this) }
         TurboRuntime.accessibilityConnected = true
         TurboRuntime.lastError = ""
+        AccessibilityAlertManager.dismiss(this)
         engHandler.removeCallbacks(watchdog)
         engHandler.postDelayed(watchdog, 120L)
         val controller = overlayController ?: FloatingOverlayController(this).also { overlayController = it }
@@ -412,13 +415,15 @@ open class TripAccessibilityService : AccessibilityService() {
         startedNs: Long
     ) {
         if (!CardOcrFallback.isSupported() || !TurboRuntime.enabled || TurboRuntime.pause) return
+        val appState = stateFor(app)
+        if (appState.sent || System.currentTimeMillis() - appState.lastConfirmedAt < 45_000L) return
         val screenH = resources.displayMetrics.heightPixels
         CardOcrFallback.tryScanAsync(this, acceptWords, screenH) { match ->
             if (match == null) return@tryScanAsync
             engHandler.post {
                 if (!TurboRuntime.enabled || TurboRuntime.pause) return@post
                 val st = stateFor(app)
-                if (st.sent) return@post
+                if (st.sent || System.currentTimeMillis() - st.lastConfirmedAt < 45_000L) return@post
                 val trip = match.trip
                 val isOcrPostAccept = OutcomeText.hasStrongPostAccept(match.texts) ||
                     (!OutcomeText.looksLikeOffer(match.texts, acceptWords) && match.texts.any { OutcomeText.isPostAccept(it) })
@@ -509,6 +514,11 @@ open class TripAccessibilityService : AccessibilityService() {
         if (app == "BharatTaxi") {
             for (root in roots) {
                 val fastResult = tryFastPathBharat(pkg, root, acceptWords, startedNs)
+                if (fastResult != null) return fastResult
+            }
+        } else if (app == "Ola") {
+            for (root in roots) {
+                val fastResult = tryFastPathOla(pkg, root, acceptWords, startedNs)
                 if (fastResult != null) return fastResult
             }
         }
@@ -990,6 +1000,10 @@ open class TripAccessibilityService : AccessibilityService() {
             Log.i("ServiceCore", "$app fare=${trip.fare} queue=${st.eventQueueMs}ms scan=${st.scanMs}ms dispatch=${dispatchMs}ms")
         } else {
             TurboRuntime.observeTrip(pkg, trip.fare, true, "Tap dispatch failed")
+            FirebaseUserRepo.recordDiagnosticEvent(
+                this, app, trip.fare, "Tap dispatch failed",
+                st.eventQueueMs, st.scanMs, dispatchMs, HelperTap.available()
+            )
         }
 
         pollCard(serial, app, pkg, 0)
@@ -1685,7 +1699,15 @@ open class TripAccessibilityService : AccessibilityService() {
         val pickupKm = if (st.rideId > 0L) st.pickupKm else st.lastTappedPickupKm
         val tripKm = if (st.rideId > 0L) st.tripKm else st.lastTappedTripKm
         val speedMs = if (st.rideId > 0L) st.speedMs else st.lastTappedSpeedMs
+        val nowConfirmMs = System.currentTimeMillis()
+        if (nowConfirmMs - st.lastConfirmedAt < 45_000L && fare.toInt() == st.lastConfirmedFare) {
+            TurboRuntime.clearPendingAcceptance(pkg)
+            clearAppActive(appLabel, st)
+            return
+        }
         if (rideId > 0L) {
+            st.lastConfirmedAt = nowConfirmMs
+            st.lastConfirmedFare = fare.toInt()
             playAcceptedSound()
             VoiceAnnouncer.get(this).announceAccepted(appLabel, fare)
             FloatingOverlayController.showRideAcceptedPopup(appLabel, fare, pickupKm, tripKm, speedMs)
@@ -1733,6 +1755,10 @@ open class TripAccessibilityService : AccessibilityService() {
         if (st.rideId > 0L) {
             RideStore.get(this).updateState(st.rideId, "MISSED", reason, st.speedMs)
         }
+        FirebaseUserRepo.recordDiagnosticEvent(
+            this, app, st.fare, reason,
+            st.eventQueueMs, st.scanMs, st.speedMs, HelperTap.available()
+        )
         st.clearRecentTap()
         TurboRuntime.clearPendingAcceptance(st.pkg.ifEmpty { app })
         TurboRuntime.clearTripClaim()
@@ -1980,6 +2006,9 @@ open class TripAccessibilityService : AccessibilityService() {
         if (instance === this) instance = null
         overlayController?.onServiceDetached()
         FloatingOverlayController.setTargetDriverAppForeground(false)
+        if (TurboRuntime.enabled && !TurboForegroundService.isPausedForUpi()) {
+            AccessibilityAlertManager.showAlert(applicationContext, forceNow = true)
+        }
         return super.onUnbind(intent)
     }
 
@@ -1997,6 +2026,9 @@ open class TripAccessibilityService : AccessibilityService() {
         TurboRuntime.accessibilityConnected = false
         TurboRuntime.lastError = "Accessibility service disconnected"
         TurboRuntime.save(this)
+        if (TurboRuntime.enabled && !TurboForegroundService.isPausedForUpi()) {
+            AccessibilityAlertManager.showAlert(applicationContext, forceNow = true)
+        }
         super.onDestroy()
     }
 
@@ -2079,6 +2111,10 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         }
         if (btn == null) return null
+        val devWarning = runCatching {
+            root.findAccessibilityNodeInfosByText("Developer Option Enabled")
+        }.getOrNull().orEmpty()
+        if (devWarning.isNotEmpty()) return null
         val scoped = scopedCardScan(btn, root, acceptWords) ?: return null
         return evaluateAndActOnOffer("Ola", pkg, scoped.first, scoped.second, btn, acceptWords, startedNs)
     }
@@ -2231,6 +2267,8 @@ open class TripAccessibilityService : AccessibilityService() {
             }
             return SENSITIVE_KEYWORDS.any { lower.contains(it) }
         }
+
+        fun isRunning(): Boolean = instance != null
 
         fun refreshPill(context: Context) {
             FloatingOverlayController.refreshNow()

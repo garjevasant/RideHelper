@@ -5,7 +5,7 @@
 -renamesourcefileattribute SourceFile
 -keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod
 
-# Strip debug/info/warn logs from release builds
+# Strip debug/info/verbose/warn logs in release builds
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import com.google.firebase.auth.FirebaseAuth
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -12,6 +13,7 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class RegisteredUser(
     val email: String,
@@ -243,6 +245,7 @@ object FirebaseUserRepo {
     private const val BASE_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/users"
     private const val ANNOUNCEMENT_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/config/announcement"
     private const val BOOKINGS_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/bookings"
+    private const val TELEMETRY_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/telemetry"
     private val bookingIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "RideHelper-booking-sync").apply { isDaemon = true } }
 
     data class Announcement(
@@ -867,6 +870,79 @@ object FirebaseUserRepo {
             code == 403 -> "Firebase Firestore permission denied (check Firestore Rules)."
             msg.isNotBlank() -> "Firebase ($code): $msg"
             else -> "Firebase request failed ($code)"
+        }
+    }
+
+    /**
+     * Records only MISSED / failed / error events locally and uploads in quota-safe batches
+     * (at most once every 30 min or every 10 events) on a background thread.
+     */
+    fun recordDiagnosticEvent(
+        context: Context,
+        app: String,
+        fare: Double,
+        reason: String,
+        queueMs: Long = 0L,
+        scanMs: Long = 0L,
+        dispatchMs: Long = 0L,
+        helperReady: Boolean = false
+    ) {
+        val email = AuthSession.email(context)
+        if (!AuthSession.isLoggedIn(context) || email.isBlank()) return
+        val appCtx = context.applicationContext
+        bookingIo.execute {
+            runCatching {
+                val prefs = appCtx.getSharedPreferences("rf_diag_telemetry", Context.MODE_PRIVATE)
+                val existing = runCatching { JSONArray(prefs.getString("events", "[]")) }.getOrDefault(JSONArray())
+                val item = JSONObject()
+                    .put("ts", System.currentTimeMillis())
+                    .put("app", AdminAnalytics.canonicalApp(app).ifBlank { app }.take(24))
+                    .put("fare", fare.toInt())
+                    .put("reason", reason.take(120))
+                    .put("qMs", queueMs)
+                    .put("sMs", scanMs)
+                    .put("dMs", dispatchMs)
+                    .put("helper", helperReady)
+                existing.put(item)
+                val trimmed = JSONArray()
+                val startIdx = (existing.length() - 25).coerceAtLeast(0)
+                for (i in startIdx until existing.length()) trimmed.put(existing.get(i))
+
+                val now = System.currentTimeMillis()
+                val lastUploadAt = prefs.getLong("last_upload_at", 0L)
+                val shouldFlush = trimmed.length() >= 10 || (now - lastUploadAt >= TimeUnit.MINUTES.toMillis(30))
+                if (!shouldFlush) {
+                    prefs.edit().putString("events", trimmed.toString()).apply()
+                    return@runCatching
+                }
+
+                prefs.edit().putString("events", trimmed.toString()).putLong("last_upload_at", now).apply()
+                freshIdToken { token ->
+                    if (token.isNullOrBlank()) return@freshIdToken
+                    bookingIo.execute {
+                        val normEmail = AuthValidator.normalizeEmail(email)
+                        val dayKey = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                            .format(java.util.Date(now))
+                        val docHash = MessageDigest.getInstance("SHA-256")
+                            .digest("$normEmail|$dayKey".toByteArray(StandardCharsets.UTF_8))
+                            .joinToString("") { "%02x".format(it) }.take(24)
+                        val appVer = runCatching {
+                            appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).versionName.orEmpty()
+                        }.getOrDefault("")
+                        val fields = JSONObject()
+                            .put("driverEmail", strField(normEmail))
+                            .put("appVersion", strField(appVer.take(32)))
+                            .put("deviceModel", strField("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".take(64)))
+                            .put("androidSdk", JSONObject().put("integerValue", android.os.Build.VERSION.SDK_INT.toString()))
+                            .put("updatedAt", JSONObject().put("integerValue", now.toString()))
+                            .put("eventsJson", strField(trimmed.toString().take(12_000)))
+                        val err = patchDocument(token, "$TELEMETRY_URL/${docHash}_$dayKey", fields)
+                        if (err == null) {
+                            prefs.edit().putString("events", "[]").apply()
+                        }
+                    }
+                }
+            }
         }
     }
 

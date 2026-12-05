@@ -26,12 +26,16 @@ open class TurboForegroundService : Service() {
     private var lastAccountValidationAt = 0L
     @Volatile private var pausedForUpi = false
     @Volatile private var lastKnownForegroundPkg = ""
+    private var serviceStartedAt = 0L
     private var helperHealTick = 0
     private val expiryHandler = Handler(Looper.getMainLooper())
     private val upiCheckRunnable = object : Runnable {
         override fun run() {
             if (TurboRuntime.enabled) {
                 runCatching { checkForegroundUpiState() }
+                runCatching { checkAccessibilityWatchdog() }
+            } else {
+                AccessibilityAlertManager.dismiss(this@TurboForegroundService)
             }
             helperHealTick++
             if (helperHealTick % 10 == 0 && Helper.paired() && !Helper.stopped() && !HelperTap.available() && Helper.wifi()) {
@@ -91,6 +95,7 @@ open class TurboForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        serviceStartedAt = System.currentTimeMillis()
         runCatching { TurboRuntime.load(this) }
         TurboRuntime.proUntilAt = if (AuthSession.isSuperAdmin(this)) Long.MAX_VALUE else AuthSession.renewalAt(this)
         expiryHandler.post(expiryCheck)
@@ -126,6 +131,7 @@ open class TurboForegroundService : Service() {
             ACTION_STOP -> {
                 TurboRuntime.enabled = false
                 TurboRuntime.save(this)
+                AccessibilityAlertManager.dismiss(this)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -186,8 +192,34 @@ open class TurboForegroundService : Service() {
                 if (TurboRuntime.lastError.contains("Accessibility", ignoreCase = true)) {
                     TurboRuntime.lastError = ""
                 }
+                AccessibilityAlertManager.dismiss(this)
                 getSystemService(NotificationManager::class.java).notify(7, notification())
             }
+        }
+    }
+
+    private fun checkAccessibilityWatchdog() {
+        if (!TurboRuntime.enabled || pausedForUpi || TripAccessibilityService.isSensitivePaymentOrBankingApp(lastKnownForegroundPkg)) {
+            AccessibilityAlertManager.dismiss(this)
+            return
+        }
+        val enabledInSettings = isAccessibilityEnabledInSettings()
+        val bound = TripAccessibilityService.isRunning()
+        if (!enabledInSettings || (!bound && System.currentTimeMillis() - serviceStartedAt > 4_000L)) {
+            if (!enabledInSettings && setAccessibilityEnabledViaSecure(true)) {
+                if (TurboRuntime.lastError.contains("Accessibility", ignoreCase = true)) {
+                    TurboRuntime.lastError = ""
+                }
+                AccessibilityAlertManager.dismiss(this)
+                getSystemService(NotificationManager::class.java).notify(7, notification())
+                return
+            }
+            if (!isAccessibilityEnabledInSettings()) {
+                TurboRuntime.lastError = "Accessibility service is off"
+                AccessibilityAlertManager.showAlert(this)
+            }
+        } else {
+            AccessibilityAlertManager.dismiss(this)
         }
     }
 
@@ -324,6 +356,8 @@ open class TurboForegroundService : Service() {
         const val ACTION_UPI_PAUSED = "com.tripfilter.turbo.UPI_PAUSED"
         const val ACTION_RESUME_ACCESSIBILITY = "com.tripfilter.turbo.RESUME_ACCESSIBILITY"
         @Volatile private var instance: TurboForegroundService? = null
+
+        fun isPausedForUpi(): Boolean = instance?.pausedForUpi == true
 
         fun notifyUpiPaused(context: Context) {
             runCatching {

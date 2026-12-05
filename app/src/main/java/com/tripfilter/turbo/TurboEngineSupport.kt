@@ -514,7 +514,11 @@ object RideParser {
             return false
         }
         val lower = line.lowercase(Locale.ROOT)
-        if (lower.contains("decline") || lower.contains("reject") || lower.contains("cancel") ||
+        if (lower == "pick up" || lower == "pickup" || lower == "pickup location" ||
+            lower == "drop" || lower == "drop location" || lower.startsWith("drop to be updated") ||
+            lower.contains("decline") || lower.contains("reject") || lower.contains("cancel") ||
+            lower.contains("category icon") || lower.contains("sub category") ||
+            lower.contains("rated for") || lower.contains("ask play") ||
             lower.startsWith("view all") || lower == "view >"
         ) {
             return false

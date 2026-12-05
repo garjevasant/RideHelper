@@ -2,7 +2,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
-      return request.auth != null && request.auth.token.email != null;
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
     }
 
     function superadmin() {
@@ -10,22 +12,51 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'vasantmonu@gmail.com';
     }
 
-    function ownsUser(emailDocId) {
+    function ownsUser(userId) {
       return signedIn()
-        && request.auth.token.email.lower() == emailDocId.lower();
+        && request.auth.token.email.lower() == userId.lower();
+    }
+
+    function isActiveDriver() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/users/$(request.auth.token.email.lower())).data.active == true;
     }
 
     function validSelfRegistration(userId) {
       return ownsUser(userId)
         && request.resource.data.keys().hasAll([
-          'email', 'username', 'mobile', 'vehicleNo', 'deviceId', 'role',
-          'active', 'subscriptionStartAt', 'renewalAt', 'registeredAt', 'updatedBy', 'updatedAt'
+          'email',
+          'username',
+          'mobile',
+          'vehicleNo',
+          'deviceId',
+          'role',
+          'active',
+          'subscriptionStartAt',
+          'renewalAt',
+          'registeredAt',
+          'updatedBy',
+          'updatedAt'
         ])
         && request.resource.data.keys().hasOnly([
-          'email', 'username', 'mobile', 'vehicleNo', 'deviceId', 'role',
-          'active', 'subscriptionStartAt', 'renewalAt', 'registeredAt', 'updatedBy', 'updatedAt', 'appVersion'
+          'email',
+          'username',
+          'mobile',
+          'vehicleNo',
+          'deviceId',
+          'role',
+          'active',
+          'subscriptionStartAt',
+          'renewalAt',
+          'registeredAt',
+          'updatedBy',
+          'updatedAt',
+          'appVersion'
         ])
-        && (!('appVersion' in request.resource.data) || (request.resource.data.appVersion is string && request.resource.data.appVersion.size() <= 32))
+        && (!('appVersion' in request.resource.data)
+          || (request.resource.data.appVersion is string
+            && request.resource.data.appVersion.size() <= 32))
         && request.resource.data.email == request.auth.token.email.lower()
         && request.resource.data.username is string
         && request.resource.data.username.size() >= 2
@@ -49,26 +80,28 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if superadmin() || ownsUser(userId);
       allow list: if superadmin();
-
-      // New Google users may create only a basic driver profile with no Pro access.
       allow create: if superadmin() || validSelfRegistration(userId);
       allow delete: if superadmin();
 
-      // Drivers can bind an unclaimed account to this device once. Membership,
-      // active status, profile fields, and device binding cannot be self-edited.
       allow update: if superadmin() || (
         ownsUser(userId)
         && resource.data.get('active', true) == true
         && resource.data.get('deviceId', '') == ''
         && request.resource.data.get('deviceId', '') is string
         && request.resource.data.get('deviceId', '').matches('^[a-f0-9]{24}$')
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceId', 'updatedAt'])
+        && request.resource.data.updatedAt is int
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly(['deviceId', 'updatedAt'])
       ) || (
         ownsUser(userId)
         && resource.data.get('active', true) == true
         && request.resource.data.get('appVersion', '') is string
         && request.resource.data.get('appVersion', '').size() <= 32
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['appVersion', 'updatedAt'])
+        && request.resource.data.updatedAt is int
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly(['appVersion', 'updatedAt'])
       );
     }
 
@@ -81,17 +114,84 @@ service cloud.firestore {
       allow get, list: if superadmin() || (
         signedIn() && resource.data.get('driverEmail', '') == request.auth.token.email.lower()
       );
-      allow create: if signedIn()
-        && request.resource.data.keys().hasAll(['bookingId', 'driverEmail', 'app', 'fare', 'bookedAt'])
-        && request.resource.data.keys().hasOnly(['bookingId', 'driverEmail', 'app', 'fare', 'bookedAt'])
-        && request.resource.data.driverEmail == request.auth.token.email.lower();
+
+      allow create: if isActiveDriver()
+        && request.resource.data.keys().hasAll([
+          'bookingId',
+          'driverEmail',
+          'app',
+          'fare',
+          'bookedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'bookingId',
+          'driverEmail',
+          'app',
+          'fare',
+          'bookedAt'
+        ])
+        && request.resource.data.bookingId == bookingId
+        && request.resource.data.driverEmail == request.auth.token.email.lower()
+        && request.resource.data.app is string
+        && request.resource.data.app.size() >= 2
+        && request.resource.data.app.size() <= 32
+        && request.resource.data.fare is number
+        && request.resource.data.fare >= 0
+        && request.resource.data.bookedAt is int
+        && request.resource.data.bookedAt > 0;
+
       allow update: if superadmin() || (
-        signedIn()
+        isActiveDriver()
         && resource.data.get('driverEmail', '') == request.auth.token.email.lower()
         && request.resource.data.driverEmail == request.auth.token.email.lower()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['app', 'fare', 'bookedAt'])
+        && request.resource.data.app is string
+        && request.resource.data.app.size() >= 2
+        && request.resource.data.app.size() <= 32
+        && request.resource.data.fare is number
+        && request.resource.data.fare >= 0
+        && request.resource.data.bookedAt is int
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly(['app', 'fare', 'bookedAt'])
       );
+
       allow delete: if superadmin();
+    }
+
+    match /telemetry/{docId} {
+      allow read: if superadmin();
+      allow create, update: if isActiveDriver()
+        && request.resource.data.keys().hasAll([
+          'driverEmail',
+          'appVersion',
+          'deviceModel',
+          'androidSdk',
+          'updatedAt',
+          'eventsJson'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'driverEmail',
+          'appVersion',
+          'deviceModel',
+          'androidSdk',
+          'updatedAt',
+          'eventsJson'
+        ])
+        && request.resource.data.driverEmail == request.auth.token.email.lower()
+        && request.resource.data.appVersion is string
+        && request.resource.data.appVersion.size() <= 32
+        && request.resource.data.deviceModel is string
+        && request.resource.data.deviceModel.size() <= 64
+        && request.resource.data.androidSdk is int
+        && request.resource.data.updatedAt is int
+        && request.resource.data.eventsJson is string
+        && request.resource.data.eventsJson.size() <= 12500;
+      allow delete: if superadmin();
+    }
+
+    // Baaki sab kuch by default block
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

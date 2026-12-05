@@ -1618,6 +1618,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         FloatingOverlayController.setAppVisible(true)
+        if (isAccessibilityEnabled()) {
+            AccessibilityAlertManager.dismiss(this)
+        }
         if (::b.isInitialized) {
             if (requirePinIfNeeded()) return
             if (TurboRuntime.enabled && !TurboRuntime.foregroundRunning) {

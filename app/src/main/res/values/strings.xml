@@ -244,4 +244,8 @@
     <string name="login_footer">Only accounts registered by your admin can sign in.</string>
     <string name="notif_update_title">Ride Helper Update Available</string>
     <string name="first_welcome_congrats">🎉 Congratulations! Welcome to Ride Helper!</string>
+    <string name="accessibility_off_alert_title">Accessibility Turned Off!</string>
+    <string name="accessibility_off_alert_message">Ride Helper is not working right now. Turn on Accessibility first to catch rides.</string>
+    <string name="accessibility_off_alert_action">Turn On Accessibility</string>
+    <string name="accessibility_off_alert_later">Later</string>
 </resources>

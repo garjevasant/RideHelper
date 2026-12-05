@@ -707,11 +707,11 @@ object TapPolicy {
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),
         intArrayOf(35, -10), intArrayOf(-6, 20), intArrayOf(6, -20)
     )
-    val RAPIDO_HOLDS = intArrayOf(25, 30, 25, 35, 25, 30, 45, 28, 25)
+    val RAPIDO_HOLDS = intArrayOf(0, 18, 0, 30, 8, 0, 40, 12, 0)
 
     fun gapFor(app: String): Long = when (app) {
         "Uber" -> 60L
-        "Rapido" -> 120L
+        "Rapido" -> 80L
         "Ola" -> 200L
         "BharatTaxi" -> 250L
         else -> 400L

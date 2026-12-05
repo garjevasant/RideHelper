@@ -544,6 +544,11 @@ open class TripAccessibilityService : AccessibilityService() {
                 val fastResult = tryFastPathUberRapido(app, pkg, root, acceptWords, startedNs)
                 if (fastResult == true) return true
             }
+        } else if (app == "Rapido") {
+            for (root in roots) {
+                val fastResult = tryFastRapido(pkg, root, acceptWords, startedNs)
+                if (fastResult == true) return true
+            }
         }
 
         for (root in roots) {
@@ -2224,6 +2229,21 @@ open class TripAccessibilityService : AccessibilityService() {
                 PlaceMatch.matchesTrip("Kharadi, Pune", null, sample, arrayOf("Kharadi", "वाघोली"))
             }
         }
+    }
+
+    private fun tryFastRapido(
+        pkg: String,
+        root: AccessibilityNodeInfo,
+        acceptWords: Array<String>,
+        startedNs: Long
+    ): Boolean? {
+        val word = learnedWord[pkg]?.takeIf { !it.startsWith("id:") && it.isNotBlank() } ?: return null
+        val hits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull().orEmpty()
+        if (hits.isEmpty()) return null
+        val btn = bestButton(hits) ?: return null
+        if (!ButtonText.isAccept(btnLabel(btn), acceptWords)) return null
+        val scoped = scopedCardScan(btn, root, acceptWords) ?: return null
+        return evaluateAndActOnOffer("Rapido", pkg, scoped.first, scoped.second, btn, acceptWords, startedNs)
     }
 
     private fun tryFastPathUberRapido(

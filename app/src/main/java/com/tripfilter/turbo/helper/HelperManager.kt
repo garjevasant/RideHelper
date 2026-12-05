@@ -112,7 +112,7 @@ object HelperTap {
     }
 
     fun tapStyled(x: Int, y: Int, holdMs: Int, zeroHold: Boolean): Boolean {
-        if (!zeroHold) return tap(x, y, holdMs)
+        if (!zeroHold && holdMs > 0) return tap(x, y, holdMs)
         if (ready) TurboForegroundService.clearForTap(x, y)
         return sendLine("H $x $y")
     }

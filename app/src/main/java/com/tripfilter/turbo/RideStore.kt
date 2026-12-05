@@ -142,6 +142,21 @@ class RideStore private constructor(context: Context) :
     }
 
     @Synchronized
+    fun updateDetails(id: Long, trip: RideParser.Trip) {
+        if (id <= 0L) return
+        val cv = ContentValues()
+        if (!trip.pickupAddr.isNullOrBlank()) cv.put("paddr", trip.pickupAddr)
+        if (!trip.dropAddr.isNullOrBlank()) cv.put("daddr", trip.dropAddr)
+        if (trip.pickupKm >= 0.0) cv.put("pkm", trip.pickupKm)
+        if (trip.tripKm >= 0.0) cv.put("tkm", trip.tripKm)
+        if (trip.pickupMin >= 0) cv.put("pmin", trip.pickupMin)
+        if (trip.tripMin >= 0) cv.put("tmin", trip.tripMin)
+        if (cv.size() > 0) {
+            writableDatabase.update("rides", cv, "id=?", arrayOf(id.toString()))
+        }
+    }
+
+    @Synchronized
     fun updateState(id: Long, state: String, reason: String, speedMs: Long? = null) {
         if (id <= 0L) return
         val currentState = stateOf(id)

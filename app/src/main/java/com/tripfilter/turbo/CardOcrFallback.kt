@@ -244,6 +244,8 @@ object CardOcrFallback {
         if (OutcomeText.hasStrongPostAccept(texts)) return null
         val trip = RideParser.parse(texts, acceptWords)
         if (trip.fare < 0.0) return null
+        if (trip.fare >= 500.0 && trip.tripKm > 0.0 && (trip.fare / trip.tripKm) > 120.0) return null
+        if (trip.fare >= 1000.0 && (!trip.hasDistances || trip.tripKm < 10.0)) return null
 
         val acceptLine = pickAcceptLine(sorted, acceptWords, screenHeight) ?: return null
         return OcrMatch(trip, texts, acceptLine.box)

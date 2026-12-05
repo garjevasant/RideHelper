@@ -116,6 +116,8 @@ open class TripAccessibilityService : AccessibilityService() {
     @Volatile private var uberWinId = -1
     @Volatile private var uberX = 0
     @Volatile private var uberY = 0
+    @Volatile private var lastUberIdleLogAt = 0L
+    @Volatile private var lastCrashTelemetryAt = 0L
     @Volatile private var uberBlindKey = ""
     @Volatile private var uberTripAtStart = false
     @Volatile private var olaArmKey = ""
@@ -269,9 +271,11 @@ open class TripAccessibilityService : AccessibilityService() {
         runCatching { HelperTap.init(this) }
         TurboRuntime.accessibilityConnected = true
         TurboRuntime.lastError = ""
+        Log.i("ServiceCore", "ServiceConnected enabled=${TurboRuntime.enabled} pause=${TurboRuntime.pause} uber=${TurboRuntime.targetUber} minFare=${TurboRuntime.minFare} uberMin=${TurboRuntime.uberMinFare}")
         AccessibilityAlertManager.dismiss(this)
         engHandler.removeCallbacks(watchdog)
         engHandler.postDelayed(watchdog, 120L)
+        engHandler.post { warmReader() }
         val controller = overlayController ?: FloatingOverlayController(this).also { overlayController = it }
         controller.onServiceAttached()
         initAcceptedSound()
@@ -320,6 +324,13 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         } catch (t: Throwable) {
             Log.w("ServiceCore", "onAccessibilityEvent error: $t")
+            val nowMs = SystemClock.uptimeMillis()
+            if (nowMs - lastCrashTelemetryAt > 300_000L) {
+                lastCrashTelemetryAt = nowMs
+                FirebaseUserRepo.recordDiagnosticEvent(
+                    this, "Service", 0.0, "Accessibility error: ${t.javaClass.simpleName}: ${t.message.orEmpty().take(60)}"
+                )
+            }
         }
     }
 
@@ -491,6 +502,7 @@ open class TripAccessibilityService : AccessibilityService() {
                     Log.i("ServiceCore", "$app OCR fare=${trip.fare} at $x,$y elapsed=${elapsedMs}ms")
                 } else {
                     RideStore.get(this).updateState(st.rideId, "MISSED", "OCR tap dispatch failed", elapsedMs)
+                    recordMissedTelemetry(app, trip.fare, "OCR tap dispatch failed", elapsedMs)
                 }
                 engHandler.postDelayed({ resolveCheck(serial, app, pkg, tripKey) }, 4500L)
                 refreshPill(this)
@@ -520,6 +532,11 @@ open class TripAccessibilityService : AccessibilityService() {
             for (root in roots) {
                 val fastResult = tryFastPathOla(pkg, root, acceptWords, startedNs)
                 if (fastResult != null) return fastResult
+            }
+        } else if (app == "Uber" || app == "Rapido") {
+            for (root in roots) {
+                val fastResult = tryFastPathUberRapido(app, pkg, root, acceptWords, startedNs)
+                if (fastResult == true) return true
             }
         }
 
@@ -617,6 +634,13 @@ open class TripAccessibilityService : AccessibilityService() {
                 TurboRuntime.observeTrip(pkg, status = "Scanning driver-app window")
             }
             if (!devDialogSeen && !st.sent) {
+                if (app == "Uber") {
+                    val nowLog = SystemClock.uptimeMillis()
+                    if (nowLog - lastUberIdleLogAt > 2_000L) {
+                        lastUberIdleLogAt = nowLog
+                        Log.i("ServiceCore", "Uber scan roots=${roots.size} bestOffer=null sent=${st.sent} ocr=${CardOcrFallback.isSupported()}")
+                    }
+                }
                 triggerOcrFallback(app, pkg, acceptWords, startedNs)
             }
             return false
@@ -628,6 +652,9 @@ open class TripAccessibilityService : AccessibilityService() {
 
         val (scan, trip, acceptNode) = offer
         if (acceptNode == null) {
+            if (app == "Uber") {
+                Log.i("ServiceCore", "Uber fare=${trip.fare} detected; waiting for Accept button")
+            }
             if (OutcomeText.looksLikeOffer(scan.texts, acceptWords) || trip.fare < 3000.0) {
                 TurboRuntime.observeTrip(pkg, trip.fare, false, "Fare ₹${trip.fare.toInt()} detected; waiting for Accept button")
             }
@@ -689,6 +716,7 @@ open class TripAccessibilityService : AccessibilityService() {
                 TurboRuntime.observeTrip(pkg, trip.fare, true, "Offer ₹${trip.fare.toInt()} skipped ($reason)")
                 RideStore.get(this).recordOffer(app, trip, "SKIPPED", reason)
             }
+            Log.i("ServiceCore", "$app fare=${trip.fare} SKIPPED: $reason")
             return false
         }
 
@@ -852,8 +880,9 @@ open class TripAccessibilityService : AccessibilityService() {
                 return picked
             }
         }
-        // Native text lookup is a compatibility fallback; use it only after the full tree pass.
-        for (word in combined) {
+        // Native text lookup is a compatibility fallback; keep it bounded to learned + core words for speed.
+        val fallbackWords = listOfNotNull(learnedWord[pkg]?.takeIf { !it.startsWith("id:") }, "Accept", "Match", "Confirm", "मैच करें", "एक्सेप्ट करें", "स्वीकारा")
+        for (word in fallbackWords) {
             val nativeHits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull().orEmpty()
             val picked = bestButton(nativeHits.filter { it.isVisibleToUser && !ButtonText.isDecline(btnLabel(it)) })
             if (picked != null) {
@@ -892,22 +921,29 @@ open class TripAccessibilityService : AccessibilityService() {
 
     private fun bestButton(candidates: List<AccessibilityNodeInfo>): AccessibilityNodeInfo? {
         if (candidates.isEmpty()) return null
-        var shortNode: AccessibilityNodeInfo? = null
-        var firstValid: AccessibilityNodeInfo? = null
+        val minLowerY = (resources.displayMetrics.heightPixels * 0.45f).toInt()
+        var best: AccessibilityNodeInfo? = null
+        var bestScore = Int.MIN_VALUE
+        val rect = Rect()
         for (node in candidates) {
+            if (!node.isVisibleToUser) continue
             val label = btnLabel(node).lowercase(Locale.ROOT)
             if (label.contains("terms") || label.contains("policy") || label.contains("conditions") ||
                 ButtonText.isDecline(label) || node.packageName?.toString() == packageName
             ) {
                 continue
             }
-            if (firstValid == null) firstValid = node
-            if (label.length <= 28) {
-                if (shortNode == null) shortNode = node
-                if (clickableAncestor(node) != null) return node
+            node.getBoundsInScreen(rect)
+            var score = 0
+            if (clickableAncestor(node) != null) score += 100
+            if (label.length <= 28) score += 50
+            if (!rect.isEmpty && rect.centerY() >= minLowerY) score += 80
+            if (score > bestScore) {
+                bestScore = score
+                best = node
             }
         }
-        return shortNode ?: firstValid
+        return best
     }
 
     private fun clickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -971,6 +1007,8 @@ open class TripAccessibilityService : AccessibilityService() {
                 speedMs = elapsedMs
             )
             st.rememberTapped(st.rideId, trip.fare, trip.pickupKm, trip.tripKm, elapsedMs)
+            scheduleCompleteDetails(app, pkg, st.rideId, trip)
+            Log.i("ServiceCore", "Uber fare=${trip.fare} queue=${st.eventQueueMs}ms scan=${st.scanMs}ms wait=${waitMs}ms btn=${btnLabel(node).take(24)} id=${node.viewIdResourceName.orEmpty()}")
             if (waitMs > 0L) {
                 TurboRuntime.observeTrip(pkg, trip.fare, true, "Uber card detected; waiting ${waitMs}ms to settle")
             }
@@ -995,6 +1033,8 @@ open class TripAccessibilityService : AccessibilityService() {
         )
         if (sent) {
             st.rememberTapped(st.rideId, trip.fare, trip.pickupKm, trip.tripKm, elapsedMs)
+            scheduleCompleteDetails(app, pkg, st.rideId, trip)
+            Log.i("ServiceCore", "Uber fare=${trip.fare} queue=${st.eventQueueMs}ms scan=${st.scanMs}ms wait=${waitMs}ms btn=${btnLabel(node).take(24)} id=${node.viewIdResourceName.orEmpty()}")
             TurboRuntime.armPendingAcceptance(pkg, trip.fare, trip.pickupKm, trip.displayedFarePerKm, elapsedMs)
             TurboRuntime.observeTrip(pkg, trip.fare, true, "queue ${st.eventQueueMs}ms; scan ${st.scanMs}ms; $via dispatch ${dispatchMs}ms; confirmation pending")
             Log.i("ServiceCore", "$app fare=${trip.fare} queue=${st.eventQueueMs}ms scan=${st.scanMs}ms dispatch=${dispatchMs}ms")
@@ -1478,6 +1518,7 @@ open class TripAccessibilityService : AccessibilityService() {
             if (!sent) {
                 RideStore.get(this).updateState(st.rideId, "MISSED", "Uber tap dispatch failed", ageMs)
                 TurboRuntime.observeTrip(pkg, st.fare, true, "Uber tap dispatch failed")
+                recordMissedTelemetry("Uber", st.fare, "Uber tap dispatch failed", ageMs)
             }
         }
         if (waitMs <= 0L) {
@@ -1524,6 +1565,7 @@ open class TripAccessibilityService : AccessibilityService() {
                 runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
             }
         }
+        Log.i("ServiceCore", "Uber tap#${st.tapCount} x=$uberX y=$uberY helper=$viaHelper sent=$sent")
         val mode = if (viaHelper) "Helper touch" else "Accessibility tap"
         Log.i("ServiceCore", "Uber tap #$backupIdx ($mode) at $uberX,$uberY age=${ageMs}ms sent=$sent")
         TurboRuntime.observeTrip(st.pkg, st.fare, true, "Uber $mode sent (${ageMs}ms); waiting confirmation")
@@ -1627,7 +1669,8 @@ open class TripAccessibilityService : AccessibilityService() {
         engHandler.postDelayed(object : Runnable {
             override fun run() {
                 if (serial != st.touchSerial || !st.sent || tripKey != st.key) return
-                if (System.currentTimeMillis() - startMs > 18_000L) return
+                val elapsedMs = System.currentTimeMillis() - startMs
+                if (elapsedMs > 60_000L) return
                 val list = runCatching { windows }.getOrNull().orEmpty()
                 for (win in list) {
                     if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
@@ -1637,10 +1680,47 @@ open class TripAccessibilityService : AccessibilityService() {
                         if (!uberTripAtStart) confirmActiveBooking(st.pkg)
                         return
                     }
+                    if (DriverApps.nameOf(wPkg) == "Uber") {
+                        val scan = scanRoot(root, 400)
+                        val acceptWords = TurboRuntime.effectiveKeywordsFor(st.pkg)
+                        if (!OutcomeText.looksLikeOffer(scan.texts, acceptWords) &&
+                            OutcomeText.hasStrongPostAccept(scan.texts)
+                        ) {
+                            if (!uberTripAtStart) confirmActiveBooking(st.pkg)
+                            return
+                        }
+                    }
                 }
-                engHandler.postDelayed(this, 450L)
+                engHandler.postDelayed(this, if (elapsedMs < 18_000L) 450L else 1_200L)
             }
         }, 450L)
+    }
+
+    private fun scheduleCompleteDetails(
+        app: String,
+        pkg: String,
+        rideId: Long,
+        initialTrip: RideParser.Trip
+    ) {
+        if (rideId <= 0L) return
+        if (!initialTrip.pickupAddr.isNullOrBlank() && !initialTrip.dropAddr.isNullOrBlank()) return
+        val delays = longArrayOf(180L, 450L)
+        for (delay in delays) {
+            engHandler.postDelayed({
+                val roots = collectRoots(pkg, null)
+                if (roots.isEmpty()) return@postDelayed
+                val acceptWords = TurboRuntime.effectiveKeywordsFor(pkg)
+                for (root in roots) {
+                    val scan = scanRoot(root, 600)
+                    if (scan.texts.isEmpty()) continue
+                    val parsed = RideParser.parse(scan.texts, acceptWords)
+                    if (!parsed.pickupAddr.isNullOrBlank() || !parsed.dropAddr.isNullOrBlank()) {
+                        RideStore.get(this).updateDetails(rideId, parsed)
+                        break
+                    }
+                }
+            }, delay)
+        }
     }
 
     private fun handleNotice(pkg: String, lines: List<String>) {
@@ -1748,8 +1828,24 @@ open class TripAccessibilityService : AccessibilityService() {
         TurboForegroundService.refreshEnhanced(this)
     }
 
+    private fun recordMissedTelemetry(app: String, fare: Double, reason: String, dispatchMs: Long = 0L) {
+        val st = stateFor(app)
+        Log.i("ServiceCore", "$app MISSED/ERR fare=$fare reason=$reason q=${st.eventQueueMs}ms s=${st.scanMs}ms helper=${HelperTap.available()}")
+        FirebaseUserRepo.recordDiagnosticEvent(
+            this,
+            app,
+            fare.coerceAtLeast(0.0),
+            reason,
+            st.eventQueueMs,
+            st.scanMs,
+            dispatchMs,
+            HelperTap.available()
+        )
+    }
+
     private fun markLost(app: String, reason: String) {
         val st = stateFor(app)
+        Log.i("ServiceCore", "$app LOST fare=${st.fare} reason=$reason q=${st.eventQueueMs}ms s=${st.scanMs}ms")
         if (st.key.isEmpty() || st.key == st.lostKey) return
         st.lostKey = st.key
         if (st.rideId > 0L) {
@@ -1917,14 +2013,15 @@ open class TripAccessibilityService : AccessibilityService() {
             return
         }
         if (offerStillShowing) {
-            if (st.rideId > 0L) {
-                RideStore.get(this).updateState(
-                    st.rideId,
-                    "MISSED",
-                    if (HelperTap.available()) "Offer card remained on screen" else "Offer card stayed up (enable Real-Touch Helper for Ola/Uber)",
-                    st.speedMs
-                )
+            val missedReason = if (HelperTap.available()) {
+                "Offer card remained on screen"
+            } else {
+                "Offer card stayed up (enable Real-Touch Helper for Ola/Uber)"
             }
+            if (st.rideId > 0L) {
+                RideStore.get(this).updateState(st.rideId, "MISSED", missedReason, st.speedMs)
+            }
+            recordMissedTelemetry(app, st.fare, missedReason)
             clearAppActive(app, st)
             return
         }
@@ -2091,6 +2188,71 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         if (trip.fare < 0.0 || (!trip.hasDistances && trip.pickupAddr.isNullOrBlank() && trip.dropAddr.isNullOrBlank())) return null
         return scan to trip
+    }
+
+    private fun warmReader() {
+        runCatching {
+            val words = TurboRuntime.effectiveKeywordsFor("com.olacabs.oladriver")
+            val samples = arrayOf(
+                listOf("₹186", "1.2 km", "3 mins away", "8.4 km trip", "Kharadi, Pune", "Accept"),
+                listOf("₹ 245.50", "२.१ किमी", "१२ किमी", "खराडी", "स्वीकारा"),
+                listOf("Cash", "₹ 92", "0.8 km away", "5.6 km", "ACCEPT IN 3")
+            )
+            for (sample in samples) {
+                RideParser.parse(sample, words)
+                for (line in sample) {
+                    ButtonText.isAccept(line, words)
+                    OutcomeText.isPostAccept(line)
+                    OutcomeText.isLost(line)
+                    OlaCountdown.counting(line)
+                }
+                PlaceMatch.matchesTrip("Kharadi, Pune", null, sample, arrayOf("Kharadi", "वाघोली"))
+            }
+        }
+    }
+
+    private fun tryFastPathUberRapido(
+        app: String,
+        pkg: String,
+        root: AccessibilityNodeInfo,
+        acceptWords: Array<String>,
+        startedNs: Long
+    ): Boolean? {
+        val rupees = runCatching { root.findAccessibilityNodeInfosByText("₹") }.getOrNull().orEmpty()
+        if (rupees.isEmpty() || rupees.size > 6) return null
+        val fareTexts = rupees.mapNotNull { nodeText(it).trim().takeIf { s -> s.isNotEmpty() } }
+        val hasFareText = fareTexts.any { RideParser.parse(listOf(it), acceptWords).fare in 10.0..4999.99 }
+        if (!hasFareText && fastExtractFare(root) < 10.0) return null
+
+        val searchWords = LinkedHashSet<String>()
+        learnedWord[pkg]?.takeIf { !it.startsWith("id:") }?.let { searchWords.add(it) }
+        if (app == "Uber") {
+            searchWords.add("Match")
+            searchWords.add("Accept")
+            searchWords.add("Confirm")
+            searchWords.add("मैच करें")
+            searchWords.add("एक्सेप्ट करें")
+            searchWords.add("स्वीकारा")
+        } else {
+            searchWords.add("Accept")
+            searchWords.add("Accept Ride")
+            searchWords.add("स्वीकार")
+            searchWords.add("स्वीकारा")
+        }
+
+        var btn: AccessibilityNodeInfo? = null
+        for (word in searchWords) {
+            val hits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull().orEmpty()
+            val picked = bestButton(hits)
+            if (picked != null && ButtonText.isAccept(btnLabel(picked), acceptWords)) {
+                btn = picked
+                learnedWord[pkg] = word
+                break
+            }
+        }
+        if (btn == null) return null
+        val scoped = scopedCardScan(btn, root, acceptWords) ?: return null
+        return evaluateAndActOnOffer(app, pkg, scoped.first, scoped.second, btn, acceptWords, startedNs)
     }
 
     private fun tryFastPathOla(

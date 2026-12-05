@@ -1441,8 +1441,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAboutPhone() {
-        runCatching { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
-            .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+        DevOptionsGuide.openAboutPhone(this)
     }
 
     private fun readAndSave() {

@@ -910,15 +910,18 @@ object FirebaseUserRepo {
 
                 val now = System.currentTimeMillis()
                 val lastUploadAt = prefs.getLong("last_upload_at", 0L)
-                val shouldFlush = trimmed.length() >= 10 || (now - lastUploadAt >= TimeUnit.MINUTES.toMillis(30))
+                val shouldFlush = trimmed.length() >= 5 || (now - lastUploadAt >= TimeUnit.MINUTES.toMillis(15))
+                prefs.edit().putString("events", trimmed.toString()).apply()
+                android.util.Log.i("ServiceCore", "Telemetry queued: ${item.optString("app")} ₹${item.optInt("fare")} ${item.optString("reason")} (buf=${trimmed.length()})")
                 if (!shouldFlush) {
-                    prefs.edit().putString("events", trimmed.toString()).apply()
                     return@runCatching
                 }
 
-                prefs.edit().putString("events", trimmed.toString()).putLong("last_upload_at", now).apply()
                 freshIdToken { token ->
-                    if (token.isNullOrBlank()) return@freshIdToken
+                    if (token.isNullOrBlank()) {
+                        android.util.Log.w("ServiceCore", "Telemetry skipped upload: no auth token")
+                        return@freshIdToken
+                    }
                     bookingIo.execute {
                         val normEmail = AuthValidator.normalizeEmail(email)
                         val dayKey = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
@@ -938,7 +941,10 @@ object FirebaseUserRepo {
                             .put("eventsJson", strField(trimmed.toString().take(12_000)))
                         val err = patchDocument(token, "$TELEMETRY_URL/${docHash}_$dayKey", fields)
                         if (err == null) {
-                            prefs.edit().putString("events", "[]").apply()
+                            prefs.edit().putString("events", "[]").putLong("last_upload_at", now).apply()
+                            android.util.Log.i("ServiceCore", "Telemetry uploaded ${trimmed.length()} events to Firebase")
+                        } else {
+                            android.util.Log.w("ServiceCore", "Telemetry upload failed: $err")
                         }
                     }
                 }

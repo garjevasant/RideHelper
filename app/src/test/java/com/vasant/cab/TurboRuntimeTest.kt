@@ -294,4 +294,14 @@ class TurboRuntimeTest {
         val idx = DeclinePick.pick(listOf(fare, reject, accept), accept, 2.5f, arrayOf("accept"))
         org.junit.Assert.assertEquals(1, idx)
     }
+
+    @Test
+    fun buttonTextRejectsMatchedStateAndDevOptionsGuideProvidesHint() {
+        val words = arrayOf("accept", "match", "confirm")
+        assertFalse(ButtonText.isAccept("Matched", words))
+        assertFalse(ButtonText.isAccept("Ride matched", words))
+        assertTrue(ButtonText.isAccept("Match", words))
+        assertTrue(ButtonText.isAccept("Accept", words))
+        assertTrue(DevOptionsGuide.tapHint().contains("7 times"))
+    }
 }

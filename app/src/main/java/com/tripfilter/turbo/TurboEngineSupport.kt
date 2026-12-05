@@ -103,6 +103,8 @@ object ButtonText {
 
     fun isAccept(text: String?, acceptWords: Array<String>?): Boolean {
         if (acceptWords == null || isDecline(text)) return false
+        val folded = fold(text)
+        if (folded.startsWith("matched") || folded.contains(" matched")) return false
         return acceptWords.any { matches(text, it) }
     }
 }
@@ -407,7 +409,7 @@ object RideParser {
                 while (priceMatcher.find()) {
                     if (!RATE_AFTER.matcher(line.substring(priceMatcher.end())).matches()) {
                         val base = priceMatcher.group(1)?.replace(",", "")?.toDoubleOrNull()
-                        if (base != null && base < 5000.0) {
+                        if (base != null && base in 5.0..4999.99) {
                             val candidate = base + extras(lines, i, line, priceMatcher.end())
                             if (candidate < 5000.0 && candidate > fare) {
                                 fare = candidate

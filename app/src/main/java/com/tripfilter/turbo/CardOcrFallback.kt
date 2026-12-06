@@ -26,7 +26,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CardOcrFallback {
     private const val TAG = "CardOcr"
-    private const val MIN_GAP_MS = 450L
+    private const val MIN_GAP_MS = 250L
+    @Volatile private var warmedUp = false
 
     enum class PostAcceptStatus { CONFIRMED, LOST, UNKNOWN }
 
@@ -50,6 +51,20 @@ object CardOcrFallback {
     }
 
     fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+    fun warmUp() {
+        if (!isSupported() || warmedUp) return
+        warmedUp = true
+        ocrExec.execute {
+            runCatching {
+                val tiny = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+                val img = InputImage.fromBitmap(tiny, 0)
+                runCatching { Tasks.await(latinClient.process(img), 600L, TimeUnit.MILLISECONDS) }
+                runCatching { Tasks.await(devaClient.process(img), 600L, TimeUnit.MILLISECONDS) }
+                tiny.recycle()
+            }
+        }
+    }
 
     fun tryScanAsync(
         service: AccessibilityService,
@@ -89,11 +104,19 @@ object CardOcrFallback {
                                 onResult(null)
                                 return
                             }
-                            swBitmap = src.copy(Bitmap.Config.ARGB_8888, false) ?: run {
+                            val cropTop = (src.height * 0.38f).toInt().coerceIn(0, (src.height - 64).coerceAtLeast(0))
+                            val swFull = src.copy(Bitmap.Config.ARGB_8888, false) ?: run {
                                 onResult(null)
                                 return
                             }
-                            val match = recognizeFromBitmap(swBitmap, acceptWords, screenHeight)
+                            swBitmap = if (cropTop > 0 && swFull.height > cropTop + 64) {
+                                Bitmap.createBitmap(swFull, 0, cropTop, swFull.width, swFull.height - cropTop).also {
+                                    swFull.recycle()
+                                }
+                            } else {
+                                swFull
+                            }
+                            val match = recognizeFromBitmap(swBitmap, acceptWords, screenHeight, cropTop)
                             onResult(match)
                         } catch (t: Throwable) {
                             Log.w(TAG, "OCR processing failed: ${t.javaClass.simpleName}")
@@ -202,32 +225,38 @@ object CardOcrFallback {
     private fun recognizeFromBitmap(
         bitmap: Bitmap,
         acceptWords: Array<String>,
-        screenHeight: Int
+        screenHeight: Int,
+        yOffset: Int = 0
     ): OcrMatch? {
         val image = InputImage.fromBitmap(bitmap, 0)
         val lines = ArrayList<OcrLine>(32)
         runCatching {
-            val latinRes = Tasks.await(latinClient.process(image), 900L, TimeUnit.MILLISECONDS)
-            collectLines(latinRes, lines)
+            val latinRes = Tasks.await(latinClient.process(image), 550L, TimeUnit.MILLISECONDS)
+            collectLines(latinRes, lines, yOffset)
         }
         var match = parseOcrLines(lines, acceptWords, screenHeight)
         if (match == null) {
             runCatching {
-                val devaRes = Tasks.await(devaClient.process(image), 900L, TimeUnit.MILLISECONDS)
-                collectLines(devaRes, lines)
+                val devaRes = Tasks.await(devaClient.process(image), 550L, TimeUnit.MILLISECONDS)
+                collectLines(devaRes, lines, yOffset)
             }
             match = parseOcrLines(lines, acceptWords, screenHeight)
         }
         return match
     }
 
-    private fun collectLines(result: Text, out: MutableList<OcrLine>) {
+    private fun collectLines(result: Text, out: MutableList<OcrLine>, yOffset: Int = 0) {
         for (block in result.textBlocks) {
             for (line in block.lines) {
                 val box = line.boundingBox ?: continue
                 val txt = line.text.trim()
                 if (txt.isNotEmpty() && !box.isEmpty) {
-                    out.add(OcrLine(txt, box))
+                    val shifted = if (yOffset > 0) {
+                        Rect(box.left, box.top + yOffset, box.right, box.bottom + yOffset)
+                    } else {
+                        box
+                    }
+                    out.add(OcrLine(txt, shifted))
                 }
             }
         }

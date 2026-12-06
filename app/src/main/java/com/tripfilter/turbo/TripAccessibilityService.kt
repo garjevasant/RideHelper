@@ -37,6 +37,7 @@ open class TripAccessibilityService : AccessibilityService() {
     private val winChangedAt = HashMap<Int, Long>()
     private val winBounds = HashMap<Int, Rect>()
     private val learnedWord = HashMap<String, String>()
+    private val learnedSpots = ConcurrentHashMap<String, Pair<Int, Int>>()
 
     private class AppState {
         @Volatile var rideId = -1L
@@ -467,6 +468,7 @@ open class TripAccessibilityService : AccessibilityService() {
                 }
                 val x = match.acceptRect.centerX()
                 val y = safeY(match.acceptRect, x)
+                saveLearnedSpot(pkg, x, y)
                 val holdMs = TapPolicy.holdFor(app)
                 var sent = HelperTap.available() && HelperTap.tap(x, y, holdMs)
                 if (!sent) {
@@ -1084,9 +1086,22 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         }
         val validBounds = !rect.isEmpty && rect.left >= 0 && rect.top >= 0
+        val learned = if (!validBounds) loadLearnedSpot(stateFor(app).pkg) else null
+        val canTapCoords = validBounds || learned != null
 
-        var x = if (validBounds) rect.centerX() else 0
-        var y = if (validBounds) safeY(rect, x) else 0
+        var x = when {
+            validBounds -> rect.centerX()
+            learned != null -> learned.first
+            else -> 0
+        }
+        var y = when {
+            validBounds -> safeY(rect, x)
+            learned != null -> learned.second
+            else -> 0
+        }
+        if (validBounds && tapIdx == 0) {
+            saveLearnedSpot(node.packageName?.toString().orEmpty().ifBlank { stateFor(app).pkg }, x, y)
+        }
         if (validBounds && app != "Ola" && tapIdx > 0 && rect.width() > 12 && rect.height() > 12) {
             val offset = TapPolicy.RAPIDO_SPOTS[tapIdx % TapPolicy.RAPIDO_SPOTS.size]
             x = (x + offset[0]).coerceIn(rect.left + 4, rect.right - 4)
@@ -1104,7 +1119,7 @@ open class TripAccessibilityService : AccessibilityService() {
             lastTapBtn = btnLabel(node).take(18)
         }
 
-        if (validBounds && HelperTap.available()) {
+        if (canTapCoords && HelperTap.available()) {
             if (HelperTap.tapStyled(x, y, holdMs, zeroHold)) {
                 if (!HelperTap.isTouchVerified() || app == "BharatTaxi") {
                     findSaneClickable(node, rect)?.let { clickable ->
@@ -1120,7 +1135,7 @@ open class TripAccessibilityService : AccessibilityService() {
         if (gestureBusy.get() && nowMs - gestureAtMs > 220L) {
             gestureBusy.set(false)
         }
-        if (validBounds && !gestureBusy.get()) {
+        if (canTapCoords && !gestureBusy.get()) {
             TurboForegroundService.clearForTap(x, y)
             val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
             val strokeMs = maxOf(holdMs, 40).toLong()
@@ -1140,6 +1155,36 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         }
         return actionSent || gestureSent
+    }
+
+    private fun saveLearnedSpot(pkg: String, x: Int, y: Int) {
+        if (pkg.isBlank() || x <= 0) return
+        val minLowerY = (resources.displayMetrics.heightPixels * 0.45f).toInt()
+        if (y < minLowerY) return
+        val spot = x to y
+        if (learnedSpots[pkg] == spot) return
+        learnedSpots[pkg] = spot
+        runCatching {
+            getSharedPreferences("rf_learned_spots", MODE_PRIVATE).edit()
+                .putString(pkg, "$x,$y")
+                .apply()
+        }
+    }
+
+    private fun loadLearnedSpot(pkg: String): Pair<Int, Int>? {
+        if (pkg.isBlank()) return null
+        learnedSpots[pkg]?.let { return it }
+        val raw = runCatching {
+            getSharedPreferences("rf_learned_spots", MODE_PRIVATE).getString(pkg, null)
+        }.getOrNull() ?: return null
+        val parts = raw.split(',')
+        if (parts.size != 2) return null
+        val x = parts[0].toIntOrNull() ?: return null
+        val y = parts[1].toIntOrNull() ?: return null
+        if (x <= 0 || y <= 0) return null
+        val spot = x to y
+        learnedSpots[pkg] = spot
+        return spot
     }
 
     private fun findSaneClickable(node: AccessibilityNodeInfo, childRect: Rect): AccessibilityNodeInfo? {
@@ -2211,6 +2256,7 @@ open class TripAccessibilityService : AccessibilityService() {
     }
 
     private fun warmReader() {
+        CardOcrFallback.warmUp()
         runCatching {
             val words = TurboRuntime.effectiveKeywordsFor("com.olacabs.oladriver")
             val samples = arrayOf(

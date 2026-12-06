@@ -707,7 +707,7 @@ object TapPolicy {
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),
         intArrayOf(35, -10), intArrayOf(-6, 20), intArrayOf(6, -20)
     )
-    val RAPIDO_HOLDS = intArrayOf(0, 18, 0, 30, 8, 0, 40, 12, 0)
+    val RAPIDO_HOLDS = intArrayOf(12, 18, 12, 30, 15, 12, 40, 18, 12)
 
     fun gapFor(app: String): Long = when (app) {
         "Uber" -> 60L

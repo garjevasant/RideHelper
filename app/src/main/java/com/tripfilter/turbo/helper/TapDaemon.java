@@ -480,7 +480,7 @@ public final class TapDaemon {
             return;
         }
         boolean down = sendHero(MotionEvent.ACTION_DOWN, x, y, now, 1);
-        boolean up = down && sendHero(MotionEvent.ACTION_UP, x, y, now, 1);
+        boolean up = down && sendHero(MotionEvent.ACTION_UP, x, y, now + 1L, 1);
         if (down && !up) {
             up = sendHero(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis(), 0);
             if (!up) sendHero(MotionEvent.ACTION_CANCEL, x, y, SystemClock.uptimeMillis(), 0);

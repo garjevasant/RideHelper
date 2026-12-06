@@ -43,6 +43,9 @@ object CardOcrFallback {
     private val ocrExec = Executors.newSingleThreadExecutor { r ->
         Thread(r, "TurboOcr").apply { isDaemon = true }
     }
+    private val devaExec = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "TurboOcrDeva").apply { isDaemon = true }
+    }
     private val latinClient: TextRecognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
@@ -229,18 +232,26 @@ object CardOcrFallback {
         yOffset: Int = 0
     ): OcrMatch? {
         val image = InputImage.fromBitmap(bitmap, 0)
+        val devaFuture = devaExec.submit<List<OcrLine>> {
+            val out = ArrayList<OcrLine>(24)
+            runCatching {
+                val devaRes = Tasks.await(devaClient.process(image), 600L, TimeUnit.MILLISECONDS)
+                collectLines(devaRes, out, yOffset)
+            }
+            out
+        }
         val lines = ArrayList<OcrLine>(32)
         runCatching {
-            val latinRes = Tasks.await(latinClient.process(image), 550L, TimeUnit.MILLISECONDS)
+            val latinRes = Tasks.await(latinClient.process(image), 500L, TimeUnit.MILLISECONDS)
             collectLines(latinRes, lines, yOffset)
         }
         var match = parseOcrLines(lines, acceptWords, screenHeight)
         if (match == null) {
-            runCatching {
-                val devaRes = Tasks.await(devaClient.process(image), 550L, TimeUnit.MILLISECONDS)
-                collectLines(devaRes, lines, yOffset)
+            val devaLines = runCatching { devaFuture.get(250L, TimeUnit.MILLISECONDS) }.getOrNull().orEmpty()
+            if (devaLines.isNotEmpty()) {
+                lines.addAll(devaLines)
+                match = parseOcrLines(lines, acceptWords, screenHeight)
             }
-            match = parseOcrLines(lines, acceptWords, screenHeight)
         }
         return match
     }

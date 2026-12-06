@@ -38,6 +38,7 @@ open class TripAccessibilityService : AccessibilityService() {
     private val winBounds = HashMap<Int, Rect>()
     private val learnedWord = HashMap<String, String>()
     private val learnedSpots = ConcurrentHashMap<String, Pair<Int, Int>>()
+    private val learnedViewIds = ConcurrentHashMap<String, String>()
 
     private class AppState {
         @Volatile var rideId = -1L
@@ -1100,7 +1101,9 @@ open class TripAccessibilityService : AccessibilityService() {
             else -> 0
         }
         if (validBounds && tapIdx == 0) {
-            saveLearnedSpot(node.packageName?.toString().orEmpty().ifBlank { stateFor(app).pkg }, x, y)
+            val tapPkg = node.packageName?.toString().orEmpty().ifBlank { stateFor(app).pkg }
+            saveLearnedSpot(tapPkg, x, y)
+            saveLearnedViewId(tapPkg, node.viewIdResourceName)
         }
         if (validBounds && app != "Ola" && tapIdx > 0 && rect.width() > 12 && rect.height() > 12) {
             val offset = TapPolicy.RAPIDO_SPOTS[tapIdx % TapPolicy.RAPIDO_SPOTS.size]
@@ -1185,6 +1188,32 @@ open class TripAccessibilityService : AccessibilityService() {
         val spot = x to y
         learnedSpots[pkg] = spot
         return spot
+    }
+
+    private fun saveLearnedViewId(pkg: String, viewId: String?) {
+        val vid = viewId?.trim().orEmpty()
+        if (pkg.isBlank() || vid.isBlank() || !vid.contains(":id/")) return
+        val lower = vid.lowercase(Locale.ROOT)
+        if (lower.contains("ad_") || lower.contains("promo") || lower.contains("cancel") ||
+            lower.contains("decline") || lower.contains("reject") || lower.contains("close")
+        ) return
+        if (learnedViewIds[pkg] == vid) return
+        learnedViewIds[pkg] = vid
+        runCatching {
+            getSharedPreferences("rf_learned_spots", MODE_PRIVATE).edit()
+                .putString("vid:$pkg", vid)
+                .apply()
+        }
+    }
+
+    private fun loadLearnedViewId(pkg: String): String? {
+        if (pkg.isBlank()) return null
+        learnedViewIds[pkg]?.let { return it }
+        val vid = runCatching {
+            getSharedPreferences("rf_learned_spots", MODE_PRIVATE).getString("vid:$pkg", null)
+        }.getOrNull()?.takeIf { it.contains(":id/") } ?: return null
+        learnedViewIds[pkg] = vid
+        return vid
     }
 
     private fun findSaneClickable(node: AccessibilityNodeInfo, childRect: Rect): AccessibilityNodeInfo? {
@@ -2283,11 +2312,22 @@ open class TripAccessibilityService : AccessibilityService() {
         acceptWords: Array<String>,
         startedNs: Long
     ): Boolean? {
-        val word = learnedWord[pkg]?.takeIf { !it.startsWith("id:") && it.isNotBlank() } ?: return null
-        val hits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull().orEmpty()
-        if (hits.isEmpty()) return null
-        val btn = bestButton(hits) ?: return null
-        if (!ButtonText.isAccept(btnLabel(btn), acceptWords)) return null
+        var btn: AccessibilityNodeInfo? = null
+        val vid = loadLearnedViewId(pkg)
+        if (vid != null) {
+            val idHits = runCatching { root.findAccessibilityNodeInfosByViewId(vid) }.getOrNull().orEmpty()
+            val picked = bestButton(idHits)
+            if (picked != null && ButtonText.isAccept(btnLabel(picked), acceptWords)) {
+                btn = picked
+            }
+        }
+        if (btn == null) {
+            val word = learnedWord[pkg]?.takeIf { !it.startsWith("id:") && it.isNotBlank() } ?: return null
+            val hits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull().orEmpty()
+            val picked = bestButton(hits) ?: return null
+            if (!ButtonText.isAccept(btnLabel(picked), acceptWords)) return null
+            btn = picked
+        }
         val scoped = scopedCardScan(btn, root, acceptWords) ?: return null
         return evaluateAndActOnOffer("Rapido", pkg, scoped.first, scoped.second, btn, acceptWords, startedNs)
     }
@@ -2322,13 +2362,23 @@ open class TripAccessibilityService : AccessibilityService() {
         }
 
         var btn: AccessibilityNodeInfo? = null
-        for (word in searchWords) {
-            val hits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull().orEmpty()
-            val picked = bestButton(hits)
+        val vid = loadLearnedViewId(pkg)
+        if (vid != null) {
+            val idHits = runCatching { root.findAccessibilityNodeInfosByViewId(vid) }.getOrNull().orEmpty()
+            val picked = bestButton(idHits)
             if (picked != null && ButtonText.isAccept(btnLabel(picked), acceptWords)) {
                 btn = picked
-                learnedWord[pkg] = word
-                break
+            }
+        }
+        if (btn == null) {
+            for (word in searchWords) {
+                val hits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull().orEmpty()
+                val picked = bestButton(hits)
+                if (picked != null && ButtonText.isAccept(btnLabel(picked), acceptWords)) {
+                    btn = picked
+                    learnedWord[pkg] = word
+                    break
+                }
             }
         }
         if (btn == null) return null
@@ -2524,12 +2574,17 @@ open class TripAccessibilityService : AccessibilityService() {
         fun requestImmediateScan(pkg: String) {
             val svc = instance ?: return
             if (!TurboRuntime.enabled || TurboRuntime.pause || !TurboRuntime.isTarget(pkg)) return
-            svc.engHandler.post {
-                val app = svc.resolveApp(pkg) ?: return@post
-                val roots = svc.collectRoots(pkg, null)
-                if (roots.isNotEmpty()) {
-                    svc.scanWindowAndAct(app, pkg, roots, System.nanoTime())
-                }
+            val delays = longArrayOf(0L, 70L, 160L)
+            for (delay in delays) {
+                svc.engHandler.postDelayed({
+                    if (!TurboRuntime.enabled || TurboRuntime.pause) return@postDelayed
+                    val app = svc.resolveApp(pkg) ?: return@postDelayed
+                    if (svc.stateFor(app).sent) return@postDelayed
+                    val roots = svc.collectRoots(pkg, null)
+                    if (roots.isNotEmpty()) {
+                        svc.scanWindowAndAct(app, pkg, roots, System.nanoTime(), suppressIdleObserve = delay > 0L)
+                    }
+                }, delay)
             }
         }
     }

@@ -46,6 +46,8 @@ object AppUpdater {
     private const val KEY_SKIPPED_TAG = "skipped_tag"
     private val io = Executors.newSingleThreadExecutor()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    @Volatile private var activeDialog: Dialog? = null
+    @Volatile private var activeDialogMandatory: Boolean = false
 
     fun isSkipped(context: Context, tagName: String): Boolean {
         val skipped = context.getSharedPreferences(PREF_UPDATER, Context.MODE_PRIVATE)
@@ -241,13 +243,20 @@ object AppUpdater {
         return true
     }
 
+    fun isMandatoryShowing(): Boolean = activeDialog?.isShowing == true && activeDialogMandatory
+
     fun showUpdateDialog(activity: ComponentActivity, info: UpdateInfo, mandatory: Boolean = false) {
         if (activity.isFinishing || activity.isDestroyed) return
+        if (isMandatoryShowing()) return
+        runCatching { activeDialog?.dismiss() }
         val dialog = Dialog(activity)
+        activeDialog = dialog
+        activeDialogMandatory = mandatory
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_clay_update)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.setCancelable(!mandatory)
+        dialog.setCanceledOnTouchOutside(!mandatory)
 
         val localVersion = currentVersionName(activity)
         val halo = dialog.findViewById<FrameLayout>(R.id.updateIconHalo)
@@ -346,11 +355,19 @@ object AppUpdater {
         dialog.setOnDismissListener {
             pulseAnim.cancel()
             pulseAnimY.cancel()
+            if (activeDialog === dialog) {
+                activeDialog = null
+                activeDialogMandatory = false
+            }
         }
         dialog.show()
         dialog.window?.setLayout(
             (activity.resources.displayMetrics.widthPixels * 0.92).toInt(),
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        if (mandatory) {
+            clearSkipped(activity)
+            actionBtn.performClick()
+        }
     }
 }

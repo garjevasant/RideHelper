@@ -106,7 +106,7 @@ object AccessibilityAlertManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notif = NotificationCompat.Builder(appCtx, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_helper)
             .setContentTitle(localized.getString(R.string.accessibility_off_alert_title))
             .setContentText(localized.getString(R.string.accessibility_off_alert_message))
             .setStyle(

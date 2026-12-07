@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private var pinUnlocked = false
     private var proReminderShownThisLaunch = false
     private var mandatoryUpdateShownThisLaunch = false
+    private var mandatoryUpdateRequired = false
     private var lastHeroActive: Boolean? = null
     private var selectedProStartAt: Long = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -480,8 +481,8 @@ class MainActivity : AppCompatActivity() {
                             getString(R.string.update_available_msg_fmt, info.tagName)
                         )
                     }
-                    if (!autoPrompt || !AppUpdater.isSkipped(this, info.tagName)) {
-                        AppUpdater.showUpdateDialog(this, info)
+                    if (mandatoryUpdateRequired || !autoPrompt || !AppUpdater.isSkipped(this, info.tagName)) {
+                        AppUpdater.showUpdateDialog(this, info, mandatory = mandatoryUpdateRequired)
                     }
                 } else {
                     b.updateCardStatusPill.text = "v$current"
@@ -1048,6 +1049,9 @@ class MainActivity : AppCompatActivity() {
                         val localVer = AppUpdater.currentVersionName(this)
                         val needsGlobalUpdate = announcement.active && announcement.mandatoryUpdate &&
                             (announcement.minAppVersion.isBlank() || AppUpdater.isNewerVersion(announcement.minAppVersion, localVer))
+                        if (needsGlobalUpdate && !AuthSession.isSuperAdmin(this)) {
+                            mandatoryUpdateRequired = true
+                        }
                         b.announcementUpdateButton.visibility = if (needsGlobalUpdate) View.VISIBLE else View.GONE
                         b.announcementUpdateButton.setOnClickListener {
                             b.announcementUpdateButton.isEnabled = false
@@ -1627,6 +1631,9 @@ class MainActivity : AppCompatActivity() {
                     ContextCompat.startForegroundService(this, Intent(this, com.core.helper.BackgroundKeepService::class.java))
                 }
             }
+            if (mandatoryUpdateRequired && !AppUpdater.isMandatoryShowing()) {
+                checkAppUpdate(autoPrompt = true)
+            }
             refreshPermissionState()
             refreshHelperUi()
             showPairingOutcomeIfReady()
@@ -1689,6 +1696,7 @@ class MainActivity : AppCompatActivity() {
                             val forcedVer = outcome.user.forceUpdateVersion.trim()
                             val localVer = AppUpdater.currentVersionName(this)
                             if (forcedVer.isNotBlank() && AppUpdater.isNewerVersion(forcedVer, localVer) && !mandatoryUpdateShownThisLaunch) {
+                                mandatoryUpdateRequired = true
                                 mandatoryUpdateShownThisLaunch = true
                                 AppUpdater.checkLatest(this) { updRes ->
                                     updRes.onSuccess { info ->
@@ -1899,7 +1907,10 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Unlock") { _, _ ->
                 if (sha256(input.text?.toString().orEmpty()) == stored) {
                     pinUnlocked = true
-                    refreshPermissionState()
+                    if (mandatoryUpdateRequired && !AppUpdater.isMandatoryShowing()) {
+                checkAppUpdate(autoPrompt = true)
+            }
+            refreshPermissionState()
                     refreshLogs()
                 } else {
                     Toast.makeText(this, "Incorrect PIN", Toast.LENGTH_SHORT).show()

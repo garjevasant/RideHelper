@@ -1029,8 +1029,25 @@ class SuperAdminActivity : AppCompatActivity() {
             b.adminMessageInput.setText(message)
         }
         if (active && message.isBlank()) { toast("Write a message first."); return }
-        val minVer = if (mandatory) com.vasant.cab.update.AppUpdater.currentVersionName(this) else ""
         beginLoad()
+        if (mandatory) {
+            com.vasant.cab.update.AppUpdater.checkLatest(this) { updRes ->
+                val latestVer = updRes.getOrNull()?.versionName?.trim().orEmpty()
+                    .ifBlank { com.vasant.cab.update.AppUpdater.currentVersionName(this) }
+                publishAnnouncementMessage(active, message, alert, mandatory = true, minVer = latestVer)
+            }
+        } else {
+            publishAnnouncementMessage(active, message, alert, mandatory = false, minVer = "")
+        }
+    }
+
+    private fun publishAnnouncementMessage(
+        active: Boolean,
+        message: String,
+        alert: Boolean,
+        mandatory: Boolean,
+        minVer: String
+    ) {
         authed(onError = { endLoad() }) { token ->
             val error = FirebaseUserRepo.setAnnouncement(
                 token, AuthSession.email(this), if (active) message else "", active, alert, mandatory, minVer

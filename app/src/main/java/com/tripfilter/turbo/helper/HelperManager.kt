@@ -1524,7 +1524,7 @@ open class HelperService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
-            b.setSmallIcon(R.drawable.ic_launcher_foreground)
+            b.setSmallIcon(R.drawable.ic_stat_helper)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
@@ -1567,7 +1567,7 @@ open class HelperService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CODE_CHANNEL) else Notification.Builder(context)
-            return b.setSmallIcon(R.drawable.ic_launcher_foreground)
+            return b.setSmallIcon(R.drawable.ic_stat_helper)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setSubText("RIDEHELPER  •  WIRELESS SETUP")

@@ -101,10 +101,25 @@ object ButtonText {
         return DECLINE_FOLDED.any { folded.contains(it) }
     }
 
-    fun isAccept(text: String?, acceptWords: Array<String>?): Boolean {
-        if (acceptWords == null || isDecline(text)) return false
+    fun isNonButtonLabel(text: String?): Boolean {
         val folded = fold(text)
-        if (folded.startsWith("matched") || folded.contains(" matched")) return false
+        if (folded.isEmpty()) return false
+        return folded.startsWith("matched") ||
+            folded.contains(" matched") ||
+            folded.contains("accept bookings in") ||
+            folded.contains("accept booking in") ||
+            folded.contains("bookings in") ||
+            folded.contains("booking in") ||
+            folded.contains("accepting") ||
+            folded.contains("auto accept") ||
+            folded.contains("auto-accept") ||
+            folded.contains("terms") ||
+            folded.contains("policy") ||
+            folded.contains("conditions")
+    }
+
+    fun isAccept(text: String?, acceptWords: Array<String>?): Boolean {
+        if (acceptWords == null || isDecline(text) || isNonButtonLabel(text)) return false
         return acceptWords.any { matches(text, it) }
     }
 }

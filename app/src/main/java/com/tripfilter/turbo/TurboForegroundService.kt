@@ -290,7 +290,7 @@ open class TurboForegroundService : Service() {
     }
 
     private fun notification(): Notification = NotificationCompat.Builder(this, "helper_bg")
-        .setSmallIcon(R.drawable.ic_launcher_foreground)
+        .setSmallIcon(R.drawable.ic_stat_helper)
         .setContentTitle("RideHelper")
         .setContentText("Background service is active")
         .setOngoing(true)
@@ -312,7 +312,7 @@ open class TurboForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, "helper_bg")
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_helper)
             .setContentTitle("RideHelper paused for UPI")
             .setContentText("Accessibility turned off for safe payment. Tap Resume after paying.")
             .setOngoing(true)

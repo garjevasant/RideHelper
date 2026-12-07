@@ -300,8 +300,11 @@ class TurboRuntimeTest {
         val words = arrayOf("accept", "match", "confirm")
         assertFalse(ButtonText.isAccept("Matched", words))
         assertFalse(ButtonText.isAccept("Ride matched", words))
+        assertFalse(ButtonText.isAccept("Accept Bookings In", words))
+        assertFalse(ButtonText.isAccept("Accept Bookings In 14s", words))
         assertTrue(ButtonText.isAccept("Match", words))
         assertTrue(ButtonText.isAccept("Accept", words))
+        assertTrue(ButtonText.isAccept("Accept Ride", words))
         assertTrue(DevOptionsGuide.tapHint().contains("7 times"))
     }
 }

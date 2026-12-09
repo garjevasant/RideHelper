@@ -535,6 +535,7 @@ open class TripAccessibilityService : AccessibilityService() {
         startedNs: Long,
         suppressIdleObserve: Boolean = false
     ): Boolean {
+        try {
         var devDialogSeen = false
         var bestOffer: Triple<Scan, RideParser.Trip, AccessibilityNodeInfo?>? = null
         var postAcceptSeen = false
@@ -620,7 +621,6 @@ open class TripAccessibilityService : AccessibilityService() {
                 TurboRuntime.observeTrip(pkg, -1.0, true, "Uber offer button visible; reading fare")
             }
         }
-        lastScanCompletedMs = SystemClock.uptimeMillis()
 
         val st = stateFor(app)
         if (postAcceptSeen && !(app == "Uber" && uberTripAtStart) &&
@@ -692,8 +692,10 @@ open class TripAccessibilityService : AccessibilityService() {
             return false
         }
 
-        lastScanCompletedMs = SystemClock.uptimeMillis()
         return evaluateAndActOnOffer(app, pkg, scan, trip, acceptNode, acceptWords, startedNs)
+        } finally {
+            lastScanCompletedMs = SystemClock.uptimeMillis()
+        }
     }
 
     private fun evaluateAndActOnOffer(
@@ -1166,7 +1168,7 @@ open class TripAccessibilityService : AccessibilityService() {
 
         if (canTapCoords && HelperTap.available()) {
             if (HelperTap.tapStyled(x, y, holdMs, zeroHold)) {
-                if (!HelperTap.isTouchVerified() || app == "BharatTaxi" || app == "Ola") {
+                if (tapIdx == 0 || !HelperTap.isTouchVerified() || app == "BharatTaxi" || app == "Ola") {
                     findSaneClickable(node, rect)?.let { clickable ->
                         runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
                     }
@@ -1688,7 +1690,7 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         if (!sent && nodeVisible && node != null) {
             sent = performClickOrTouch(node, "Uber", backupIdx)
-        } else if ((!viaHelper || !HelperTap.isTouchVerified()) && nodeVisible && node != null) {
+        } else if ((backupIdx == 0 || !viaHelper || !HelperTap.isTouchVerified()) && nodeVisible && node != null) {
             val rect = Rect()
             node.getBoundsInScreen(rect)
             findSaneClickable(node, rect)?.let { clickable ->

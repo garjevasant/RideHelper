@@ -19,8 +19,8 @@ android {
         applicationId = "com.vasant.ridehelper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 103
-        versionName = "4.2.0.70"
+        versionCode = 104
+        versionName = "4.2.0.71"
     }
 
     buildFeatures { viewBinding = true }

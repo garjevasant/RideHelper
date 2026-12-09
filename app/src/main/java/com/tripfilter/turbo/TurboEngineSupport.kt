@@ -725,7 +725,7 @@ object TapPolicy {
     const val UBER_TAP_WINDOW_MS = 8_000L
     const val UBER_ONE_WAIT_MS = 0L
     const val UBER_ONE_BACKUPS = 4
-    val UBER_ONE_GAPS_MS = longArrayOf(50L, 180L, 400L, 750L)
+    val UBER_ONE_GAPS_MS = longArrayOf(18L, 50L, 140L, 320L)
     val RAPIDO_SPOTS = arrayOf(
         intArrayOf(0, 0), intArrayOf(-25, 0), intArrayOf(25, 0),
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),

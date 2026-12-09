@@ -86,11 +86,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    private fun isNonProOnHome(): Boolean =
+        ::b.isInitialized &&
+            !AuthSession.isSuperAdmin(this) &&
+            !AuthSession.hasPro(this) &&
+            b.homePanel.visibility == View.VISIBLE
+
+    private fun accountCheckIntervalMs(): Long =
+        if (isNonProOnHome()) 5_000L
+        else TimeUnit.MINUTES.toMillis(15)
+
     private val accountCheckRunnable = object : Runnable {
         override fun run() {
-            if (!isFinishing && !isDestroyed) {
-                refreshAccountEntitlement(force = true)
-                accountCheckHandler.postDelayed(this, TimeUnit.MINUTES.toMillis(15))
+            if (!isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            ) {
+                if (isNonProOnHome() || AuthSession.hasPro(this@MainActivity)) {
+                    refreshAccountEntitlement(force = true)
+                }
+                accountCheckHandler.postDelayed(this, accountCheckIntervalMs())
             }
         }
     }
@@ -1160,6 +1174,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (pageId == R.id.nav_settings) refreshPermissionState()
         if (pageId == R.id.nav_rides || pageId == R.id.nav_revenue || pageId == R.id.nav_home) refreshLogs()
+        accountCheckHandler.removeCallbacks(accountCheckRunnable)
+        accountCheckHandler.postDelayed(accountCheckRunnable, accountCheckIntervalMs())
     }
 
     private fun setupLanguageSelector() {
@@ -1643,7 +1659,7 @@ class MainActivity : AppCompatActivity() {
             refreshAccountEntitlement(force = false)
             FirebaseUserRepo.syncPendingBookings(this, RideStore.get(this).list(50))
             accountCheckHandler.removeCallbacks(accountCheckRunnable)
-            accountCheckHandler.postDelayed(accountCheckRunnable, TimeUnit.MINUTES.toMillis(15))
+            accountCheckHandler.postDelayed(accountCheckRunnable, accountCheckIntervalMs())
             if (guidingPermissions) {
                 if (allPermissionsReady()) {
                     guidingPermissions = false
@@ -1663,7 +1679,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val now = android.os.SystemClock.elapsedRealtime()
-        if (!force && now - lastAccountCheckAtMs < TimeUnit.MINUTES.toMillis(30)) return
+        if (!force && AuthSession.hasPro(this) && now - lastAccountCheckAtMs < TimeUnit.MINUTES.toMillis(30)) return
         lastAccountCheckAtMs = now
         FirebaseUserRepo.freshIdToken { token ->
             if (token.isNullOrBlank()) return@freshIdToken
@@ -1682,9 +1698,13 @@ class MainActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     when (outcome) {
                         is LoginOutcome.Success -> {
+                            val hadProBefore = AuthSession.hasPro(this)
                             AuthSession.save(this, outcome.user)
                             TurboRuntime.proUntilAt = outcome.user.renewalAt
                             updateProMembershipUi()
+                            if (!hadProBefore && AuthSession.hasPro(this)) {
+                                Toast.makeText(this, "👑 Pro Plan Activated!", Toast.LENGTH_SHORT).show()
+                            }
                             if (!AuthSession.hasPro(this)) {
                                 val wasOn = TurboRuntime.enabled || b.masterSwitch.isChecked
                                 TurboRuntime.enabled = false

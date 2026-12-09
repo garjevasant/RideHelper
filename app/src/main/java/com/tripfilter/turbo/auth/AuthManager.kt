@@ -587,6 +587,14 @@ object FirebaseUserRepo {
             bookingIo.execute {
                 val safeApp = AdminAnalytics.canonicalApp(app).ifBlank { app }.trim().take(32)
                 val safeBookedAt = if (bookedAt > 0L) bookedAt else TrustedClock.nowMs(appCtx)
+                val lastKey = "last_booking_$safeApp"
+                val prev = syncPrefs.getString(lastKey, null)?.split('|')
+                val prevFare = prev?.getOrNull(0)?.toIntOrNull()
+                val prevAt = prev?.getOrNull(1)?.toLongOrNull() ?: 0L
+                if (prevFare == fare.toInt() && prevAt > 0L && kotlin.math.abs(safeBookedAt - prevAt) < 360_000L) {
+                    syncPrefs.edit().putBoolean(id, true).apply()
+                    return@execute
+                }
                 val fields = JSONObject()
                     .put("bookingId", strField(id))
                     .put("driverEmail", strField(AuthValidator.normalizeEmail(email)))
@@ -595,7 +603,10 @@ object FirebaseUserRepo {
                     .put("bookedAt", JSONObject().put("integerValue", safeBookedAt.toString()))
                 val err = patchDocument(token, "$BOOKINGS_URL/$id", fields)
                 if (err == null) {
-                    syncPrefs.edit().putBoolean(id, true).apply()
+                    syncPrefs.edit()
+                        .putBoolean(id, true)
+                        .putString(lastKey, "${fare.toInt()}|$safeBookedAt")
+                        .apply()
                 }
             }
         }

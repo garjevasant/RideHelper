@@ -111,8 +111,17 @@ object ButtonText {
             folded.contains("bookings in") ||
             folded.contains("booking in") ||
             folded.contains("accepting") ||
+            folded.contains("acceptance") ||
+            folded.contains("acceptable") ||
+            folded.contains("accepted") ||
+            folded.contains("matching") ||
+            folded.contains("request matching") ||
+            folded.contains("requests matching") ||
             folded.contains("auto accept") ||
             folded.contains("auto-accept") ||
+            folded.contains("unable to") ||
+            folded.contains("we are unable") ||
+            folded.contains("something went wrong") ||
             folded.contains("terms") ||
             folded.contains("policy") ||
             folded.contains("conditions")
@@ -716,7 +725,7 @@ object TapPolicy {
     const val UBER_TAP_WINDOW_MS = 8_000L
     const val UBER_ONE_WAIT_MS = 0L
     const val UBER_ONE_BACKUPS = 4
-    val UBER_ONE_GAPS_MS = longArrayOf(120L, 250L, 450L, 800L)
+    val UBER_ONE_GAPS_MS = longArrayOf(50L, 180L, 400L, 750L)
     val RAPIDO_SPOTS = arrayOf(
         intArrayOf(0, 0), intArrayOf(-25, 0), intArrayOf(25, 0),
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),

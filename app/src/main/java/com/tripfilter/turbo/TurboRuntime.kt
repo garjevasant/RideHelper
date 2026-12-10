@@ -156,11 +156,45 @@ object TurboRuntime {
     @Synchronized
     fun tryClaimTrip(packageName: String, fare: Double, pickupKm: Double, displayedFarePerKm: Double,
                      now: Long = android.os.SystemClock.elapsedRealtime()): Boolean {
+        return claimTrip(packageName, fare, pickupKm, -1.0, displayedFarePerKm, "", "", now)
+    }
+
+    @Synchronized
+    fun tryClaimTrip(
+        packageName: String,
+        trip: RideParser.Trip,
+        now: Long = android.os.SystemClock.elapsedRealtime()
+    ): Boolean {
+        return claimTrip(
+            packageName,
+            trip.fare,
+            trip.pickupKm,
+            trip.tripKm,
+            trip.displayedFarePerKm,
+            trip.pickupAddr.orEmpty(),
+            trip.dropAddr.orEmpty(),
+            now
+        )
+    }
+
+    private fun claimTrip(
+        packageName: String,
+        fare: Double,
+        pickupKm: Double,
+        tripKm: Double,
+        displayedFarePerKm: Double,
+        pickupAddress: String,
+        dropAddress: String,
+        now: Long
+    ): Boolean {
         var key = 17L
         key = key * 31L + packageName.hashCode().toLong()
         key = key * 31L + java.lang.Double.doubleToLongBits(fare)
         key = key * 31L + java.lang.Double.doubleToLongBits(pickupKm)
+        key = key * 31L + java.lang.Double.doubleToLongBits(tripKm)
         key = key * 31L + java.lang.Double.doubleToLongBits(displayedFarePerKm)
+        key = key * 31L + pickupAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").hashCode().toLong()
+        key = key * 31L + dropAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").hashCode().toLong()
         while (true) {
             val previousAt = lastTripAt.get()
             if (lastTripKey.get() == key && now - previousAt < DUPLICATE_TRIP_WINDOW_MS) return false
@@ -234,6 +268,11 @@ object TurboRuntime {
         else nowHour >= workingStartHour || nowHour < workingEndHour
     }
 
+    fun meetsMinFare(packageName: String, fare: Double): Boolean {
+        val minimum = minFareFor(packageName)
+        return fare.isFinite() && minimum.isFinite() && minimum >= 0.0 && fare >= minimum
+    }
+
     fun shouldAccept(packageName: String, fare: Double, pickupKm: Double, text: String): Boolean {
         return shouldAccept(packageName, fare, pickupKm, text, -1.0)
     }
@@ -258,7 +297,7 @@ object TurboRuntime {
 
     fun shouldAccept(packageName: String, fare: Double, pickupKm: Double, airport: Boolean, longTrip: Boolean, surge: Boolean, displayedFarePerKm: Double): Boolean {
         if (!enabled || pause || trustedNowMs() >= proUntilAt || !isTarget(packageName) || dryRun || manualConfirm) return false
-        if (fare < minFareFor(packageName) || !isWithinWorkingHours()) return false
+        if (!meetsMinFare(packageName, fare) || !isWithinWorkingHours()) return false
         if (dailyLimit > 0 && acceptedToday >= dailyLimit) return false
         if (maxPickupKm > 0 && pickupKm >= 0 && pickupKm > maxPickupKm) return false
         if (longTripOnly && !longTrip) return false

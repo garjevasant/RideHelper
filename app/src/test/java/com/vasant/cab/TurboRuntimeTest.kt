@@ -53,6 +53,24 @@ class TurboRuntimeTest {
     }
 
     @Test
+    fun everyDriverAppRequiresConfiguredMinimumFare() {
+        TurboRuntime.minFare = 500.0
+        val apps = arrayOf(TurboRuntime.OLA, TurboRuntime.UBER, TurboRuntime.RAPIDO, TurboRuntime.BHARAT_TAXI)
+        for (app in apps) {
+            assertFalse("$app accepted below minimum", TurboRuntime.shouldAccept(app, 499.99, -1.0, false, false, false))
+            assertTrue("$app rejected at minimum", TurboRuntime.shouldAccept(app, 500.0, -1.0, false, false, false))
+        }
+    }
+
+    @Test
+    fun invalidFareOrMinimumFailsClosed() {
+        assertFalse(TurboRuntime.shouldAccept(TurboRuntime.OLA, Double.NaN, -1.0, false, false, false))
+        assertFalse(TurboRuntime.shouldAccept(TurboRuntime.UBER, Double.POSITIVE_INFINITY, -1.0, false, false, false))
+        TurboRuntime.minFare = Double.NaN
+        assertFalse(TurboRuntime.shouldAccept(TurboRuntime.RAPIDO, 10_000.0, -1.0, false, false, false))
+    }
+
+    @Test
     fun displayedOlaFarePerKmIsUsedWhenConfigured() {
         TurboRuntime.minFare = 50.0
         TurboRuntime.perAppFareRulesCustom = false
@@ -106,6 +124,22 @@ class TurboRuntimeTest {
     }
 
     @Test
+    fun sameFareTripsWithDifferentRouteSignaturesAreNotDeduplicated() {
+        val firstTrip = RideParser.Trip(
+            fare = 450.0,
+            pickupKm = 1.1,
+            tripKm = 12.0,
+            pickupAddr = "Kharadi",
+            dropAddr = "Wagholi"
+        )
+        val differentRoute = firstTrip.copy(dropAddr = "Viman Nagar")
+
+        assertTrue(TurboRuntime.tryClaimTrip(TurboRuntime.UBER, firstTrip, 70_000L))
+        assertFalse(TurboRuntime.tryClaimTrip(TurboRuntime.UBER, firstTrip, 70_001L))
+        assertTrue(TurboRuntime.tryClaimTrip(TurboRuntime.UBER, differentRoute, 70_002L))
+    }
+
+    @Test
     fun olaCountdownRejectsDigitsAndAcceptsLiveAccept() {
         val words = TurboRuntime.defaultKeywords()
         assertTrue(OlaCountdown.counting("ACCEPT IN 1"))
@@ -126,6 +160,70 @@ class TurboRuntimeTest {
     }
 
     @Test
+    fun uberAutoSaverFareBelowConfiguredMinimumIsRejected() {
+        val trip = RideParser.parse(
+            listOf(
+                "Auto Saver",
+                "₹40.85",
+                "₹29.18/km est.",
+                "Cash payment",
+                "4 min (0.8 km)",
+                "Grant Rd, Kharadi, Pune",
+                "5 mins (1.4 km)",
+                "Pune - Nagar Rd, Tulaja Bhawani Nagar, Kharadi, Pune",
+                "Match"
+            ),
+            TurboRuntime.effectiveKeywordsFor(TurboRuntime.UBER)
+        )
+
+        org.junit.Assert.assertEquals(40.85, trip.fare, 0.01)
+        org.junit.Assert.assertEquals(29.18, trip.displayedFarePerKm, 0.01)
+        TurboRuntime.minFare = 50.0
+        assertFalse(
+            TurboRuntime.shouldAccept(
+                TurboRuntime.UBER,
+                trip.fare,
+                trip.pickupKm,
+                trip.airport,
+                trip.longTrip,
+                trip.surge,
+                trip.displayedFarePerKm
+            )
+        )
+    }
+
+    @Test
+    fun rapidoYellowAcceptCardHonorsConfiguredMinimumFare() {
+        val trip = RideParser.parse(
+            listOf(
+                "₹240",
+                "0.1 km",
+                "Sec 3, HSR - 1087a, 14th Main road, Sector 3, HSR Layout",
+                "14 km",
+                "M.G.Road - Villa Concorde 1st main, 2nd cross, 3rd block, M.G.Road",
+                "Accept"
+            ),
+            TurboRuntime.effectiveKeywordsFor(TurboRuntime.RAPIDO)
+        )
+
+        org.junit.Assert.assertEquals(240.0, trip.fare, 0.01)
+        org.junit.Assert.assertEquals(0.1, trip.pickupKm, 0.01)
+        org.junit.Assert.assertEquals(14.0, trip.tripKm, 0.01)
+        TurboRuntime.minFare = 250.0
+        assertFalse(
+            TurboRuntime.shouldAccept(
+                TurboRuntime.RAPIDO,
+                trip.fare,
+                trip.pickupKm,
+                trip.airport,
+                trip.longTrip,
+                trip.surge,
+                trip.displayedFarePerKm
+            )
+        )
+    }
+
+    @Test
     fun rideParserAddsSurgeExtrasAndIgnoresRateTokens() {
         val trip = RideParser.parse(listOf("Uber", "₹22/km", "₹150", "+ ₹30", "1.2 km", "6.0 km"))
         org.junit.Assert.assertEquals(180.0, trip.fare, 0.01)
@@ -138,6 +236,7 @@ class TurboRuntimeTest {
         val rejectScore = UberIds.score("com.ubercab.driver:id/dispatch_reject_tap", "Decline", "", true, true, true)
         assertTrue(acceptScore > 0)
         assertTrue(rejectScore < 0)
+        assertTrue(UberIds.score("com.ubercab.driver:id/dispatch_accept_tap", "Match", "", false, true, true) < 0)
     }
 
     @Test
@@ -191,6 +290,14 @@ class TurboRuntimeTest {
         assertFalse(OlaCountdown.live("नाकार", words))
         val norm = RideParser.normalize("१.२ किमी · ५ मि")
         assertTrue(norm.contains("km") && norm.contains("min"))
+    }
+
+    @Test
+    fun rideRetryIntervalsStartWithinFortyMilliseconds() {
+        org.junit.Assert.assertEquals(40L, TapPolicy.gapFor("Uber"))
+        org.junit.Assert.assertEquals(40L, TapPolicy.gapFor("Rapido"))
+        assertFalse(OlaCountdown.oneTapBackupDue(0, 39_000_000L, 0L))
+        assertTrue(OlaCountdown.oneTapBackupDue(0, 40_000_000L, 0L))
     }
 
     @Test

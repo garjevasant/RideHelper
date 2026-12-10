@@ -302,7 +302,7 @@ object CardOcrFallback {
         for (line in lines) {
             val txt = line.text.trim()
             if (txt.length > 32) continue
-            if (ButtonText.isDecline(txt) || OutcomeText.isPending(txt)) continue
+            if (ButtonText.isDecline(txt) || OutcomeText.isPending(txt) || OlaCountdown.counting(txt)) continue
             if (!ButtonText.isAccept(txt, acceptWords)) continue
             val lower = txt.lowercase(Locale.ROOT)
             if (lower.contains("terms") || lower.contains("policy")) continue

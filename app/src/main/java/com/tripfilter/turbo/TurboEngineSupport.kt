@@ -144,7 +144,7 @@ object OlaCountdown {
     const val ONE_CLOSE_NS = 500_000L
     const val ONE_WATCH_AFTER_NS = 15_000_000_000L
     const val LAST_NUMBER_NS = 1_000_000_000L
-    val ONE_BACKUP_GAP_NS = longArrayOf(250_000_000L, 500_000_000L, LAST_NUMBER_NS)
+    val ONE_BACKUP_GAP_NS = longArrayOf(40_000_000L, 100_000_000L, 250_000_000L)
 
     fun counting(label: String?): Boolean {
         if (label == null || label.length > 40) return false
@@ -241,7 +241,7 @@ object UberIds {
 
     fun score(id: String?, text: String?, desc: String?, enabled: Boolean, visible: Boolean, clickable: Boolean): Int {
         val base = kindScore(id, text, desc)
-        if (base == 0) return -1
+        if (base == 0 || !enabled || !visible) return -1
         return base + (if (enabled) 1000 else 0) + (if (visible) 500 else 0) + (if (clickable) 50 else 0)
     }
 
@@ -721,11 +721,11 @@ object OutcomeText {
 /** Tap timing & retry policy modeled after Xacceptor's per-app behavior. */
 object TapPolicy {
     const val GIVE_UP_MS = 12_000L
-    const val UBER_BLIND_MS = 6_000L
+    const val UBER_BLIND_MS = 0L
     const val UBER_TAP_WINDOW_MS = 8_000L
     const val UBER_ONE_WAIT_MS = 0L
     const val UBER_ONE_BACKUPS = 4
-    val UBER_ONE_GAPS_MS = longArrayOf(18L, 50L, 140L, 320L)
+    val UBER_ONE_GAPS_MS = longArrayOf(40L, 80L, 160L, 320L)
     val RAPIDO_SPOTS = arrayOf(
         intArrayOf(0, 0), intArrayOf(-25, 0), intArrayOf(25, 0),
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),
@@ -734,16 +734,15 @@ object TapPolicy {
     val RAPIDO_HOLDS = intArrayOf(12, 18, 12, 30, 15, 12, 40, 18, 12)
 
     fun gapFor(app: String): Long = when (app) {
-        "Uber" -> 60L
-        "Rapido" -> 80L
+        "Uber", "Rapido" -> 40L
         "Ola" -> 200L
         "BharatTaxi" -> 250L
         else -> 400L
     }
 
     fun maxTaps(app: String): Int = when (app) {
-        "Uber" -> 12
-        "Rapido", "BharatTaxi" -> 8
+        "Uber", "Rapido" -> 20
+        "BharatTaxi" -> 8
         else -> 6
     }
 

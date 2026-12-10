@@ -69,7 +69,7 @@ open class TripNotificationService : NotificationListenerService() {
         for (action in actions) {
             val label = action.title?.toString().orEmpty()
             if (ButtonText.isAccept(label, keywords) &&
-                TurboRuntime.tryClaimTrip(sbn.packageName, trip.fare, trip.pickupKm, trip.displayedFarePerKm)) {
+                TurboRuntime.tryClaimTrip(sbn.packageName, trip)) {
                 val sent = runCatching {
                     action.actionIntent.send()
                     true

@@ -271,7 +271,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindActions() {
         b.setMinFareButton.setOnClickListener {
-            val parsed = b.dashboardMinFare.text?.toString()?.trim()?.toDoubleOrNull()?.coerceAtLeast(0.0)
+            val parsed = b.dashboardMinFare.text?.toString()?.trim()?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() }?.coerceAtLeast(0.0)
             if (parsed == null) {
                 Toast.makeText(this, getString(R.string.toast_enter_valid_fare), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -1465,7 +1466,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readAndSave() {
-        val dashFare = b.dashboardMinFare.text?.toString()?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: TurboRuntime.minFare
+        val dashFare = b.dashboardMinFare.text?.toString()?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: TurboRuntime.minFare
         TurboRuntime.minFare = dashFare
         TurboRuntime.perAppFareRulesCustom = false
         TurboRuntime.olaMinFare = dashFare

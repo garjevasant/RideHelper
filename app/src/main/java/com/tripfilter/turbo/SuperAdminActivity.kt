@@ -203,6 +203,7 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminGoBookings.setOnClickListener { showTab(R.id.admin_nav_bookings) }
         b.adminGoRevenue.setOnClickListener { showTab(R.id.admin_nav_revenue) }
         b.adminGoMessages.setOnClickListener { showTab(R.id.admin_nav_messages) }
+        b.adminSpeedTuningButton.setOnClickListener { showSpeedTuningDialog() }
         b.adminLogout.setOnClickListener {
             LogoutDialog.show(this, AuthSession.email(this)) {
                 AuthSession.clear(this)
@@ -1021,120 +1022,362 @@ class SuperAdminActivity : AppCompatActivity() {
                 b.adminMessageInput.setSelection(body.length)
             })
         }
-        b.adminMessageTemplates.addView(filterChip("⚡ Speed Tuning", false) {
-            showSpeedTuningDialog()
-        })
     }
 
     private fun showSpeedTuningDialog() {
         val current = RemoteSpeedConfig.loadAndApply(this)
-        val scroll = android.widget.ScrollView(this)
+        val dialog = BottomSheetDialog(this)
+        val inputs = mutableMapOf<String, EditText>()
+        val inset = dp(20)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val pad = (16 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad / 2, pad, pad / 2)
+            setBackgroundResource(R.drawable.bg_adm_sheet)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.9f).toInt()
+            )
         }
-        scroll.addView(root)
+        val status = TextView(this).apply {
+            text = "Loading cloud settings…"
+            textSize = 11f
+            stylePill(color(R.color.adm_amber))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(inset, dp(18), inset, dp(12))
+        }
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val titleColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleColumn.addView(TextView(this).apply {
+            text = "LIVE CONTROL CENTER"
+            textSize = 10f
+            letterSpacing = 0.12f
+            setTextColor(color(R.color.adm_blue))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        titleColumn.addView(TextView(this).apply {
+            text = "Trip speed tuning"
+            textSize = 22f
+            setTextColor(color(R.color.adm_text))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(3), 0, 0)
+        })
+        heading.addView(titleColumn)
+        heading.addView(TextView(this).apply {
+            text = "×"
+            textSize = 28f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(color(R.color.adm_text_dim))
+            contentDescription = "Close speed tuning"
+            setPadding(dp(12), 0, dp(4), dp(4))
+            setOnClickListener { dialog.dismiss() }
+        })
+        header.addView(heading)
+        header.addView(TextView(this).apply {
+            text = "Tune retry timing and tap duration separately for each ride app."
+            textSize = 13f
+            setTextColor(color(R.color.adm_text_dim))
+            setPadding(0, dp(6), 0, dp(12))
+        })
+        header.addView(status)
+        root.addView(header)
 
-        fun rowField(label: String, value: String): EditText {
-            val tv = TextView(this).apply {
-                text = label
-                textSize = 12f
-                setTextColor(Color.parseColor("#CBD5E1"))
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(inset, dp(4), inset, dp(14))
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            addView(content)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        data class SpeedField(
+            val key: String,
+            val label: String,
+            val value: String,
+            val unit: String,
+            val range: String
+        )
+
+        fun field(spec: SpeedField): View {
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            column.addView(TextView(this).apply {
+                text = spec.label
+                textSize = 11f
+                setTextColor(color(R.color.adm_text_dim))
+                maxLines = 1
+            })
+            val entry = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(color(R.color.adm_surface_alt))
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), color(R.color.adm_stroke))
+                }
+                setPadding(dp(10), 0, dp(10), 0)
             }
-            val et = EditText(this).apply {
-                setText(value)
+            val edit = EditText(this).apply {
+                setText(spec.value)
                 inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                setTextColor(Color.WHITE)
-                textSize = 14f
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                textSize = 15f
+                setTextColor(color(R.color.adm_text))
+                setPadding(0, dp(10), dp(4), dp(10))
+                background = null
+                isSingleLine = true
+                filters = arrayOf(android.text.InputFilter.LengthFilter(5))
             }
-            root.addView(tv)
-            root.addView(et)
-            return et
+            inputs[spec.key] = edit
+            entry.addView(edit, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            entry.addView(TextView(this).apply {
+                text = spec.unit
+                textSize = 11f
+                setTextColor(color(R.color.adm_text_dim))
+            })
+            column.addView(entry, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+                topMargin = dp(5)
+            })
+            column.addView(TextView(this).apply {
+                text = spec.range
+                textSize = 9f
+                setTextColor(color(R.color.adm_text_dim))
+                setPadding(0, dp(3), 0, 0)
+            })
+            return column
         }
 
-        val etUberHold = rowField("Uber Hold (ms) [default 25]", current.uberHoldMs.toString())
-        val etUberGap = rowField("Uber Retry Gap (ms) [default 40]", current.uberGapMs.toString())
-        val etUberMax = rowField("Uber Max Taps [default 20]", current.uberMaxTaps.toString())
-        val etUberB1 = rowField("Uber Slide Backup 1 (ms) [default 18]", current.uberBackup1Ms.toString())
-
-        val etOlaHold = rowField("Ola Hold (ms) [default 35]", current.olaHoldMs.toString())
-        val etOlaGap = rowField("Ola Retry Gap (ms) [default 200]", current.olaGapMs.toString())
-        val etOlaMax = rowField("Ola Max Taps [default 6]", current.olaMaxTaps.toString())
-
-        val etRapHold = rowField("Rapido Hold (ms) [default 22]", current.rapidoHoldMs.toString())
-        val etRapGap = rowField("Rapido Retry Gap (ms) [default 40]", current.rapidoGapMs.toString())
-        val etRapMax = rowField("Rapido Max Taps [default 20]", current.rapidoMaxTaps.toString())
-
-        val etBtHold = rowField("BharatTaxi Hold (ms) [default 35]", current.btHoldMs.toString())
-        val etBtGap = rowField("BharatTaxi Retry Gap (ms) [default 250]", current.btGapMs.toString())
-        val etBtMax = rowField("BharatTaxi Max Taps [default 8]", current.btMaxTaps.toString())
-
-        fun fillFields(c: RemoteSpeedConfig) {
-            etUberHold.setText(c.uberHoldMs.toString())
-            etUberGap.setText(c.uberGapMs.toString())
-            etUberMax.setText(c.uberMaxTaps.toString())
-            etUberB1.setText(c.uberBackup1Ms.toString())
-            etOlaHold.setText(c.olaHoldMs.toString())
-            etOlaGap.setText(c.olaGapMs.toString())
-            etOlaMax.setText(c.olaMaxTaps.toString())
-            etRapHold.setText(c.rapidoHoldMs.toString())
-            etRapGap.setText(c.rapidoGapMs.toString())
-            etRapMax.setText(c.rapidoMaxTaps.toString())
-            etBtHold.setText(c.btHoldMs.toString())
-            etBtGap.setText(c.btGapMs.toString())
-            etBtMax.setText(c.btMaxTaps.toString())
+        fun addPlatformCard(name: String, initial: String, accent: Int, rows: List<List<SpeedField>>) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_adm_card)
+                setPadding(dp(14), dp(14), dp(14), dp(12))
+            }
+            val titleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            titleRow.addView(TextView(this).apply {
+                text = initial
+                textSize = 16f
+                gravity = android.view.Gravity.CENTER
+                setTextColor(accent)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(color(R.color.adm_surface_alt))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
+            })
+            titleRow.addView(TextView(this).apply {
+                text = name
+                textSize = 15f
+                setTextColor(accent)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            card.addView(titleRow)
+            rows.forEachIndexed { rowIndex, specs ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.TOP
+                }
+                specs.forEachIndexed { index, spec ->
+                    val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    if (index > 0) params.marginStart = dp(8)
+                    row.addView(field(spec), params)
+                }
+                card.addView(row, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = if (rowIndex == 0) dp(14) else dp(10) })
+            }
+            content.addView(card, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) })
         }
 
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("⚡ Live Remote Speed Tuning")
-            .setView(scroll)
-            .setPositiveButton("Save Live") { _, _ ->
-                val cfg = RemoteSpeedConfig(
-                    uberGapMs = etUberGap.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_UBER_GAP_MS,
-                    uberHoldMs = etUberHold.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_UBER_HOLD_MS,
-                    uberMaxTaps = etUberMax.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_UBER_MAX_TAPS,
-                    uberBackup1Ms = etUberB1.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_UBER_BACKUP1_MS,
-                    olaGapMs = etOlaGap.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_OLA_GAP_MS,
-                    olaHoldMs = etOlaHold.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_OLA_HOLD_MS,
-                    olaMaxTaps = etOlaMax.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_OLA_MAX_TAPS,
-                    rapidoGapMs = etRapGap.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_RAPIDO_GAP_MS,
-                    rapidoHoldMs = etRapHold.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_RAPIDO_HOLD_MS,
-                    rapidoMaxTaps = etRapMax.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_RAPIDO_MAX_TAPS,
-                    btGapMs = etBtGap.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_BT_GAP_MS,
-                    btHoldMs = etBtHold.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_BT_HOLD_MS,
-                    btMaxTaps = etBtMax.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_BT_MAX_TAPS
-                ).clamped()
-                RemoteSpeedConfig.saveAndApply(this, cfg)
-                beginLoad()
-                authed(onError = { endLoad() }) { token ->
-                    val err = FirebaseUserRepo.setSpeedConfig(token, AuthSession.email(this), cfg)
-                    runUi {
-                        endLoad()
-                        toast(err ?: "Live speed tuning saved!")
+        fun ms(key: String, label: String, value: Long, range: String) =
+            SpeedField(key, label, value.toString(), "ms", range)
+        fun taps(key: String, value: Int, range: String) =
+            SpeedField(key, "Max retries", value.toString(), "taps", range)
+
+        addPlatformCard("Uber", "U", color(R.color.adm_green), listOf(
+            listOf(
+                ms("uberGap", "Retry gap", current.uberGapMs, "15–500 ms"),
+                ms("uberHold", "Tap hold", current.uberHoldMs.toLong(), "10–120 ms"),
+                taps("uberMax", current.uberMaxTaps, "1–30 taps")
+            ),
+            listOf(ms("uberBackup", "First backup delay", current.uberBackup1Ms, "10–250 ms"))
+        ))
+        addPlatformCard("Ola", "O", color(R.color.adm_amber), listOf(listOf(
+            ms("olaGap", "Retry gap", current.olaGapMs, "40–600 ms"),
+            ms("olaHold", "Tap hold", current.olaHoldMs.toLong(), "10–120 ms"),
+            taps("olaMax", current.olaMaxTaps, "1–20 taps")
+        )))
+        addPlatformCard("Rapido", "R", color(R.color.adm_purple), listOf(listOf(
+            ms("rapidoGap", "Retry gap", current.rapidoGapMs, "15–500 ms"),
+            ms("rapidoHold", "Tap hold", current.rapidoHoldMs.toLong(), "10–120 ms"),
+            taps("rapidoMax", current.rapidoMaxTaps, "1–30 taps")
+        )))
+        addPlatformCard("Bharat Taxi", "B", color(R.color.adm_blue), listOf(listOf(
+            ms("btGap", "Retry gap", current.btGapMs, "40–600 ms"),
+            ms("btHold", "Tap hold", current.btHoldMs.toLong(), "10–120 ms"),
+            taps("btMax", current.btMaxTaps, "1–20 taps")
+        )))
+        content.addView(TextView(this).apply {
+            text = "These controls tune retries and touch duration. Ride detection and minimum-fare filtering are unchanged."
+            textSize = 11f
+            setTextColor(color(R.color.adm_text_dim))
+            setPadding(dp(4), dp(2), dp(4), dp(4))
+        })
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(inset, dp(10), inset, dp(16))
+            setBackgroundColor(color(R.color.adm_surface))
+        }
+        val resetButton = com.google.android.material.button.MaterialButton(this).apply {
+            text = "Defaults"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(color(R.color.adm_blue))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(color(R.color.adm_surface_alt))
+            strokeColor = android.content.res.ColorStateList.valueOf(color(R.color.adm_stroke))
+            cornerRadius = dp(14)
+        }
+        val saveButton = com.google.android.material.button.MaterialButton(this).apply {
+            text = "Save to cloud"
+            isAllCaps = false
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(color(R.color.adm_bg))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(color(R.color.adm_green))
+            cornerRadius = dp(14)
+        }
+        footer.addView(resetButton, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(8) })
+        footer.addView(saveButton, LinearLayout.LayoutParams(0, dp(50), 1.5f))
+        root.addView(footer)
+
+        fun fillFields(cfg: RemoteSpeedConfig) {
+            inputs["uberGap"]?.setText(cfg.uberGapMs.toString())
+            inputs["uberHold"]?.setText(cfg.uberHoldMs.toString())
+            inputs["uberMax"]?.setText(cfg.uberMaxTaps.toString())
+            inputs["uberBackup"]?.setText(cfg.uberBackup1Ms.toString())
+            inputs["olaGap"]?.setText(cfg.olaGapMs.toString())
+            inputs["olaHold"]?.setText(cfg.olaHoldMs.toString())
+            inputs["olaMax"]?.setText(cfg.olaMaxTaps.toString())
+            inputs["rapidoGap"]?.setText(cfg.rapidoGapMs.toString())
+            inputs["rapidoHold"]?.setText(cfg.rapidoHoldMs.toString())
+            inputs["rapidoMax"]?.setText(cfg.rapidoMaxTaps.toString())
+            inputs["btGap"]?.setText(cfg.btGapMs.toString())
+            inputs["btHold"]?.setText(cfg.btHoldMs.toString())
+            inputs["btMax"]?.setText(cfg.btMaxTaps.toString())
+        }
+
+        fun readLong(key: String): Long? {
+            val edit = inputs[key] ?: return null
+            val value = edit.text.toString().trim().toLongOrNull()
+            if (value == null) {
+                edit.error = "Enter a whole number"
+                edit.requestFocus()
+            }
+            return value
+        }
+        fun readInt(key: String): Int? {
+            val edit = inputs[key] ?: return null
+            val value = edit.text.toString().trim().toIntOrNull()
+            if (value == null) {
+                edit.error = "Enter a whole number"
+                edit.requestFocus()
+            }
+            return value
+        }
+        fun persist(cfg: RemoteSpeedConfig, successText: String) {
+            val safe = cfg.clamped()
+            RemoteSpeedConfig.saveAndApply(this, safe)
+            status.text = "Applying settings and syncing to cloud…"
+            saveButton.isEnabled = false
+            resetButton.isEnabled = false
+            beginLoad()
+            authed(onError = {
+                endLoad()
+                runUi {
+                    status.text = "Cloud sync failed · local settings applied"
+                    saveButton.isEnabled = true
+                    resetButton.isEnabled = true
+                }
+            }) { token ->
+                val error = FirebaseUserRepo.setSpeedConfig(token, AuthSession.email(this), safe)
+                runUi {
+                    endLoad()
+                    if (error == null) {
+                        toast(successText)
+                        dialog.dismiss()
+                    } else {
+                        status.text = "Cloud sync failed · local settings applied"
+                        saveButton.isEnabled = true
+                        resetButton.isEnabled = true
+                        toast(error)
                     }
                 }
             }
-            .setNeutralButton("Reset Defaults") { _, _ ->
-                val def = RemoteSpeedConfig.defaults()
-                RemoteSpeedConfig.saveAndApply(this, def)
-                beginLoad()
-                authed(onError = { endLoad() }) { token ->
-                    val err = FirebaseUserRepo.setSpeedConfig(token, AuthSession.email(this), def)
-                    runUi {
-                        endLoad()
-                        toast(err ?: "Reset to best defaults!")
-                    }
-                }
-            }
-            .setNegativeButton("Close", null)
-            .create()
-        dlg.show()
+        }
 
-        authed(onError = {}) { token ->
-            val remote = FirebaseUserRepo.fetchSpeedConfig(token).getOrNull() ?: return@authed
+        saveButton.setOnClickListener {
+            val cfg = RemoteSpeedConfig(
+                uberGapMs = readLong("uberGap") ?: return@setOnClickListener,
+                uberHoldMs = readInt("uberHold") ?: return@setOnClickListener,
+                uberMaxTaps = readInt("uberMax") ?: return@setOnClickListener,
+                uberBackup1Ms = readLong("uberBackup") ?: return@setOnClickListener,
+                olaGapMs = readLong("olaGap") ?: return@setOnClickListener,
+                olaHoldMs = readInt("olaHold") ?: return@setOnClickListener,
+                olaMaxTaps = readInt("olaMax") ?: return@setOnClickListener,
+                rapidoGapMs = readLong("rapidoGap") ?: return@setOnClickListener,
+                rapidoHoldMs = readInt("rapidoHold") ?: return@setOnClickListener,
+                rapidoMaxTaps = readInt("rapidoMax") ?: return@setOnClickListener,
+                btGapMs = readLong("btGap") ?: return@setOnClickListener,
+                btHoldMs = readInt("btHold") ?: return@setOnClickListener,
+                btMaxTaps = readInt("btMax") ?: return@setOnClickListener
+            )
+            persist(cfg, if (cfg != cfg.clamped()) "Saved with safe timing limits." else "Live speed tuning saved.")
+        }
+        resetButton.setOnClickListener {
+            persist(RemoteSpeedConfig.defaults(), "Speed tuning reset to defaults.")
+        }
+
+        dialog.setContentView(root)
+        dialog.setOnShowListener {
+            dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            dialog.behavior.skipCollapsed = true
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(Color.TRANSPARENT)
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        dialog.show()
+
+        authed(onError = {
+            runUi { status.text = "Using saved device settings · cloud unavailable" }
+        }) { token ->
+            val result = FirebaseUserRepo.fetchSpeedConfig(token)
             runUi {
-                if (dlg.isShowing) fillFields(remote)
+                result.onSuccess { remote ->
+                    if (dialog.isShowing) {
+                        fillFields(remote)
+                        status.text = "Cloud settings loaded"
+                    }
+                }.onFailure {
+                    if (dialog.isShowing) status.text = "Using saved device settings · cloud unavailable"
+                }
             }
         }
     }

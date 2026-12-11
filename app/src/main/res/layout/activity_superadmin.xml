@@ -1411,6 +1411,35 @@
                         android:text="Remove message"
                         android:textColor="@color/adm_red" />
                 </LinearLayout>
+
+                <LinearLayout
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <TextView
+                        style="@style/AdmSectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Trip speed controls" />
+
+                    <TextView
+                        style="@style/AdmCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Fine-tune tap duration and retry timing for each ride app." />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/adminSpeedTuningButton"
+                        style="@style/AdmBtnOutlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="12dp"
+                        android:text="Open speed controls  ›"
+                        android:textSize="14sp" />
+                </LinearLayout>
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
     </FrameLayout>

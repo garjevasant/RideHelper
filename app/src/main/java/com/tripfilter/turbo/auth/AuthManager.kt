@@ -545,7 +545,9 @@ object FirebaseUserRepo {
             .put("mandatoryUpdate", JSONObject().put("booleanValue", active && mandatoryUpdate))
             .put("minAppVersion", strField(if (active && mandatoryUpdate) minAppVersion.trim().take(32) else ""))
             .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
-        return patchDocument(idToken, ANNOUNCEMENT_URL, fields)
+        val mask = "updateMask.fieldPaths=message&updateMask.fieldPaths=active&updateMask.fieldPaths=showAlert" +
+            "&updateMask.fieldPaths=mandatoryUpdate&updateMask.fieldPaths=minAppVersion&updateMask.fieldPaths=updatedAt"
+        return patchDocument(idToken, "$ANNOUNCEMENT_URL?$mask", fields)
     }
 
     fun fetchAnnouncement(idToken: String): Result<Announcement> {
@@ -576,26 +578,28 @@ object FirebaseUserRepo {
     fun setSpeedConfig(idToken: String, actingEmail: String, cfg: com.vasant.cab.RemoteSpeedConfig): String? {
         if (!AuthValidator.isSuperAdmin(actingEmail)) return "Only superadmin can edit speed tuning."
         val safe = cfg.clamped()
-        val fields = JSONObject()
-            .put("uberGapMs", JSONObject().put("integerValue", safe.uberGapMs.toString()))
-            .put("uberHoldMs", JSONObject().put("integerValue", safe.uberHoldMs.toString()))
-            .put("uberMaxTaps", JSONObject().put("integerValue", safe.uberMaxTaps.toString()))
-            .put("uberBackup1Ms", JSONObject().put("integerValue", safe.uberBackup1Ms.toString()))
-            .put("olaGapMs", JSONObject().put("integerValue", safe.olaGapMs.toString()))
-            .put("olaHoldMs", JSONObject().put("integerValue", safe.olaHoldMs.toString()))
-            .put("olaMaxTaps", JSONObject().put("integerValue", safe.olaMaxTaps.toString()))
-            .put("rapidoGapMs", JSONObject().put("integerValue", safe.rapidoGapMs.toString()))
-            .put("rapidoHoldMs", JSONObject().put("integerValue", safe.rapidoHoldMs.toString()))
-            .put("rapidoMaxTaps", JSONObject().put("integerValue", safe.rapidoMaxTaps.toString()))
-            .put("btGapMs", JSONObject().put("integerValue", safe.btGapMs.toString()))
-            .put("btHoldMs", JSONObject().put("integerValue", safe.btHoldMs.toString()))
-            .put("btMaxTaps", JSONObject().put("integerValue", safe.btMaxTaps.toString()))
-            .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
-        return patchDocument(idToken, SPEED_CONFIG_URL, fields)
+        val json = JSONObject()
+            .put("uberGapMs", safe.uberGapMs)
+            .put("uberHoldMs", safe.uberHoldMs)
+            .put("uberMaxTaps", safe.uberMaxTaps)
+            .put("uberBackup1Ms", safe.uberBackup1Ms)
+            .put("olaGapMs", safe.olaGapMs)
+            .put("olaHoldMs", safe.olaHoldMs)
+            .put("olaMaxTaps", safe.olaMaxTaps)
+            .put("rapidoGapMs", safe.rapidoGapMs)
+            .put("rapidoHoldMs", safe.rapidoHoldMs)
+            .put("rapidoMaxTaps", safe.rapidoMaxTaps)
+            .put("btGapMs", safe.btGapMs)
+            .put("btHoldMs", safe.btHoldMs)
+            .put("btMaxTaps", safe.btMaxTaps)
+            .put("updatedAt", System.currentTimeMillis())
+            .toString()
+        val fields = JSONObject().put("speedTuningJson", strField(json))
+        return patchDocument(idToken, "$ANNOUNCEMENT_URL?updateMask.fieldPaths=speedTuningJson", fields)
     }
 
     fun fetchSpeedConfig(idToken: String): Result<com.vasant.cab.RemoteSpeedConfig> {
-        val conn = (URL(SPEED_CONFIG_URL).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(ANNOUNCEMENT_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"; connectTimeout = 8_000; readTimeout = 8_000
             setRequestProperty("Authorization", "Bearer $idToken")
         }
@@ -606,26 +610,30 @@ object FirebaseUserRepo {
             else if (code !in 200..299) Result.failure(IllegalStateException(parseFirestoreError(code, body)))
             else {
                 val f = JSONObject(body).optJSONObject("fields") ?: JSONObject()
-                fun intVal(k: String, d: Int) = f.optJSONObject(k)?.optString("integerValue")?.toIntOrNull() ?: d
-                fun longVal(k: String, d: Long) = f.optJSONObject(k)?.optString("integerValue")?.toLongOrNull() ?: d
-                Result.success(
-                    com.vasant.cab.RemoteSpeedConfig(
-                        uberGapMs = longVal("uberGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_GAP_MS),
-                        uberHoldMs = intVal("uberHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_HOLD_MS),
-                        uberMaxTaps = intVal("uberMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_MAX_TAPS),
-                        uberBackup1Ms = longVal("uberBackup1Ms", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_BACKUP1_MS),
-                        olaGapMs = longVal("olaGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_OLA_GAP_MS),
-                        olaHoldMs = intVal("olaHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_OLA_HOLD_MS),
-                        olaMaxTaps = intVal("olaMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_OLA_MAX_TAPS),
-                        rapidoGapMs = longVal("rapidoGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_RAPIDO_GAP_MS),
-                        rapidoHoldMs = intVal("rapidoHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_RAPIDO_HOLD_MS),
-                        rapidoMaxTaps = intVal("rapidoMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_RAPIDO_MAX_TAPS),
-                        btGapMs = longVal("btGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_BT_GAP_MS),
-                        btHoldMs = intVal("btHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_BT_HOLD_MS),
-                        btMaxTaps = intVal("btMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_BT_MAX_TAPS),
-                        updatedAt = longVal("updatedAt", 0L)
-                    ).clamped()
-                )
+                val rawJson = f.optJSONObject("speedTuningJson")?.optString("stringValue", "").orEmpty()
+                if (rawJson.isBlank()) {
+                    Result.success(com.vasant.cab.RemoteSpeedConfig.defaults())
+                } else {
+                    val obj = JSONObject(rawJson)
+                    Result.success(
+                        com.vasant.cab.RemoteSpeedConfig(
+                            uberGapMs = obj.optLong("uberGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_GAP_MS),
+                            uberHoldMs = obj.optInt("uberHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_HOLD_MS),
+                            uberMaxTaps = obj.optInt("uberMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_MAX_TAPS),
+                            uberBackup1Ms = obj.optLong("uberBackup1Ms", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_BACKUP1_MS),
+                            olaGapMs = obj.optLong("olaGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_OLA_GAP_MS),
+                            olaHoldMs = obj.optInt("olaHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_OLA_HOLD_MS),
+                            olaMaxTaps = obj.optInt("olaMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_OLA_MAX_TAPS),
+                            rapidoGapMs = obj.optLong("rapidoGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_RAPIDO_GAP_MS),
+                            rapidoHoldMs = obj.optInt("rapidoHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_RAPIDO_HOLD_MS),
+                            rapidoMaxTaps = obj.optInt("rapidoMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_RAPIDO_MAX_TAPS),
+                            btGapMs = obj.optLong("btGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_BT_GAP_MS),
+                            btHoldMs = obj.optInt("btHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_BT_HOLD_MS),
+                            btMaxTaps = obj.optInt("btMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_BT_MAX_TAPS),
+                            updatedAt = obj.optLong("updatedAt", 0L)
+                        ).clamped()
+                    )
+                }
             }
         } catch (t: Throwable) { Result.failure(t) } finally { conn.disconnect() }
     }

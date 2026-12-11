@@ -110,6 +110,11 @@ service cloud.firestore {
       allow write: if superadmin();
     }
 
+    match /config/speed_tuning {
+      allow read: if signedIn();
+      allow write: if superadmin();
+    }
+
     match /bookings/{bookingId} {
       allow get, list: if superadmin() || (
         signedIn() && resource.data.get('driverEmail', '') == request.auth.token.email.lower()

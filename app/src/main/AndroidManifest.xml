@@ -119,6 +119,14 @@
         </service>
 
         <receiver
+            android:name="com.vasant.cab.RideActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name="com.vasant.cab.update.UpdateReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name="com.core.helper.SyncHelperReceiver"
             android:exported="false" />
 

@@ -17,9 +17,12 @@ import android.text.style.ForegroundColorSpan
 import android.util.Patterns
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -1017,6 +1020,122 @@ class SuperAdminActivity : AppCompatActivity() {
                 b.adminMessageInput.setText(body)
                 b.adminMessageInput.setSelection(body.length)
             })
+        }
+        b.adminMessageTemplates.addView(filterChip("⚡ Speed Tuning", false) {
+            showSpeedTuningDialog()
+        })
+    }
+
+    private fun showSpeedTuningDialog() {
+        val current = RemoteSpeedConfig.loadAndApply(this)
+        val scroll = android.widget.ScrollView(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        scroll.addView(root)
+
+        fun rowField(label: String, value: String): EditText {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTextColor(Color.parseColor("#CBD5E1"))
+            }
+            val et = EditText(this).apply {
+                setText(value)
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setTextColor(Color.WHITE)
+                textSize = 14f
+            }
+            root.addView(tv)
+            root.addView(et)
+            return et
+        }
+
+        val etUberHold = rowField("Uber Hold (ms) [default 25]", current.uberHoldMs.toString())
+        val etUberGap = rowField("Uber Retry Gap (ms) [default 40]", current.uberGapMs.toString())
+        val etUberMax = rowField("Uber Max Taps [default 20]", current.uberMaxTaps.toString())
+        val etUberB1 = rowField("Uber Slide Backup 1 (ms) [default 18]", current.uberBackup1Ms.toString())
+
+        val etOlaHold = rowField("Ola Hold (ms) [default 35]", current.olaHoldMs.toString())
+        val etOlaGap = rowField("Ola Retry Gap (ms) [default 200]", current.olaGapMs.toString())
+        val etOlaMax = rowField("Ola Max Taps [default 6]", current.olaMaxTaps.toString())
+
+        val etRapHold = rowField("Rapido Hold (ms) [default 22]", current.rapidoHoldMs.toString())
+        val etRapGap = rowField("Rapido Retry Gap (ms) [default 40]", current.rapidoGapMs.toString())
+        val etRapMax = rowField("Rapido Max Taps [default 20]", current.rapidoMaxTaps.toString())
+
+        val etBtHold = rowField("BharatTaxi Hold (ms) [default 35]", current.btHoldMs.toString())
+        val etBtGap = rowField("BharatTaxi Retry Gap (ms) [default 250]", current.btGapMs.toString())
+        val etBtMax = rowField("BharatTaxi Max Taps [default 8]", current.btMaxTaps.toString())
+
+        fun fillFields(c: RemoteSpeedConfig) {
+            etUberHold.setText(c.uberHoldMs.toString())
+            etUberGap.setText(c.uberGapMs.toString())
+            etUberMax.setText(c.uberMaxTaps.toString())
+            etUberB1.setText(c.uberBackup1Ms.toString())
+            etOlaHold.setText(c.olaHoldMs.toString())
+            etOlaGap.setText(c.olaGapMs.toString())
+            etOlaMax.setText(c.olaMaxTaps.toString())
+            etRapHold.setText(c.rapidoHoldMs.toString())
+            etRapGap.setText(c.rapidoGapMs.toString())
+            etRapMax.setText(c.rapidoMaxTaps.toString())
+            etBtHold.setText(c.btHoldMs.toString())
+            etBtGap.setText(c.btGapMs.toString())
+            etBtMax.setText(c.btMaxTaps.toString())
+        }
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("⚡ Live Remote Speed Tuning")
+            .setView(scroll)
+            .setPositiveButton("Save Live") { _, _ ->
+                val cfg = RemoteSpeedConfig(
+                    uberGapMs = etUberGap.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_UBER_GAP_MS,
+                    uberHoldMs = etUberHold.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_UBER_HOLD_MS,
+                    uberMaxTaps = etUberMax.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_UBER_MAX_TAPS,
+                    uberBackup1Ms = etUberB1.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_UBER_BACKUP1_MS,
+                    olaGapMs = etOlaGap.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_OLA_GAP_MS,
+                    olaHoldMs = etOlaHold.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_OLA_HOLD_MS,
+                    olaMaxTaps = etOlaMax.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_OLA_MAX_TAPS,
+                    rapidoGapMs = etRapGap.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_RAPIDO_GAP_MS,
+                    rapidoHoldMs = etRapHold.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_RAPIDO_HOLD_MS,
+                    rapidoMaxTaps = etRapMax.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_RAPIDO_MAX_TAPS,
+                    btGapMs = etBtGap.text.toString().toLongOrNull() ?: RemoteSpeedConfig.DEFAULT_BT_GAP_MS,
+                    btHoldMs = etBtHold.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_BT_HOLD_MS,
+                    btMaxTaps = etBtMax.text.toString().toIntOrNull() ?: RemoteSpeedConfig.DEFAULT_BT_MAX_TAPS
+                ).clamped()
+                RemoteSpeedConfig.saveAndApply(this, cfg)
+                beginLoad()
+                authed(onError = { endLoad() }) { token ->
+                    val err = FirebaseUserRepo.setSpeedConfig(token, AuthSession.email(this), cfg)
+                    runUi {
+                        endLoad()
+                        toast(err ?: "Live speed tuning saved!")
+                    }
+                }
+            }
+            .setNeutralButton("Reset Defaults") { _, _ ->
+                val def = RemoteSpeedConfig.defaults()
+                RemoteSpeedConfig.saveAndApply(this, def)
+                beginLoad()
+                authed(onError = { endLoad() }) { token ->
+                    val err = FirebaseUserRepo.setSpeedConfig(token, AuthSession.email(this), def)
+                    runUi {
+                        endLoad()
+                        toast(err ?: "Reset to best defaults!")
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .create()
+        dlg.show()
+
+        authed(onError = {}) { token ->
+            val remote = FirebaseUserRepo.fetchSpeedConfig(token).getOrNull() ?: return@authed
+            runUi {
+                if (dlg.isShowing) fillFields(remote)
+            }
         }
     }
 

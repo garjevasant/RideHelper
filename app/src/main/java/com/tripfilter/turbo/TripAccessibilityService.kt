@@ -299,7 +299,8 @@ open class TripAccessibilityService : AccessibilityService() {
             return
         }
         instance = this
-        instance = this
+        runCatching { RemoteSpeedConfig.loadAndApply(this) }
+        runCatching { DeviceTuning.applyFastTransitions(this) }
         runCatching { TurboRuntime.load(this) }
         runCatching { HelperTap.init(this) }
         TurboRuntime.accessibilityConnected = true
@@ -696,6 +697,9 @@ open class TripAccessibilityService : AccessibilityService() {
             confirmActiveBooking(pkg)
             return true
         }
+        if (!postAcceptSeen && !(app == "Uber" && uberTripAtStart)) {
+            FloatingOverlayController.setActiveRide(false)
+        }
 
         if (app == "Uber" && st.sent && !uberTripAtStart && bestOffer?.third == null &&
             uberTripShowing(pkg)
@@ -787,6 +791,7 @@ open class TripAccessibilityService : AccessibilityService() {
         startedNs: Long
     ): Boolean {
         val st = stateFor(app)
+        FloatingOverlayController.noteCardSeen()
         st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
         val tripKey = offerTripKey(app, trip)
         if (tripKey != st.seenKey || (!st.sent && System.currentTimeMillis() - st.seenAt > 3_000L) || System.currentTimeMillis() - st.seenAt > 20_000L) {
@@ -2056,6 +2061,7 @@ open class TripAccessibilityService : AccessibilityService() {
             )
         }
         TurboRuntime.confirmPendingAcceptance(pkg, this)
+        FloatingOverlayController.setActiveRide(true)
         FloatingOverlayController.notifyRideAccepted()
         st.clearRecentTap()
         clearAppActive(appLabel, st)
@@ -2365,6 +2371,7 @@ open class TripAccessibilityService : AccessibilityService() {
         engHandler.removeCallbacksAndMessages(null)
         engThread?.quitSafely()
         engThread = null
+        runCatching { DeviceTuning.restoreTransitions(this) }
         runCatching { acceptedSoundPool?.release() }
         acceptedSoundPool = null
         acceptedSoundId = 0

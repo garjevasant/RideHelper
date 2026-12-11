@@ -433,4 +433,28 @@ class TurboRuntimeTest {
         assertTrue(ButtonText.isAccept("Accept Ride", words))
         assertTrue(DevOptionsGuide.tapHint().contains("7 times"))
     }
+
+    @Test
+    fun remoteSpeedConfigClampsAndResetsDefaults() {
+        val extreme = RemoteSpeedConfig(
+            uberGapMs = 1L,
+            uberHoldMs = 999,
+            uberMaxTaps = 100,
+            uberBackup1Ms = 2L
+        )
+        TapPolicy.applyRemote(extreme)
+        org.junit.Assert.assertEquals(15L, TapPolicy.gapFor("Uber"))
+        org.junit.Assert.assertEquals(120, TapPolicy.holdFor("Uber"))
+        org.junit.Assert.assertEquals(30, TapPolicy.maxTaps("Uber"))
+        org.junit.Assert.assertEquals(10L, TapPolicy.UBER_ONE_GAPS_MS[0])
+
+        TapPolicy.resetDefaults()
+        org.junit.Assert.assertEquals(40L, TapPolicy.gapFor("Uber"))
+        org.junit.Assert.assertEquals(25, TapPolicy.holdFor("Uber"))
+        org.junit.Assert.assertEquals(20, TapPolicy.maxTaps("Uber"))
+        org.junit.Assert.assertEquals(18L, TapPolicy.UBER_ONE_GAPS_MS[0])
+
+        org.junit.Assert.assertEquals(DeviceTuning.ROM_HYPEROS, DeviceTuning.detectRom("Xiaomi", "Redmi", "OS1.0", ""))
+        org.junit.Assert.assertEquals(DeviceTuning.ROM_SAMSUNG, DeviceTuning.detectRom("samsung", "samsung", "", ""))
+    }
 }

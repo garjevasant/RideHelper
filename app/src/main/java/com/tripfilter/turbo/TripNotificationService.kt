@@ -1,10 +1,17 @@
 package com.vasant.cab
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationCompat
 
 open class TripNotificationService : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -83,6 +90,11 @@ open class TripNotificationService : NotificationListenerService() {
             }
         }
         if (!acceptSent) {
+            if (trip.fare >= 0.0 && (trip.hasDistances || hasAcceptAction)) {
+                val appLabel = TurboRuntime.appName(sbn.packageName)
+                val rideId = RideStore.get(this).recordOffer(appLabel, trip, "ALERT", "Offer notification alert")
+                postOfferQuickAlert(sbn.packageName, appLabel, trip, rideId)
+            }
             // Open first; scanning before this can inspect the previous screen and miss the offer.
             runCatching { sbn.notification.contentIntent?.send() }
             TripAccessibilityService.requestImmediateScan(sbn.packageName)
@@ -107,6 +119,54 @@ open class TripNotificationService : NotificationListenerService() {
                 elapsed
             )
             TurboForegroundService.refreshEnhanced(this)
+        }
+    }
+
+    private fun postOfferQuickAlert(pkg: String, appLabel: String, trip: RideParser.Trip, rideId: Long) {
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channelId = "ride_offer_alerts"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(channelId, "Ride Offer Alerts", NotificationManager.IMPORTANCE_HIGH)
+                nm.createNotificationChannel(ch)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            val tookIntent = Intent(this, RideActionReceiver::class.java).apply {
+                action = RideActionReceiver.ACTION_TOOK
+                putExtra(RideActionReceiver.EXTRA_NOTIF_ID, 7201)
+                putExtra(RideActionReceiver.EXTRA_RIDE_ID, rideId)
+                putExtra(RideActionReceiver.EXTRA_PKG, pkg)
+                putExtra(RideActionReceiver.EXTRA_APP, appLabel)
+                putExtra(RideActionReceiver.EXTRA_FARE, trip.fare)
+            }
+            val skipIntent = Intent(this, RideActionReceiver::class.java).apply {
+                action = RideActionReceiver.ACTION_SKIP
+                putExtra(RideActionReceiver.EXTRA_NOTIF_ID, 7201)
+                putExtra(RideActionReceiver.EXTRA_RIDE_ID, rideId)
+                putExtra(RideActionReceiver.EXTRA_PKG, pkg)
+                putExtra(RideActionReceiver.EXTRA_APP, appLabel)
+                putExtra(RideActionReceiver.EXTRA_FARE, trip.fare)
+            }
+            val tookPi = PendingIntent.getBroadcast(this, 7202, tookIntent, flags)
+            val skipPi = PendingIntent.getBroadcast(this, 7203, skipIntent, flags)
+            val details = buildString {
+                if (trip.pickupKm >= 0.0) append("${trip.pickupKm} km pickup")
+                if (trip.tripKm > 0.0) {
+                    if (isNotEmpty()) append(" · ")
+                    append("${trip.tripKm} km trip")
+                }
+            }.ifBlank { "Tap I took it or Skip" }
+            val notif = NotificationCompat.Builder(this, channelId)
+                .setSmallIcon(R.drawable.ic_stat_helper)
+                .setContentTitle("$appLabel ₹${trip.fare.toInt()} offer")
+                .setContentText(details)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .addAction(0, "I took it", tookPi)
+                .addAction(0, "Skip", skipPi)
+                .build()
+            nm.notify(7201, notif)
         }
     }
 }

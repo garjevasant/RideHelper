@@ -318,7 +318,9 @@ class FloatingOverlayController(private val ctx: Context) {
         if (!AuthSession.isLoggedIn(ctx)) return false
         if (TurboRuntime.upiSafetyPaused) return false
         if (appVisible) return false
-        if (SystemClock.uptimeMillis() < tapHideUntil) return false
+        if (activeRide) return false
+        val now = SystemClock.uptimeMillis()
+        if (now < tapHideUntil || now < cardHideUntil) return false
         return (TurboRuntime.enabled && !TurboRuntime.pause) || offByCircle
     }
 
@@ -661,6 +663,8 @@ class FloatingOverlayController(private val ctx: Context) {
         @Volatile private var appVisible = false
         @Volatile private var targetDriverAppForeground = false
         @Volatile private var offByCircle = false
+        @Volatile private var cardHideUntil = 0L
+        @Volatile private var activeRide = false
 
         fun setTargetDriverAppForeground(isTarget: Boolean) {
             if (targetDriverAppForeground == isTarget) return
@@ -699,6 +703,20 @@ class FloatingOverlayController(private val ctx: Context) {
 
         fun clearForTap(x: Int, y: Int) {
             current?.clearForTapInternal(x, y)
+        }
+
+        fun noteCardSeen() {
+            cardHideUntil = SystemClock.uptimeMillis() + 2500L
+            current?.let { ctrl ->
+                ctrl.refresh()
+                ctrl.ui.postDelayed({ ctrl.update() }, 2600L)
+            }
+        }
+
+        fun setActiveRide(active: Boolean) {
+            if (activeRide == active) return
+            activeRide = active
+            current?.refresh()
         }
     }
 }

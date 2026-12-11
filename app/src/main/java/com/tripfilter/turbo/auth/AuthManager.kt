@@ -244,6 +244,7 @@ object FirebaseUserRepo {
     private const val PROJECT_ID = "ride-helper-41df9"
     private const val BASE_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/users"
     private const val ANNOUNCEMENT_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/config/announcement"
+    private const val SPEED_CONFIG_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/config/speed_tuning"
     private const val BOOKINGS_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/bookings"
     private const val TELEMETRY_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/telemetry"
     private val bookingIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "RideHelper-booking-sync").apply { isDaemon = true } }
@@ -568,6 +569,63 @@ object FirebaseUserRepo {
                     f.optJSONObject("mandatoryUpdate")?.optBoolean("booleanValue", false) ?: false,
                     f.optJSONObject("minAppVersion")?.optString("stringValue", "").orEmpty()
                 ))
+            }
+        } catch (t: Throwable) { Result.failure(t) } finally { conn.disconnect() }
+    }
+
+    fun setSpeedConfig(idToken: String, actingEmail: String, cfg: com.vasant.cab.RemoteSpeedConfig): String? {
+        if (!AuthValidator.isSuperAdmin(actingEmail)) return "Only superadmin can edit speed tuning."
+        val safe = cfg.clamped()
+        val fields = JSONObject()
+            .put("uberGapMs", JSONObject().put("integerValue", safe.uberGapMs.toString()))
+            .put("uberHoldMs", JSONObject().put("integerValue", safe.uberHoldMs.toString()))
+            .put("uberMaxTaps", JSONObject().put("integerValue", safe.uberMaxTaps.toString()))
+            .put("uberBackup1Ms", JSONObject().put("integerValue", safe.uberBackup1Ms.toString()))
+            .put("olaGapMs", JSONObject().put("integerValue", safe.olaGapMs.toString()))
+            .put("olaHoldMs", JSONObject().put("integerValue", safe.olaHoldMs.toString()))
+            .put("olaMaxTaps", JSONObject().put("integerValue", safe.olaMaxTaps.toString()))
+            .put("rapidoGapMs", JSONObject().put("integerValue", safe.rapidoGapMs.toString()))
+            .put("rapidoHoldMs", JSONObject().put("integerValue", safe.rapidoHoldMs.toString()))
+            .put("rapidoMaxTaps", JSONObject().put("integerValue", safe.rapidoMaxTaps.toString()))
+            .put("btGapMs", JSONObject().put("integerValue", safe.btGapMs.toString()))
+            .put("btHoldMs", JSONObject().put("integerValue", safe.btHoldMs.toString()))
+            .put("btMaxTaps", JSONObject().put("integerValue", safe.btMaxTaps.toString()))
+            .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+        return patchDocument(idToken, SPEED_CONFIG_URL, fields)
+    }
+
+    fun fetchSpeedConfig(idToken: String): Result<com.vasant.cab.RemoteSpeedConfig> {
+        val conn = (URL(SPEED_CONFIG_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 8_000; readTimeout = 8_000
+            setRequestProperty("Authorization", "Bearer $idToken")
+        }
+        return try {
+            val code = conn.responseCode
+            val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
+            if (code == 404) Result.success(com.vasant.cab.RemoteSpeedConfig.defaults())
+            else if (code !in 200..299) Result.failure(IllegalStateException(parseFirestoreError(code, body)))
+            else {
+                val f = JSONObject(body).optJSONObject("fields") ?: JSONObject()
+                fun intVal(k: String, d: Int) = f.optJSONObject(k)?.optString("integerValue")?.toIntOrNull() ?: d
+                fun longVal(k: String, d: Long) = f.optJSONObject(k)?.optString("integerValue")?.toLongOrNull() ?: d
+                Result.success(
+                    com.vasant.cab.RemoteSpeedConfig(
+                        uberGapMs = longVal("uberGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_GAP_MS),
+                        uberHoldMs = intVal("uberHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_HOLD_MS),
+                        uberMaxTaps = intVal("uberMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_MAX_TAPS),
+                        uberBackup1Ms = longVal("uberBackup1Ms", com.vasant.cab.RemoteSpeedConfig.DEFAULT_UBER_BACKUP1_MS),
+                        olaGapMs = longVal("olaGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_OLA_GAP_MS),
+                        olaHoldMs = intVal("olaHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_OLA_HOLD_MS),
+                        olaMaxTaps = intVal("olaMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_OLA_MAX_TAPS),
+                        rapidoGapMs = longVal("rapidoGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_RAPIDO_GAP_MS),
+                        rapidoHoldMs = intVal("rapidoHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_RAPIDO_HOLD_MS),
+                        rapidoMaxTaps = intVal("rapidoMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_RAPIDO_MAX_TAPS),
+                        btGapMs = longVal("btGapMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_BT_GAP_MS),
+                        btHoldMs = intVal("btHoldMs", com.vasant.cab.RemoteSpeedConfig.DEFAULT_BT_HOLD_MS),
+                        btMaxTaps = intVal("btMaxTaps", com.vasant.cab.RemoteSpeedConfig.DEFAULT_BT_MAX_TAPS),
+                        updatedAt = longVal("updatedAt", 0L)
+                    ).clamped()
+                )
             }
         } catch (t: Throwable) { Result.failure(t) } finally { conn.disconnect() }
     }

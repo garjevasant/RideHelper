@@ -1048,9 +1048,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadAnnouncementForUser() {
+        RemoteSpeedConfig.loadAndApply(this)
         FirebaseUserRepo.freshIdToken { token ->
             if (token.isNullOrBlank()) return@freshIdToken
             adminIo.execute {
+                FirebaseUserRepo.fetchSpeedConfig(token).onSuccess { cfg ->
+                    RemoteSpeedConfig.saveAndApply(this, cfg)
+                }
                 FirebaseUserRepo.fetchAnnouncement(token).onSuccess { announcement ->
                     val localizedMsg = if (announcement.active && announcement.message.isNotBlank()) {
                         AppNotifier.translateForCurrentLanguage(this, announcement.message)

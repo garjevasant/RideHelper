@@ -724,7 +724,7 @@ object TapPolicy {
     const val UBER_TAP_WINDOW_MS = 8_000L
     const val UBER_ONE_WAIT_MS = 0L
     const val UBER_ONE_BACKUPS = 4
-    val UBER_ONE_GAPS_MS = longArrayOf(40L, 80L, 160L, 320L)
+    val UBER_ONE_GAPS_MS = longArrayOf(18L, 50L, 140L, 320L)
     val RAPIDO_SPOTS = arrayOf(
         intArrayOf(0, 0), intArrayOf(-25, 0), intArrayOf(25, 0),
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),
@@ -734,25 +734,41 @@ object TapPolicy {
 
     val UBER_SWEEP = intArrayOf(0, -1, 1, 0, -2, 2)
 
+    @Volatile private var remoteCfg = RemoteSpeedConfig.defaults()
+
+    fun applyRemote(cfg: RemoteSpeedConfig) {
+        val safe = cfg.clamped()
+        remoteCfg = safe
+        UBER_ONE_GAPS_MS[0] = safe.uberBackup1Ms
+    }
+
+    fun resetDefaults() {
+        applyRemote(RemoteSpeedConfig.defaults())
+    }
+
     fun touchApp(app: String): Boolean = app != "Rapido"
 
     fun gapFor(app: String): Long = when (app) {
-        "Uber", "Rapido" -> 40L
-        "Ola" -> 200L
-        "BharatTaxi" -> 250L
+        "Uber" -> remoteCfg.uberGapMs
+        "Rapido" -> remoteCfg.rapidoGapMs
+        "Ola" -> remoteCfg.olaGapMs
+        "BharatTaxi" -> remoteCfg.btGapMs
         else -> 400L
     }
 
     fun maxTaps(app: String): Int = when (app) {
-        "Uber", "Rapido" -> 20
-        "BharatTaxi" -> 8
+        "Uber" -> remoteCfg.uberMaxTaps
+        "Rapido" -> remoteCfg.rapidoMaxTaps
+        "Ola" -> remoteCfg.olaMaxTaps
+        "BharatTaxi" -> remoteCfg.btMaxTaps
         else -> 6
     }
 
     fun holdFor(app: String): Int = when (app) {
-        "Uber" -> 25
-        "Ola" -> 35
-        "BharatTaxi" -> 35
+        "Uber" -> remoteCfg.uberHoldMs
+        "Ola" -> remoteCfg.olaHoldMs
+        "Rapido" -> remoteCfg.rapidoHoldMs
+        "BharatTaxi" -> remoteCfg.btHoldMs
         else -> 35
     }
 

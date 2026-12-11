@@ -3,8 +3,11 @@ package com.vasant.cab.update
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.app.Dialog
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -226,6 +229,42 @@ object AppUpdater {
         }
     }
 
+    private fun verifyApk(context: Context, apkFile: File): String? {
+        val pm = context.packageManager
+        val archiveInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            }
+        }.getOrNull() ?: return "Downloaded file is not a valid APK."
+        if (archiveInfo.packageName != context.packageName) {
+            return "APK package mismatch (${archiveInfo.packageName})."
+        }
+        val installedInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, 0)
+            }
+        }.getOrNull()
+        val installedCode = if (installedInfo != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installedInfo.longVersionCode
+            else @Suppress("DEPRECATION") installedInfo.versionCode.toLong()
+        } else 0L
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") archiveInfo.versionCode.toLong()
+        }
+        if (installedCode > 0L && archiveCode < installedCode) {
+            return "APK build ($archiveCode) is older than installed ($installedCode)."
+        }
+        return null
+    }
+
     fun installApk(context: Context, apkFile: File): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             Toast.makeText(context, context.getString(R.string.update_allow_install_toast), Toast.LENGTH_LONG).show()
@@ -234,12 +273,54 @@ object AppUpdater {
             context.startActivity(intent)
             return false
         }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val err = verifyApk(context, apkFile)
+        if (err != null) {
+            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+            return false
         }
-        context.startActivity(intent)
+        val appCtx = context.applicationContext
+        io.execute {
+            runCatching {
+                val installer = appCtx.packageManager.packageInstaller
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setAppPackageName(appCtx.packageName)
+                    setSize(apkFile.length())
+                }
+                val sessionId = installer.createSession(params)
+                val session = installer.openSession(sessionId)
+                try {
+                    session.openWrite("ridehelper.apk", 0L, apkFile.length()).use { out ->
+                        apkFile.inputStream().use { input ->
+                            input.copyTo(out, 64 * 1024)
+                        }
+                        session.fsync(out)
+                    }
+                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                    val callbackIntent = Intent(appCtx, UpdateReceiver::class.java)
+                        .setAction("${appCtx.packageName}.UPDATE_STATUS")
+                    val pi = PendingIntent.getBroadcast(appCtx, 7401, callbackIntent, flags)
+                    session.commit(pi.intentSender)
+                    session.close()
+                } catch (t: Throwable) {
+                    runCatching { session.abandon() }
+                    throw t
+                }
+            }.onFailure {
+                mainHandler.post {
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", apkFile)
+                        val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        appCtx.startActivity(fallbackIntent)
+                    }.onFailure { err2 ->
+                        Toast.makeText(appCtx, "Install failed: ${err2.localizedMessage}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
         return true
     }
 

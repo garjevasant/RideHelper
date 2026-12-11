@@ -456,5 +456,11 @@ class TurboRuntimeTest {
 
         org.junit.Assert.assertEquals(DeviceTuning.ROM_HYPEROS, DeviceTuning.detectRom("Xiaomi", "Redmi", "OS1.0", ""))
         org.junit.Assert.assertEquals(DeviceTuning.ROM_SAMSUNG, DeviceTuning.detectRom("samsung", "samsung", "", ""))
+
+        DuplicateDetector.clear()
+        val dk = DuplicateDetector.key("Uber", 250.0, 1.2, 5.0, "Kharadi, Pune", "Airport")
+        assertFalse(DuplicateDetector.isDuplicate(dk, 1000L, 30))
+        assertTrue(DuplicateDetector.isDuplicate(dk, 5000L, 30))
+        assertTrue(AddressEvidence.found("Kharadi Bypass, Pune", null, listOf("Pickup at Kharadi Bypass")))
     }
 }

@@ -641,14 +641,16 @@ object OutcomeText {
         "reach pickup", "i've arrived", "slide to arrive", "slide to start", "slide to complete",
         "ask for otp", "share otp", "verify otp", "customer otp", "4-digit otp", "4 digit otp",
         "cancel booking", "call rider", "cash collected", "rate customer", "rate rider",
+        "turn right", "turn left", "pickup zone", "please dont cancel", "please don't cancel",
         "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी",
         "ग्राहकाला कॉल", "पिकअप पर जाएं", "राइड शुरू", "यात्रा शुरू", "ग्राहक को कॉल",
-        "ग्राहक स्थान", "रद्द करा",
+        "ग्राहक स्थान", "रद्द करा", "डावीकडे वळा", "उजवीकडे वळा",
         "पिकअप पर पहुंचें", "पिकअपवर पोहोचा", "पहुंच गए", "पोहोचलो",
         "ओटीपी दर्ज करें", "ओटीपी टाका", "बुकिंग रद्द करें", "राइड रद्द करा"
     )
     private val ROUTE_WORDS = arrayOf(
-        "finding the best route", "finding best route", "best route for you"
+        "finding the best route", "finding best route", "best route for you",
+        "सर्वोत्तम मार्ग", "रस्ता शोधत"
     )
 
     fun isLost(text: String?): Boolean {
@@ -695,6 +697,12 @@ object OutcomeText {
         val lower = text.lowercase(Locale.ROOT)
         return ROUTE_WORDS.any { lower.contains(it) }
     }
+
+    fun buttonChangeIsProof(app: String, takenKey: String, key: String): Boolean =
+        app != "Ola" && key.isNotEmpty() && takenKey == key
+
+    fun placesAreProof(app: String, ageMs: Long): Boolean =
+        app != "Ola" || ageMs >= 2500L
 
     fun looksLikeOffer(lines: List<String>, acceptWords: Array<String>): Boolean {
         for (raw in lines) {
@@ -845,6 +853,7 @@ object DeclinePick {
                 GLYPHS.any { g -> n.text.trim().equals(g, true) || n.desc.trim().equals(g, true) } -> 2
                 beside && MINUS.any { m -> n.text.trim() == m || n.desc.trim() == m } -> 2
                 combined.isEmpty() && beside && n.clickable -> 3
+                combined.isEmpty() && beside -> 4
                 else -> continue
             }
             if (rank >= 2 && n.w > 120f * density) continue
@@ -1040,5 +1049,86 @@ object PlaceMatch {
             )
         }
         return sb.toString()
+    }
+}
+
+/** Multi-card concurrent offer deduplication keyed by app, fare, distances, and address prefixes. */
+object DuplicateDetector {
+    private val last = HashMap<String, Long>()
+
+    fun key(
+        app: String,
+        fare: Double,
+        pickupKm: Double,
+        tripKm: Double,
+        pickupAddr: String? = null,
+        dropAddr: String? = null
+    ): String {
+        fun head(s: String?) = s.orEmpty().let { if (it.length > 24) it.substring(0, 24) else it }
+        return "$app|${fare.toInt()}|$pickupKm|$tripKm|${head(pickupAddr)}|${head(dropAddr)}"
+    }
+
+    @Synchronized
+    fun isDuplicate(key: String, nowMs: Long, windowSec: Int = 30): Boolean {
+        val it = last.entries.iterator()
+        while (it.hasNext()) {
+            if (nowMs - it.next().value > 600_000L) it.remove()
+        }
+        if (windowSec <= 0) return false
+        val prev = last.put(key, nowMs)
+        return prev != null && (nowMs - prev) < windowSec * 1000L
+    }
+
+    @Synchronized
+    fun clear() {
+        last.clear()
+    }
+}
+
+/** Matches pickup/drop address phrases on post-card screens as secondary booking confirmation proof. */
+object AddressEvidence {
+    fun norm(value: String?): String {
+        if (value == null) return ""
+        val sb = StringBuilder(value.length)
+        var lastSpace = true
+        for (ch in value) {
+            if (ch.isLetterOrDigit()) {
+                sb.append(ch.lowercaseChar())
+                lastSpace = false
+            } else if (!lastSpace) {
+                sb.append(' ')
+                lastSpace = true
+            }
+        }
+        return sb.toString().trimEnd()
+    }
+
+    fun phrases(addr: String?): List<String> {
+        val out = ArrayList<String>(2)
+        if (addr == null) return out
+        val parts = addr.split(',')
+        if (parts.isEmpty()) return out
+        val first = norm(parts[0])
+        if (first.length >= 8) out.add(first)
+        if (parts.size >= 2) {
+            val pair = norm("${parts[0]} ${parts[1]}")
+            if (pair.length >= 14) out.add(pair)
+        }
+        return out
+    }
+
+    fun found(pickupAddr: String?, dropAddr: String?, lines: List<String>?): Boolean {
+        if (lines.isNullOrEmpty()) return false
+        val targets = ArrayList<String>(4).apply {
+            addAll(phrases(pickupAddr))
+            addAll(phrases(dropAddr))
+        }
+        if (targets.isEmpty()) return false
+        for (line in lines) {
+            val n = norm(line)
+            if (n.isEmpty()) continue
+            if (targets.any { n.contains(it) }) return true
+        }
+        return false
     }
 }

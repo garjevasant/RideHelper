@@ -195,6 +195,17 @@ object TurboRuntime {
         key = key * 31L + java.lang.Double.doubleToLongBits(displayedFarePerKm)
         key = key * 31L + pickupAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").hashCode().toLong()
         key = key * 31L + dropAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").hashCode().toLong()
+        val dupKey = DuplicateDetector.key(
+            appName(packageName),
+            fare,
+            pickupKm,
+            tripKm,
+            pickupAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " "),
+            dropAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        )
+        if (DuplicateDetector.isDuplicate(dupKey, now, (DUPLICATE_TRIP_WINDOW_MS / 1000L).toInt())) {
+            return false
+        }
         while (true) {
             val previousAt = lastTripAt.get()
             if (lastTripKey.get() == key && now - previousAt < DUPLICATE_TRIP_WINDOW_MS) return false
@@ -209,6 +220,7 @@ object TurboRuntime {
     fun clearTripClaim() {
         lastTripKey.set(0L)
         lastTripAt.set(0L)
+        DuplicateDetector.clear()
     }
 
     fun armPendingAcceptance(packageName: String, fare: Double, pickupKm: Double, farePerKm: Double, clickMs: Long,

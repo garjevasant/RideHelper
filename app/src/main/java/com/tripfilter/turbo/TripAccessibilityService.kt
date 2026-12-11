@@ -74,6 +74,9 @@ open class TripAccessibilityService : AccessibilityService() {
         @Volatile var lastTapX = 0
         @Volatile var lastTapY = 0
         @Volatile var lastTapBtn = ""
+        @Volatile var pickupAddr: String? = null
+        @Volatile var dropAddr: String? = null
+        @Volatile var uberMatched = false
 
         fun rememberTapped(rideId: Long, fare: Double, pickupKm: Double, tripKm: Double, speedMs: Long) {
             if (rideId <= 0L) return
@@ -116,6 +119,9 @@ open class TripAccessibilityService : AccessibilityService() {
             lastTapX = 0
             lastTapY = 0
             lastTapBtn = ""
+            pickupAddr = null
+            dropAddr = null
+            uberMatched = false
         }
     }
 
@@ -1138,6 +1144,9 @@ open class TripAccessibilityService : AccessibilityService() {
         st.fare = trip.fare
         st.pickupKm = trip.pickupKm
         st.tripKm = trip.tripKm
+        st.pickupAddr = trip.pickupAddr
+        st.dropAddr = trip.dropAddr
+        st.uberMatched = false
         st.sent = true
         st.sentAt = System.currentTimeMillis()
         st.lastTapAt = st.sentAt
@@ -2010,6 +2019,7 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         if (texts.any { OutcomeText.isPending(it) }) {
             st.takenKey = st.key
+            if (app == "Uber") st.uberMatched = true
             TurboRuntime.observeTrip(st.pkg, st.fare, true, "$app processing booking...")
         }
     }
@@ -2231,6 +2241,8 @@ open class TripAccessibilityService : AccessibilityService() {
         var stillPending = false
         var offerStillShowing = false
         var lostSeen = false
+        var matchingFareOnScreen = false
+        var addressMatched = false
         val acceptWords = TurboRuntime.effectiveKeywordsFor(pkg)
         for (root in roots) {
             val scan = scanRoot(root)
@@ -2246,14 +2258,32 @@ open class TripAccessibilityService : AccessibilityService() {
             }
             if (scan.texts.any { OutcomeText.isPending(it) }) {
                 stillPending = true
+                if (app == "Uber") st.uberMatched = true
+            }
+            if (AddressEvidence.found(st.pickupAddr, st.dropAddr, scan.texts)) {
+                addressMatched = true
             }
             val parsed = RideParser.parse(scan.texts, acceptWords)
+            if (parsed.fare > 0 && st.fare > 0 && parsed.fare.toInt() == st.fare.toInt() &&
+                (parsed.hasDistances || st.pickupKm < 0.0)
+            ) {
+                matchingFareOnScreen = true
+            }
             if (parsed.fare >= 0.0 && findAccept(root, scan, app, pkg, parsed.hasDistances) != null) {
                 offerStillShowing = true
             }
         }
         val fgPkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
-        if ((app == "Uber" && !uberTripAtStart && uberTripShowing(pkg)) || (!st.navAtStart && DriverApps.isNavApp(fgPkg))) {
+        val ageMs = System.currentTimeMillis() - st.sentAt
+        if ((app == "Uber" && !uberTripAtStart && uberTripShowing(pkg)) ||
+            (!st.navAtStart && DriverApps.isNavApp(fgPkg)) ||
+            (!offerStillShowing && !lostSeen && (
+                OutcomeText.buttonChangeIsProof(app, st.takenKey, st.key) ||
+                (app == "Uber" && st.uberMatched && ageMs > 1200L) ||
+                ((app == "Rapido" || app == "BharatTaxi") && matchingFareOnScreen && ageMs >= 600L) ||
+                (addressMatched && OutcomeText.placesAreProof(app, ageMs))
+            ))
+        ) {
             confirmActiveBooking(pkg)
             return
         }

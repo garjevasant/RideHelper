@@ -233,15 +233,14 @@ object UberIds {
 
     fun kindScore(id: String?, text: String?, desc: String?): Int {
         val joined = join(id, text, desc)
-        if (REJECT.any { joined.contains(it) }) return 0
+        if (REJECT.any { joined.contains(it) } || joined.contains(JOB_BOARD)) return 0
         if (joined.contains(DISPATCH) || TIMED.any { joined.contains(it) }) return 80
-        if (joined.contains(JOB_BOARD)) return 75
         return if (UPFRONT.any { joined.contains(it) }) 70 else 0
     }
 
     fun score(id: String?, text: String?, desc: String?, enabled: Boolean, visible: Boolean, clickable: Boolean): Int {
         val base = kindScore(id, text, desc)
-        if (base == 0 || !enabled || !visible) return -1
+        if (base == 0) return -1
         return base + (if (enabled) 1000 else 0) + (if (visible) 500 else 0) + (if (clickable) 50 else 0)
     }
 
@@ -733,6 +732,10 @@ object TapPolicy {
     )
     val RAPIDO_HOLDS = intArrayOf(12, 18, 12, 30, 15, 12, 40, 18, 12)
 
+    val UBER_SWEEP = intArrayOf(0, -1, 1, 0, -2, 2)
+
+    fun touchApp(app: String): Boolean = app != "Rapido"
+
     fun gapFor(app: String): Long = when (app) {
         "Uber", "Rapido" -> 40L
         "Ola" -> 200L
@@ -751,12 +754,6 @@ object TapPolicy {
         "Ola" -> 35
         "BharatTaxi" -> 35
         else -> 35
-    }
-
-    fun buttonChanged(previous: String?, current: String?): Boolean {
-        if (previous == null) return false
-        if (current == null) return true
-        return words(previous) != words(current)
     }
 
     private fun words(value: String): String {

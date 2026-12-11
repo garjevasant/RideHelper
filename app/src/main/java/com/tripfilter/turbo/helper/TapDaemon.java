@@ -22,8 +22,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Shared protocol helpers for TripFilter's local ADB shell TapDaemon. */
 final class HelperProto {
@@ -185,11 +187,21 @@ public final class TapDaemon {
     private static Object inputManager;
     private static volatile long realUntil;
     private static int refused;
+    private static int heroSkips;
     private static byte[] token;
     private static String path = "";
     private static int reported = 0;
-    private static final ScheduledExecutorService UP = Executors.newScheduledThreadPool(2);
-    private static final ExecutorService HERO = Executors.newSingleThreadExecutor();
+    private static final AtomicInteger THREAD_ID = new AtomicInteger();
+    private static final ThreadFactory URGENT_FACTORY = runnable -> {
+        Thread thread = new Thread(() -> {
+            urgent();
+            runnable.run();
+        }, "tf-tap-" + THREAD_ID.incrementAndGet());
+        thread.setDaemon(true);
+        return thread;
+    };
+    private static final ScheduledExecutorService UP = Executors.newScheduledThreadPool(2, URGENT_FACTORY);
+    private static final ExecutorService HERO = Executors.newSingleThreadExecutor(URGENT_FACTORY);
     private static int heroReported = 0;
     private static final AtomicBoolean HERO_BUSY = new AtomicBoolean();
     private static final Object CMD = new Object();
@@ -207,6 +219,7 @@ public final class TapDaemon {
             say("ERR setup");
             return;
         }
+        warmUp();
         say("READY via " + path);
         BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
         String line;
@@ -237,6 +250,7 @@ public final class TapDaemon {
         if (!setup()) {
             say("ERR setup: shell touch injection unavailable");
         }
+        warmUp();
 
         ServerSocket server = null;
         for (int attempt = 0; attempt < 25 && server == null; attempt++) {
@@ -270,6 +284,7 @@ public final class TapDaemon {
     }
 
     private static void handleClient(Socket socket) {
+        urgent();
         OutputStream out = null;
         try {
             socket.setTcpNoDelay(true);
@@ -314,15 +329,25 @@ public final class TapDaemon {
                 if ("H".equals(parts[0])) {
                     final float x = Float.parseFloat(parts[1]);
                     final float y = Float.parseFloat(parts[2]);
-                    if (SystemClock.uptimeMillis() < realUntil) return;
+                    long liftWaitMs = realUntil - SystemClock.uptimeMillis();
+                    if (liftWaitMs > 120L) {
+                        if (heroSkips++ < 5) say("WARN fast tap skipped: a held finger remains down for " + liftWaitMs + " ms");
+                        return;
+                    }
+                    if (liftWaitMs > 0L) Thread.sleep(liftWaitMs);
                     if (HERO_BUSY.compareAndSet(false, true)) {
-                        HERO.execute(() -> {
-                            try {
-                                heroTap(x, y);
-                            } finally {
-                                HERO_BUSY.set(false);
-                            }
-                        });
+                        try {
+                            HERO.execute(() -> {
+                                try {
+                                    heroTap(x, y);
+                                } finally {
+                                    HERO_BUSY.set(false);
+                                }
+                            });
+                        } catch (Throwable t) {
+                            HERO_BUSY.set(false);
+                            throw t;
+                        }
                     }
                     return;
                 }
@@ -403,10 +428,48 @@ public final class TapDaemon {
         }
     }
 
+    private static void warmUp() {
+        long started = SystemClock.uptimeMillis();
+        try {
+            touchDevice();
+            for (int i = 0; i < 3; i++) {
+                MotionEvent.PointerProperties pp = new MotionEvent.PointerProperties();
+                pp.id = 0;
+                pp.toolType = MotionEvent.TOOL_TYPE_FINGER;
+                MotionEvent.PointerCoords pc = new MotionEvent.PointerCoords();
+                pc.x = 1.0f;
+                pc.y = 1.0f;
+                pc.pressure = 1.0f;
+                pc.size = 1.0f;
+                long now = SystemClock.uptimeMillis();
+                MotionEvent.obtain(
+                    now, now, MotionEvent.ACTION_DOWN, 1,
+                    new MotionEvent.PointerProperties[]{pp},
+                    new MotionEvent.PointerCoords[]{pc},
+                    0, 0, 1.0f, 1.0f, touchDevice(), 0, InputDevice.SOURCE_TOUCHSCREEN, 0
+                ).recycle();
+            }
+            if (inject != null) inject.setAccessible(true);
+        } catch (Throwable t) {
+            say("WARN touch warm-up: " + t);
+        }
+        say("OK ready for first touch in " + (SystemClock.uptimeMillis() - started) + " ms");
+    }
+
+    private static void urgent() {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);
+        } catch (Throwable ignored) {}
+    }
+
     private static void touch(final float x, final float y, final long holdMs) {
         long deadline = SystemClock.uptimeMillis() + 40L;
         while (HERO_BUSY.get() && SystemClock.uptimeMillis() < deadline) {
             try { Thread.sleep(1L); } catch (InterruptedException ignored) {}
+        }
+        long liftWaitMs = realUntil - SystemClock.uptimeMillis();
+        if (liftWaitMs > 0L && liftWaitMs <= 410L) {
+            try { Thread.sleep(liftWaitMs); } catch (InterruptedException ignored) {}
         }
         realUntil = SystemClock.uptimeMillis() + holdMs + 5L;
         final long downTime = SystemClock.uptimeMillis();
@@ -438,6 +501,7 @@ public final class TapDaemon {
                 }
             }
         } catch (Throwable ignored) {}
+        say("touch device id " + devId);
         return devId;
     }
 
@@ -493,7 +557,10 @@ public final class TapDaemon {
         heroFails++;
         if (heroFails >= 2) {
             heroOffUntil = SystemClock.uptimeMillis() + 60_000L;
+            say("WARN fast tap refused twice; using normal touch for 60 s");
             heroFails = 0;
+        } else {
+            say("ERR fast tap refused; using normal touch fallback");
         }
         HERO_BUSY.set(false);
         touch(x, y, 20L);

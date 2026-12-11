@@ -150,6 +150,20 @@ class TurboRuntimeTest {
     }
 
     @Test
+    fun offerLabelChangesOnlyIndicateProgressForRecognizedStates() {
+        assertFalse(OutcomeText.isPending("Accept in 1"))
+        assertTrue(OutcomeText.isPending("Accepting..."))
+        assertTrue(OutcomeText.isPostAccept("Ride accepted"))
+    }
+
+    @Test
+    fun uberButtonScoringExcludesJobBoardAndRejectControls() {
+        assertTrue(UberIds.kindScore("com.uber:id/dispatch_accept_tap", "Match", "") > 0)
+        assertTrue(UberIds.kindScore("com.uber:id/job_board_offer_accept_tap", "Accept", "") == 0)
+        assertTrue(UberIds.kindScore("com.uber:id/dispatch_reject_tap", "Accept", "") == 0)
+    }
+
+    @Test
     fun rideParserHandlesSplitTokensRatePerKmAndDevanagari() {
         val lines = listOf("OLA Auto", "₹", "194", "₹20/km", "१.१ किमी", "9.7 km", "ACCEPT")
         val trip = RideParser.parse(lines)
@@ -236,7 +250,8 @@ class TurboRuntimeTest {
         val rejectScore = UberIds.score("com.ubercab.driver:id/dispatch_reject_tap", "Decline", "", true, true, true)
         assertTrue(acceptScore > 0)
         assertTrue(rejectScore < 0)
-        assertTrue(UberIds.score("com.ubercab.driver:id/dispatch_accept_tap", "Match", "", false, true, true) < 0)
+        val disabledScore = UberIds.score("com.ubercab.driver:id/dispatch_accept_tap", "Match", "", false, true, true)
+        assertTrue(disabledScore > 0 && acceptScore > disabledScore)
     }
 
     @Test

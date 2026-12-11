@@ -6,7 +6,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import java.util.Locale
 
-/** Speaks a clear voice announcement when a ride is confirmed/accepted (mutes during active calls). */
+/** Speaks ride confirmations and manual-action prompts, muted during active calls. */
 class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInitListener {
     private val appContext = context.applicationContext
     private var tts: TextToSpeech? = null
@@ -14,6 +14,8 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
     @Volatile private var pending: String? = null
     @Volatile private var lastAnnouncedKey = ""
     @Volatile private var lastAnnouncedAt = 0L
+    @Volatile private var lastManualPromptApp = ""
+    @Volatile private var lastManualPromptAt = 0L
 
     init {
         runCatching { tts = TextToSpeech(appContext, this) }
@@ -40,8 +42,8 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
             if (bestVoice != null) {
                 engine.voice = bestVoice
             }
-            engine.setPitch(1.12f)
-            engine.setSpeechRate(0.98f)
+            engine.setPitch(1.2f)
+            engine.setSpeechRate(0.95f)
             ready = true
             pending?.let { text ->
                 pending = null
@@ -73,6 +75,16 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
             "Trip confirmed! $appLabel"
         }
         say(msg)
+    }
+
+    fun announceManualAccept(appLabel: String) {
+        if (isOnPhoneCall()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val key = appLabel.lowercase(Locale.ROOT)
+        if (key == lastManualPromptApp && now - lastManualPromptAt < 15_000L) return
+        lastManualPromptApp = key
+        lastManualPromptAt = now
+        say("$appLabel ride. Tap accept now")
     }
 
     fun say(text: String) {

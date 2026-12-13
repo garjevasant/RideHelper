@@ -305,21 +305,219 @@ object AdminExport {
         }
     }
 
+    /** Builds a vCard 3.0 (.vcf) contact file so all registered drivers import into Phone Contacts & WhatsApp in one tap. */
+    fun usersVcard(users: List<RegisteredUser>): String = buildString {
+        val seenMobiles = HashSet<String>()
+        users.forEach { u ->
+            val mobile10 = AuthValidator.normalizeMobile10(u.mobile)
+            if (mobile10.length != 10 || !seenMobiles.add(mobile10)) return@forEach
+            val baseName = u.username.trim().ifBlank { u.email.substringBefore('@') }
+                .replace("\r", " ").replace("\n", " ").trim()
+            val vehicleSuffix = u.vehicleNo.trim().takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            val fullName = "RH - $baseName$vehicleSuffix"
+            appendLine("BEGIN:VCARD")
+            appendLine("VERSION:3.0")
+            appendLine("N:;$fullName;;;")
+            appendLine("FN:$fullName")
+            appendLine("TEL;TYPE=CELL:+91$mobile10")
+            appendLine("NOTE:RideHelper ${u.email}")
+            appendLine("END:VCARD")
+        }
+    }
+
     fun bookingsCsv(rows: List<Booking>, resolver: (String) -> String): String = buildString {
-        appendLine(AdminFormat.csv("Date", "Time", "Driver", "Email", "App", "Fare", "Pickup", "Drop", "Pickup Km", "Trip Km"))
+        appendLine(AdminFormat.csv("Date", "Time", "Driver", "Email", "App", "Fare", "Pickup", "Drop", "Pickup Km", "Trip Km", "Booking ID", "Status"))
         rows.forEach { r ->
             appendLine(
                 AdminFormat.csv(
                     if (r.bookedAt > 0L) AdminFormat.date(r.bookedAt) else "",
                     if (r.bookedAt > 0L) AdminFormat.time(r.bookedAt) else "",
-                    resolver(r.driverEmail), r.driverEmail, r.app,
+                    resolver(r.driverEmail), r.driverEmail, AdminAnalytics.canonicalApp(r.app),
                     String.format(Locale.US, "%.2f", r.fare),
                     r.pickupAddr,
                     r.dropAddr,
                     if (r.pickupKm >= 0.0) String.format(Locale.US, "%.1f", r.pickupKm) else "",
-                    if (r.tripKm >= 0.0) String.format(Locale.US, "%.1f", r.tripKm) else ""
+                    if (r.tripKm >= 0.0) String.format(Locale.US, "%.1f", r.tripKm) else "",
+                    r.id,
+                    AdminBookingsHelper.resolveStatus(r).label
                 )
             )
         }
+    }
+
+    /** Generates SpreadsheetML (.xls) XML so Excel/Sheets open filtered bookings with formatted columns. */
+    fun bookingsExcelXml(rows: List<Booking>, resolver: (String) -> String): String = buildString {
+        fun esc(s: String): String = buildString(s.length) {
+            s.forEach { ch ->
+                when (ch) {
+                    '&' -> append("&amp;")
+                    '<' -> append("&lt;")
+                    '>' -> append("&gt;")
+                    '"' -> append("&quot;")
+                    '\'' -> append("&apos;")
+                    else -> append(ch)
+                }
+            }
+        }
+        fun strCell(v: String, styleId: String? = null): String {
+            val sAttr = if (styleId != null) " ss:StyleID=\"$styleId\"" else ""
+            return "<Cell$sAttr><Data ss:Type=\"String\">${esc(v)}</Data></Cell>"
+        }
+        fun numCell(v: Double): String = "<Cell><Data ss:Type=\"Number\">${String.format(Locale.US, "%.2f", v)}</Data></Cell>"
+
+        appendLine("<?xml version=\"1.0\"?>")
+        appendLine("<?mso-application progid=\"Excel.Sheet\"?>")
+        appendLine("<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">")
+        appendLine("  <Styles><Style ss:ID=\"hdr\"><Font ss:Bold=\"1\" ss:Color=\"#FFFFFF\"/><Interior ss:Color=\"#0F295C\" ss:Pattern=\"Solid\"/></Style></Styles>")
+        appendLine("  <Worksheet ss:Name=\"Bookings\">")
+        appendLine("    <Table>")
+        append("      <Row>")
+        listOf("Booking ID", "Date", "Time", "Driver", "Email", "App", "Status", "Fare (INR)", "Pickup", "Drop", "Pickup Km", "Trip Km")
+            .forEach { append(strCell(it, "hdr")) }
+        appendLine("</Row>")
+        rows.forEach { r ->
+            append("      <Row>")
+            append(strCell(r.id))
+            append(strCell(if (r.bookedAt > 0L) AdminFormat.date(r.bookedAt) else ""))
+            append(strCell(if (r.bookedAt > 0L) AdminFormat.time(r.bookedAt) else ""))
+            append(strCell(resolver(r.driverEmail)))
+            append(strCell(r.driverEmail))
+            append(strCell(AdminAnalytics.canonicalApp(r.app)))
+            append(strCell(AdminBookingsHelper.resolveStatus(r).label))
+            append(numCell(r.fare))
+            append(strCell(r.pickupAddr))
+            append(strCell(r.dropAddr))
+            if (r.pickupKm >= 0.0) append(numCell(r.pickupKm)) else append(strCell(""))
+            if (r.tripKm >= 0.0) append(numCell(r.tripKm)) else append(strCell(""))
+            appendLine("</Row>")
+        }
+        appendLine("    </Table>")
+        appendLine("  </Worksheet>")
+        appendLine("</Workbook>")
+    }
+}
+
+enum class BookingSort(val label: String) {
+    LATEST("Latest Booking"),
+    HIGHEST_FARE("Highest Fare")
+}
+
+enum class BookingDateFilter(val label: String) {
+    TODAY("Today"),
+    YESTERDAY("Yesterday"),
+    WEEK("7 days"),
+    MONTH("This month"),
+    CUSTOM("Custom Date"),
+    ALL("All time")
+}
+
+enum class BookingStatus(val label: String) {
+    CONFIRMED("Confirmed"),
+    COMPLETED("Completed"),
+    PENDING("Pending"),
+    CANCELLED("Cancelled")
+}
+
+data class BookingFilterCriteria(
+    val dateFilter: BookingDateFilter = BookingDateFilter.TODAY,
+    val customDayStartMs: Long = 0L,
+    val appFilter: String = "",
+    val sort: BookingSort = BookingSort.LATEST,
+    val query: String = ""
+)
+
+data class BookingMetrics(
+    val totalBookings: Int,
+    val totalEarnings: Double,
+    val completedCount: Int,
+    val cancelledCount: Int
+)
+
+object AdminBookingsHelper {
+    val SUPPORTED_PLATFORMS = listOf("Ola", "Uber", "Rapido", "BharatTaxi")
+
+    fun resolveStatus(booking: Booking): BookingStatus = when {
+        booking.bookedAt <= 0L -> BookingStatus.PENDING
+        booking.fare < 0.0 -> BookingStatus.CANCELLED
+        else -> BookingStatus.CONFIRMED
+    }
+
+    fun shortBookingId(id: String): String {
+        val clean = id.trim()
+        return if (clean.length <= 8) clean.uppercase(Locale.US)
+        else "#${clean.take(6).uppercase(Locale.US)}"
+    }
+
+    fun matchesDateFilter(bookedAt: Long, dateFilter: BookingDateFilter, customDayStartMs: Long, nowMs: Long): Boolean {
+        val today = AdminTime.dayStart(nowMs)
+        val tomorrow = AdminTime.addDays(today, 1)
+        return when (dateFilter) {
+            BookingDateFilter.TODAY -> bookedAt in today until tomorrow
+            BookingDateFilter.YESTERDAY -> bookedAt in AdminTime.addDays(today, -1) until today
+            BookingDateFilter.WEEK -> bookedAt in AdminTime.addDays(today, -6) until tomorrow
+            BookingDateFilter.MONTH -> bookedAt in AdminTime.monthStart(nowMs) until tomorrow
+            BookingDateFilter.CUSTOM -> {
+                if (customDayStartMs <= 0L) true
+                else {
+                    val start = AdminTime.dayStart(customDayStartMs)
+                    val end = AdminTime.addDays(start, 1)
+                    bookedAt in start until end
+                }
+            }
+            BookingDateFilter.ALL -> true
+        }
+    }
+
+    fun filterAndSort(
+        bookings: List<Booking>,
+        criteria: BookingFilterCriteria,
+        resolver: (String) -> String,
+        nowMs: Long
+    ): List<Booking> {
+        val q = criteria.query.trim()
+        val appWanted = criteria.appFilter.trim()
+        val filtered = bookings.filter { b ->
+            matchesDateFilter(b.bookedAt, criteria.dateFilter, criteria.customDayStartMs, nowMs)
+        }.filter { b ->
+            appWanted.isEmpty() || AdminAnalytics.canonicalApp(b.app).equals(appWanted, ignoreCase = true)
+        }.filter { b ->
+            q.isEmpty() ||
+                resolver(b.driverEmail).contains(q, ignoreCase = true) ||
+                b.driverEmail.contains(q, ignoreCase = true) ||
+                b.id.contains(q, ignoreCase = true) ||
+                shortBookingId(b.id).contains(q, ignoreCase = true) ||
+                AdminAnalytics.canonicalApp(b.app).contains(q, ignoreCase = true) ||
+                b.app.contains(q, ignoreCase = true) ||
+                b.pickupAddr.contains(q, ignoreCase = true) ||
+                b.dropAddr.contains(q, ignoreCase = true)
+        }
+        return when (criteria.sort) {
+            BookingSort.LATEST -> filtered.sortedByDescending { it.bookedAt }
+            BookingSort.HIGHEST_FARE -> filtered.sortedWith(
+                compareByDescending<Booking> { AdminAnalytics.fare(it) }.thenByDescending { it.bookedAt }
+            )
+        }
+    }
+
+    fun computeMetrics(rows: List<Booking>): BookingMetrics {
+        var earnings = 0.0
+        var completed = 0
+        var cancelled = 0
+        rows.forEach { b ->
+            when (resolveStatus(b)) {
+                BookingStatus.CONFIRMED, BookingStatus.COMPLETED -> {
+                    completed++
+                    earnings += AdminAnalytics.fare(b)
+                }
+                BookingStatus.CANCELLED -> cancelled++
+                BookingStatus.PENDING -> earnings += AdminAnalytics.fare(b)
+            }
+        }
+        return BookingMetrics(
+            totalBookings = rows.size,
+            totalEarnings = earnings,
+            completedCount = completed,
+            cancelledCount = cancelled
+        )
     }
 }

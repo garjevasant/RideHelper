@@ -1,7 +1,14 @@
 package com.vasant.cab
 
+import android.animation.ValueAnimator
+import android.graphics.Color
 import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -94,10 +101,12 @@ class AdminUserAdapter(
 // ─────────────────────────────────────────────────────────────
 sealed class BookingRow {
     data class Header(val label: String, val rides: Int, val total: Double) : BookingRow()
-    data class Item(val booking: Booking, val driver: String) : BookingRow()
+    data class Item(val booking: Booking, val driver: String, val photoUrl: String = "") : BookingRow()
 }
 
-class AdminBookingAdapter : ListAdapter<BookingRow, RecyclerView.ViewHolder>(DIFF) {
+class AdminBookingAdapter(
+    private val onBookingClick: ((Booking, String) -> Unit)? = null
+) : ListAdapter<BookingRow, RecyclerView.ViewHolder>(DIFF) {
 
     private class HeaderHolder(val b: ItemAdminHeaderBinding) : RecyclerView.ViewHolder(b.root)
     private class ItemHolder(val b: ItemAdminBookingBinding) : RecyclerView.ViewHolder(b.root)
@@ -110,59 +119,108 @@ class AdminBookingAdapter : ListAdapter<BookingRow, RecyclerView.ViewHolder>(DIF
         else ItemHolder(ItemAdminBookingBinding.inflate(inflater, parent, false))
     }
 
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        holder.itemView.animate().cancel()
+        holder.itemView.alpha = 1f
+        holder.itemView.translationY = 0f
+        super.onViewRecycled(holder)
+    }
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val row = getItem(position)) {
             is BookingRow.Header -> (holder as HeaderHolder).b.apply {
-                headerLabel.text = "${row.label}  ·  ${AdminFormat.plural(row.rides, "ride")}"
+                headerLabel.text = "📅  ${row.label}  ·  ${AdminFormat.plural(row.rides, "ride")}"
                 headerTotal.text = AdminFormat.money(row.total)
             }
             is BookingRow.Item -> (holder as ItemHolder).b.apply {
                 val ctx = root.context
                 val booking = row.booking
+                val status = AdminBookingsHelper.resolveStatus(booking)
+
+                bookingDriverAvatar.text = AdminFormat.initial(row.driver)
+                bookingDriverAvatar.styleAvatar(Color.parseColor("#38BDF8"))
+                AdminAvatarLoader.load(row.photoUrl, bookingDriverPhoto)
+
+                bookingDriver.text = row.driver
+                bookingTime.text = if (booking.bookedAt > 0L) {
+                    "🕒  ${AdminFormat.time(booking.bookedAt)}"
+                } else {
+                    "🕒  Time unavailable"
+                }
+
+                val (statusLabel, statusColor) = when (status) {
+                    BookingStatus.CONFIRMED -> "✓ Confirmed" to Color.parseColor("#4ADE80")
+                    BookingStatus.COMPLETED -> "✓ Completed" to Color.parseColor("#4ADE80")
+                    BookingStatus.CANCELLED -> "✕ Cancelled" to Color.parseColor("#EF4444")
+                    BookingStatus.PENDING -> "⏳ Pending" to Color.parseColor("#FACC15")
+                }
+                bookingStatusPill.text = statusLabel
+                bookingStatusPill.stylePill(statusColor, radiusDp = 14)
+
                 bookingFare.text = AdminFormat.money(booking.fare)
+                bookingFare.setTextColor(
+                    when (status) {
+                        BookingStatus.CANCELLED -> Color.parseColor("#FCA5A5")
+                        BookingStatus.PENDING -> Color.parseColor("#FDE047")
+                        else -> Color.parseColor("#5CF29B")
+                    }
+                )
+
                 val assetFile = AdminAssetIcons.assetFileFor(booking.app)
                 val appBmp = assetFile?.let { AdminAssetIcons.get(ctx, it) }
                 if (appBmp != null) {
                     bookingAppIcon.setImageBitmap(appBmp)
-                    bookingAppIcon.visibility = android.view.View.VISIBLE
-                    bookingApp.visibility = android.view.View.GONE
+                    bookingAppIcon.visibility = View.VISIBLE
+                    bookingApp.visibility = View.GONE
                 } else {
-                    bookingAppIcon.visibility = android.view.View.GONE
-                    bookingApp.visibility = android.view.View.VISIBLE
+                    bookingAppIcon.visibility = View.GONE
+                    bookingApp.visibility = View.VISIBLE
                     bookingApp.text = AdminAnalytics.canonicalApp(booking.app)
                     bookingApp.stylePill(AdminPalette.forApp(booking.app))
                 }
-                bookingDriver.text = row.driver
-                bookingTime.text = if (booking.bookedAt > 0L) "Confirmed at ${AdminFormat.time(booking.bookedAt)}"
-                else "Confirmed · time unavailable"
-                bookingFare.setTextColor(ctx.color(R.color.adm_green))
-                bookingFare.setTypeface(bookingFare.typeface, Typeface.BOLD)
 
-                val pAddr = booking.pickupAddr.trim()
-                val dAddr = booking.dropAddr.trim()
-                val hasRoute = pAddr.isNotEmpty() || dAddr.isNotEmpty() || booking.pickupKm >= 0.0 || booking.tripKm >= 0.0
-                if (hasRoute) {
-                    bookingRouteBox.visibility = android.view.View.VISIBLE
-                    bookingPickup.text = "🟢 Pickup: ${pAddr.ifEmpty { "Not captured" }}"
-                    bookingDrop.text = "🔴 Drop: ${dAddr.ifEmpty { "Not captured" }}"
-                    val distParts = ArrayList<String>(2)
-                    if (booking.pickupKm >= 0.0) {
-                        distParts.add("${String.format(java.util.Locale.US, "%.1f", booking.pickupKm)} km pickup")
-                    }
-                    if (booking.tripKm >= 0.0) {
-                        distParts.add("${String.format(java.util.Locale.US, "%.1f", booking.tripKm)} km trip")
-                    }
-                    if (distParts.isNotEmpty()) {
-                        bookingDistanceMeta.visibility = android.view.View.VISIBLE
-                        bookingDistanceMeta.text = "📍 ${distParts.joinToString(" · ")}"
-                    } else {
-                        bookingDistanceMeta.visibility = android.view.View.GONE
-                    }
+                val pAddr = booking.pickupAddr.trim().ifEmpty { "Address not captured" }
+                val dAddr = booking.dropAddr.trim().ifEmpty { "Address not captured" }
+                bookingPickup.text = coloredLabel("Pickup:", Color.parseColor("#4ADE80"), pAddr)
+                bookingDrop.text = coloredLabel("Drop:", Color.parseColor("#F87171"), dAddr)
+
+                val distParts = ArrayList<String>(2)
+                if (booking.pickupKm >= 0.0) {
+                    distParts.add("${String.format(java.util.Locale.US, "%.1f", booking.pickupKm)} km pickup")
+                }
+                if (booking.tripKm >= 0.0) {
+                    distParts.add("${String.format(java.util.Locale.US, "%.1f", booking.tripKm)} km trip")
+                }
+                bookingDistanceMeta.text = if (distParts.isNotEmpty()) {
+                    "🛣  ${distParts.joinToString("  ·  ")}"
                 } else {
-                    bookingRouteBox.visibility = android.view.View.GONE
+                    "🚕  ${AdminAnalytics.canonicalApp(booking.app)} Ride"
+                }
+
+                val clickAction = View.OnClickListener { onBookingClick?.invoke(booking, row.driver) }
+                root.setOnClickListener(clickAction)
+                bookingDetailsButton.setOnClickListener(clickAction)
+
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    holder.itemView.animate().cancel()
+                    holder.itemView.alpha = 0f
+                    holder.itemView.translationY = 16f
+                    holder.itemView.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(180L)
+                        .setStartDelay((position.coerceAtMost(5) * 18L))
+                        .start()
                 }
             }
         }
+    }
+
+    private fun coloredLabel(prefix: String, prefixColor: Int, value: String): CharSequence {
+        val sb = SpannableStringBuilder("$prefix $value")
+        sb.setSpan(ForegroundColorSpan(prefixColor), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(StyleSpan(Typeface.BOLD), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
     }
 
     companion object {

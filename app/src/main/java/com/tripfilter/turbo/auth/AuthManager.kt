@@ -149,7 +149,25 @@ object AuthSession {
 
     fun photoUrl(context: Context): String = prefs(context).getString("photo_url", "").orEmpty()
 
-    fun renewalAt(context: Context): Long = prefs(context).getLong("pro_renewal_at", 0L)
+    fun saveReferralBonusUntil(context: Context, bonusUntil: Long) {
+        prefs(context).edit().putLong("referral_bonus_until", bonusUntil.coerceAtLeast(0L)).apply()
+    }
+
+    fun referralBonusUntil(context: Context): Long = prefs(context).getLong("referral_bonus_until", 0L)
+
+    fun saveReferralCode(context: Context, code: String) {
+        val clean = ReferralRepo.normalizeCode(code)
+        if (clean.isNotBlank()) {
+            prefs(context).edit().putString("referral_code", clean).apply()
+        }
+    }
+
+    fun referralCode(context: Context): String = prefs(context).getString("referral_code", "").orEmpty()
+
+    fun firestoreRenewalAt(context: Context): Long = prefs(context).getLong("pro_renewal_at", 0L)
+
+    fun renewalAt(context: Context): Long =
+        maxOf(prefs(context).getLong("pro_renewal_at", 0L), prefs(context).getLong("referral_bonus_until", 0L))
 
     fun hasPro(context: Context, now: Long = TrustedClock.nowMs(context)): Boolean =
         isSuperAdmin(context) || renewalAt(context) > now
@@ -432,7 +450,7 @@ object FirebaseUserRepo {
         return try {
             val code = conn.responseCode
             if (code in 200..299 || code == 404) null else parseFirestoreError(code, readBody(conn.errorStream))
-        } catch (t: Throwable) { "Network error: ${t.message ?: t.javaClass.simpleName}" }
+        } catch (t: Throwable) { readableNetworkFailure(t) }
         finally { conn.disconnect() }
     }
 
@@ -455,7 +473,7 @@ object FirebaseUserRepo {
                     runCatching { parseDoc(doc.toString(), email) }.getOrNull()
                 }.sortedBy { it.email })
             }
-        } catch (t: Throwable) { Result.failure(t) } finally { conn.disconnect() }
+        } catch (t: Throwable) { Result.failure(IllegalStateException(readableNetworkFailure(t), t)) } finally { conn.disconnect() }
     }
 
     fun setSubscription(idToken: String, actingEmail: String, targetEmail: String, startAt: Long, renewalAt: Long): String? {
@@ -618,7 +636,7 @@ object FirebaseUserRepo {
                     f.optJSONObject("minAppVersion")?.optString("stringValue", "").orEmpty()
                 ))
             }
-        } catch (t: Throwable) { Result.failure(t) } finally { conn.disconnect() }
+        } catch (t: Throwable) { Result.failure(IllegalStateException(readableNetworkFailure(t), t)) } finally { conn.disconnect() }
     }
 
     fun setSpeedConfig(idToken: String, actingEmail: String, cfg: com.vasant.cab.RemoteSpeedConfig): String? {
@@ -681,7 +699,7 @@ object FirebaseUserRepo {
                     )
                 }
             }
-        } catch (t: Throwable) { Result.failure(t) } finally { conn.disconnect() }
+        } catch (t: Throwable) { Result.failure(IllegalStateException(readableNetworkFailure(t), t)) } finally { conn.disconnect() }
     }
 
     /** Upload confirmed ride booking details (app, fare, confirmation time, and optional route info) to Firestore. */
@@ -885,7 +903,7 @@ object FirebaseUserRepo {
                 if (pageToken.isBlank()) break
             }
             Result.success(all.sortedByDescending { it.bookedAt })
-        } catch (t: Throwable) { Result.failure(t) }
+        } catch (t: Throwable) { Result.failure(IllegalStateException(readableNetworkFailure(t), t)) }
     }
 
     fun deleteBooking(idToken: String, actingEmail: String, bookingId: String): String? {
@@ -898,7 +916,7 @@ object FirebaseUserRepo {
         return try {
             val code = conn.responseCode
             if (code in 200..299 || code == 404) null else parseFirestoreError(code, readBody(conn.errorStream))
-        } catch (t: Throwable) { "Network error: ${t.message ?: t.javaClass.simpleName}" }
+        } catch (t: Throwable) { readableNetworkFailure(t) }
         finally { conn.disconnect() }
     }
 
@@ -971,7 +989,7 @@ object FirebaseUserRepo {
                 else -> Result.failure(IllegalStateException(parseFirestoreError(code, body)))
             }
         } catch (t: Throwable) {
-            Result.failure(t)
+            Result.failure(IllegalStateException(readableNetworkFailure(t), t))
         } finally {
             conn.disconnect()
         }
@@ -998,7 +1016,7 @@ object FirebaseUserRepo {
                 Result.success(list)
             }
         } catch (t: Throwable) {
-            Result.failure(t)
+            Result.failure(IllegalStateException(readableNetworkFailure(t), t))
         } finally {
             conn.disconnect()
         }
@@ -1059,7 +1077,7 @@ object FirebaseUserRepo {
             conn.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
             val code = conn.responseCode
             if (code in 200..299) null else parseFirestoreError(code, readBody(conn.errorStream))
-        } catch (t: Throwable) { "Network error: ${t.message ?: t.javaClass.simpleName}" }
+        } catch (t: Throwable) { readableNetworkFailure(t) }
         finally { conn.disconnect() }
     }
 
@@ -1083,7 +1101,7 @@ object FirebaseUserRepo {
                 else -> FetchResult(error = parseFirestoreError(code, body))
             }
         } catch (t: Throwable) {
-            FetchResult(error = "Network error: ${t.message ?: t.javaClass.simpleName}")
+            FetchResult(error = readableNetworkFailure(t))
         } finally {
             conn.disconnect()
         }
@@ -1140,9 +1158,18 @@ object FirebaseUserRepo {
                 parseFirestoreError(code, readBody(conn.errorStream))
             }
         } catch (t: Throwable) {
-            "Network error: ${t.message ?: t.javaClass.simpleName}"
+            readableNetworkFailure(t)
         } finally {
             conn.disconnect()
+        }
+    }
+
+    private fun readableNetworkFailure(t: Throwable): String {
+        val raw = t.message.orEmpty()
+        return if (ConnectivityMonitor.isNetworkThrowable(t) || ConnectivityMonitor.isTechnicalNetworkMessage(raw)) {
+            "No internet connection. Please check Mobile Data or Wi-Fi and try again."
+        } else {
+            "Connection error. Please try again."
         }
     }
 

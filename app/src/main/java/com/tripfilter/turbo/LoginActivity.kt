@@ -33,6 +33,7 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var b: ActivityLoginBinding
     private lateinit var googleClient: GoogleSignInClient
     private val io = Executors.newSingleThreadExecutor()
+    private var connectivitySession: ConnectivityMonitor.Session? = null
 
     private val googleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
@@ -50,7 +51,10 @@ class LoginActivity : AppCompatActivity() {
             val msg = when (e.statusCode) {
                 12501 -> "Sign-in cancelled."
                 10 -> "Google Sign-In SHA-1 config mismatch (code 10)."
-                7 -> "Network error. Please check internet connection."
+                7 -> {
+                    connectivitySession?.notifyNetworkFailure()
+                    ConnectivityMonitor.friendlyNetworkError(this)
+                }
                 else -> "Google Login failed (${e.statusCode})."
             }
             setLoading(false, msg)
@@ -65,6 +69,11 @@ class LoginActivity : AppCompatActivity() {
         }
         b = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(b.root)
+        connectivitySession = ConnectivityMonitor.Session(this) {
+            if (::b.isInitialized && b.loginStatusPill.visibility == View.VISIBLE) {
+                b.loginStatusPill.visibility = View.GONE
+            }
+        }
         b.loginAppVersionText.text = appVersionLabel()
         LoginUiEffects.playEntrance(b)
         LoginUiEffects.pressable(b.googleLoginButton)
@@ -133,6 +142,22 @@ class LoginActivity : AppCompatActivity() {
         StartupPermissions.requestOnFirstLaunch(this)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::b.isInitialized) connectivitySession?.start()
+    }
+
+    override fun onPause() {
+        connectivitySession?.stop()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        connectivitySession?.stop()
+        io.shutdown()
+        super.onDestroy()
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         StartupPermissions.onRequestPermissionsResult(this, requestCode)
@@ -159,6 +184,13 @@ class LoginActivity : AppCompatActivity() {
                             currentDeviceId = devId
                         )
                         if (outcome is LoginOutcome.Success) {
+                            val refProfile = runCatching {
+                                ReferralRepo.ensureUserProfile(outcome.user.email, outcome.user.username).getOrNull()
+                            }.getOrNull()
+                            if (refProfile != null) {
+                                AuthSession.saveReferralBonusUntil(this, refProfile.welcomeBonusUntil)
+                                AuthSession.saveReferralCode(this, refProfile.code)
+                            }
                             val currentVer = runCatching {
                                 packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
                             }.getOrDefault("")
@@ -172,7 +204,8 @@ class LoginActivity : AppCompatActivity() {
             }
             .addOnFailureListener { err ->
                 signOutClients()
-                setLoading(false, "Firebase login failed: ${err.localizedMessage ?: err.javaClass.simpleName}")
+                connectivitySession?.notifyNetworkFailure()
+                setLoading(false, ConnectivityMonitor.friendlyNetworkError(this, err))
             }
     }
 
@@ -230,7 +263,8 @@ class LoginActivity : AppCompatActivity() {
 
             is LoginOutcome.Error -> {
                 signOutClients()
-                setLoading(false, outcome.message)
+                connectivitySession?.notifyNetworkFailure()
+                setLoading(false, ConnectivityMonitor.friendlyNetworkError(this, rawMessage = outcome.message))
             }
         }
     }

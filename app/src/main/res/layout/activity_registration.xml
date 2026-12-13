@@ -116,6 +116,23 @@
                     android:textColor="@color/turbo_text" />
             </com.google.android.material.textfield.TextInputLayout>
 
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:hint="@string/reg_hint_referral"
+                app:boxBackgroundMode="outline"
+                app:boxStrokeColor="@color/turbo_accent"
+                app:hintTextColor="@color/turbo_text_dim">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/registrationReferralCode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textCapCharacters"
+                    android:maxLength="6"
+                    android:textColor="@color/turbo_text" />
+            </com.google.android.material.textfield.TextInputLayout>
+
             <LinearLayout
                 android:id="@+id/registrationStatusCard"
                 android:layout_width="match_parent"

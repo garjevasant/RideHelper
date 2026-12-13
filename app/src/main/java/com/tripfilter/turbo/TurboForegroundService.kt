@@ -97,8 +97,13 @@ open class TurboForegroundService : Service() {
                     if (outcome is LoginOutcome.Success) {
                         val prevRenewal = AuthSession.renewalAt(this)
                         val hadPro = AuthSession.hasPro(this)
+                        val refProfile = ReferralRepo.fetchUserProfile(outcome.user.email).getOrNull()
+                        if (refProfile != null) {
+                            AuthSession.saveReferralBonusUntil(this, refProfile.welcomeBonusUntil)
+                            AuthSession.saveReferralCode(this, refProfile.code)
+                        }
                         AuthSession.save(this, outcome.user)
-                        TurboRuntime.proUntilAt = outcome.user.renewalAt
+                        TurboRuntime.proUntilAt = AuthSession.renewalAt(this)
                         AppNotifier.notifyPlanActivatedIfNew(this, outcome.user, prevRenewal, hadPro)
                         FirebaseUserRepo.sendAppHeartbeatIfDue(
                             this,
@@ -172,8 +177,13 @@ open class TurboForegroundService : Service() {
                     is LoginOutcome.Success -> {
                         val prevRenewal = AuthSession.renewalAt(this)
                         val hadPro = AuthSession.hasPro(this)
+                        val refProfile = ReferralRepo.fetchUserProfile(outcome.user.email).getOrNull()
+                        if (refProfile != null) {
+                            AuthSession.saveReferralBonusUntil(this, refProfile.welcomeBonusUntil)
+                            AuthSession.saveReferralCode(this, refProfile.code)
+                        }
                         AuthSession.save(this, outcome.user)
-                        TurboRuntime.proUntilAt = outcome.user.renewalAt
+                        TurboRuntime.proUntilAt = AuthSession.renewalAt(this)
                         AppNotifier.notifyPlanActivatedIfNew(this, outcome.user, prevRenewal, hadPro)
                         val localVer = com.vasant.cab.update.AppUpdater.currentVersionName(this)
                         FirebaseUserRepo.sendAppHeartbeatIfDue(

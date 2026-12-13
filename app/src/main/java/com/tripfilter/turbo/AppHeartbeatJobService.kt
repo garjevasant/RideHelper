@@ -43,8 +43,13 @@ class AppHeartbeatJobService : JobService() {
                         AuthSession.deviceId(appCtx)
                     )
                     if (outcome is LoginOutcome.Success) {
+                        val refProfile = ReferralRepo.fetchUserProfile(outcome.user.email).getOrNull()
+                        if (refProfile != null) {
+                            AuthSession.saveReferralBonusUntil(appCtx, refProfile.welcomeBonusUntil)
+                            AuthSession.saveReferralCode(appCtx, refProfile.code)
+                        }
                         AuthSession.save(appCtx, outcome.user)
-                        TurboRuntime.proUntilAt = outcome.user.renewalAt
+                        TurboRuntime.proUntilAt = AuthSession.renewalAt(appCtx)
                         AppNotifier.notifyPlanActivatedIfNew(appCtx, outcome.user, prevRenewal, hadPro)
                         FirebaseUserRepo.sendAppHeartbeatIfDue(
                             appCtx,

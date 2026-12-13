@@ -116,6 +116,87 @@ class MainActivity : AppCompatActivity() {
     }
     private var lastAccountCheckAtMs = 0L
     private var lastAutoUpdateCheckAtMs = 0L
+    private var lastReferralCheckAtMs = 0L
+    @Volatile private var referralCheckInFlight = false
+    private var activeReferralDialog: android.app.Dialog? = null
+    private var suppressGenericExtensionFireworksOnce = false
+    private var connectivitySession: ConnectivityMonitor.Session? = null
+    private var whatsappLabelExpandedWidth = 0
+    private var whatsappAnimPhase = 0 // 0=idle/wait->expand, 1=expanding, 2=holding, 3=collapsing
+    private var whatsappPhaseStartMs = 0L
+    private val whatsappAnimRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed || !::b.isInitialized ||
+                !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
+                b.homeWhatsappHelpButton.visibility != View.VISIBLE
+            ) {
+                return
+            }
+            if (whatsappLabelExpandedWidth <= 0) {
+                b.homeWhatsappHelpLabel.measure(
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                whatsappLabelExpandedWidth = b.homeWhatsappHelpLabel.measuredWidth
+                    .coerceAtLeast((44 * resources.displayMetrics.density).toInt())
+            }
+            val now = android.os.SystemClock.uptimeMillis()
+            val elapsed = now - whatsappPhaseStartMs
+            val lp = b.homeWhatsappHelpLabel.layoutParams
+            when (whatsappAnimPhase) {
+                0 -> {
+                    whatsappAnimPhase = 1
+                    whatsappPhaseStartMs = now
+                    accountCheckHandler.postDelayed(this, 16L)
+                }
+                1 -> {
+                    val dur = 380f
+                    val t = (elapsed / dur).coerceIn(0f, 1f)
+                    val ease = 1f - (1f - t) * (1f - t) * (1f - t)
+                    lp.width = (whatsappLabelExpandedWidth * ease).toInt()
+                    b.homeWhatsappHelpLabel.layoutParams = lp
+                    b.homeWhatsappHelpLabel.alpha = ease
+                    b.homeWhatsappHelpIcon.rotation = kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 14f
+                    val s = 1f + 0.13f * kotlin.math.sin(t * Math.PI).toFloat()
+                    b.homeWhatsappHelpIcon.scaleX = s
+                    b.homeWhatsappHelpIcon.scaleY = s
+                    if (t >= 1f) {
+                        whatsappAnimPhase = 2
+                        whatsappPhaseStartMs = now
+                        b.homeWhatsappHelpIcon.rotation = 0f
+                        b.homeWhatsappHelpIcon.scaleX = 1f
+                        b.homeWhatsappHelpIcon.scaleY = 1f
+                        accountCheckHandler.postDelayed(this, 2_100L)
+                    } else {
+                        accountCheckHandler.postDelayed(this, 16L)
+                    }
+                }
+                2 -> {
+                    whatsappAnimPhase = 3
+                    whatsappPhaseStartMs = now
+                    accountCheckHandler.postDelayed(this, 16L)
+                }
+                else -> {
+                    val dur = 340f
+                    val t = (elapsed / dur).coerceIn(0f, 1f)
+                    val ease = 1f - (t * t * (3f - 2f * t))
+                    lp.width = (whatsappLabelExpandedWidth * ease).toInt()
+                    b.homeWhatsappHelpLabel.layoutParams = lp
+                    b.homeWhatsappHelpLabel.alpha = ease
+                    if (t >= 1f) {
+                        lp.width = 0
+                        b.homeWhatsappHelpLabel.layoutParams = lp
+                        b.homeWhatsappHelpLabel.alpha = 0f
+                        whatsappAnimPhase = 0
+                        whatsappPhaseStartMs = now
+                        accountCheckHandler.postDelayed(this, 2_800L)
+                    } else {
+                        accountCheckHandler.postDelayed(this, 16L)
+                    }
+                }
+            }
+        }
+    }
     private val mandatoryPollRunnable = object : Runnable {
         override fun run() {
             if (!isFinishing && !isDestroyed &&
@@ -123,6 +204,7 @@ class MainActivity : AppCompatActivity() {
             ) {
                 if (!AuthSession.isSuperAdmin(this@MainActivity)) {
                     loadAnnouncementForUser(force = true)
+                    checkReferralUpdatesAndCelebrations(force = false)
                     if (mandatoryUpdateRequired && !AppUpdater.isBusyWithUpdate()) {
                         triggerMandatoryUpdateDialogNow("")
                     }
@@ -190,6 +272,13 @@ class MainActivity : AppCompatActivity() {
         }
         bindState()
         bindActions()
+        connectivitySession = ConnectivityMonitor.Session(this) {
+            loadAnnouncementForUser(force = true)
+            refreshAccountEntitlement(force = true)
+            checkReferralUpdatesAndCelebrations(force = true)
+            loadReferralSection(forceRefresh = true)
+            checkAppUpdate(autoPrompt = true)
+        }
         ContextCompat.registerReceiver(this, accountRevokedReceiver,
             IntentFilter(ACTION_ACCOUNT_REVOKED), ContextCompat.RECEIVER_NOT_EXPORTED)
         accountRevokedReceiverRegistered = true
@@ -206,6 +295,7 @@ class MainActivity : AppCompatActivity() {
             savedInstanceState?.getInt("selected_page", R.id.nav_home) ?: R.id.nav_home
         )
         b.bottomNav.selectedItemId = initialPage
+        b.homeWhatsappHelpButton.visibility = if (initialPage == R.id.nav_home) View.VISIBLE else View.GONE
         b.updateCardStatusPill.text = "v${AppUpdater.currentVersionName(this)}"
         checkAppUpdate(autoPrompt = true)
         restoreCloudBookingsFromFirebase()
@@ -217,7 +307,8 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (b.ridesPanel.visibility == View.VISIBLE ||
                     b.revenuePanel.visibility == View.VISIBLE ||
-                    b.settingsPanel.visibility == View.VISIBLE
+                    b.settingsPanel.visibility == View.VISIBLE ||
+                    b.helpPanel.visibility == View.VISIBLE
                 ) {
                     showPage(R.id.nav_home)
                 } else {
@@ -310,6 +401,7 @@ class MainActivity : AppCompatActivity() {
         refreshLogs()
         refreshPermissionState()
         refreshHelperUi()
+        loadReferralSection(forceRefresh = false)
     }
 
     private fun bindActions() {
@@ -511,11 +603,35 @@ class MainActivity : AppCompatActivity() {
         b.creditContactRow.setOnClickListener {
             runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${AuthValidator.ADMIN_CONTACT}"))) }
         }
-        b.creditWhatsappButton.setOnClickListener {
+        b.homeWhatsappHelpButton.setOnClickListener { openWhatsappGroup() }
+        b.creditWhatsappButton.setOnClickListener { openWhatsappGroup() }
+        b.referralCopyBtn.setOnClickListener {
+            val code = AuthSession.referralCode(this)
+            if (!ReferralRepo.isValidCodeFormat(code)) {
+                loadReferralSection(forceRefresh = true)
+                return@setOnClickListener
+            }
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Referral Code", code))
+            Toast.makeText(this, getString(R.string.referral_code_copied, code), Toast.LENGTH_SHORT).show()
+        }
+        b.referralShareBtn.setOnClickListener {
+            val code = AuthSession.referralCode(this)
+            if (!ReferralRepo.isValidCodeFormat(code)) {
+                loadReferralSection(forceRefresh = true)
+                return@setOnClickListener
+            }
+            val msg = getString(R.string.referral_share_text_fmt, code)
             runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://chat.whatsapp.com/DzNObXWXTRc2fui7bB9RRZ?s=cl&p=a&iam=2")))
-            }.onFailure {
-                Toast.makeText(this, getString(R.string.toast_whatsapp_error), Toast.LENGTH_SHORT).show()
+                startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, msg)
+                        },
+                        getString(R.string.referral_share_btn)
+                    )
+                )
             }
         }
         b.creditWebsiteButton.setOnClickListener {
@@ -547,9 +663,11 @@ class MainActivity : AppCompatActivity() {
             b.checkUpdateButton.isEnabled = false
             b.checkUpdateButton.text = getString(R.string.update_checking_btn)
             b.updateCardMessage.text = getString(R.string.update_checking_msg)
+            SkeletonPulse.setVisible(b.settingsUpdateSkeleton, true)
         }
         AppUpdater.checkLatest(this, force = !autoPrompt) { result ->
             if (isFinishing || isDestroyed) return@checkLatest
+            SkeletonPulse.setVisible(b.settingsUpdateSkeleton, false)
             if (!autoPrompt) {
                 b.checkUpdateButton.isEnabled = true
                 b.checkUpdateButton.text = getString(R.string.btn_check_update)
@@ -585,9 +703,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }.onFailure { err ->
                 if (!autoPrompt) {
-                    val detail = err.message?.takeIf { it.isNotBlank() }
-                    b.updateCardMessage.text = detail ?: getString(R.string.update_error_msg)
-                    Toast.makeText(this, detail ?: getString(R.string.update_error_toast), Toast.LENGTH_SHORT).show()
+                    val friendly = ConnectivityMonitor.friendlyNetworkError(this, err)
+                    connectivitySession?.notifyNetworkFailure()
+                    b.updateCardMessage.text = friendly
+                    Toast.makeText(this, friendly, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -785,9 +904,11 @@ class MainActivity : AppCompatActivity() {
                         }.onFailure { err ->
                             requestBtn.isEnabled = true
                             requestBtn.text = getString(R.string.btn_request_activation)
+                            connectivitySession?.notifyNetworkFailure()
+                            val friendly = ConnectivityMonitor.friendlyNetworkError(this, err)
                             Toast.makeText(
                                 this,
-                                getString(R.string.toast_request_failed_fmt, err.message ?: "Network error"),
+                                getString(R.string.toast_request_failed_fmt, friendly),
                                 Toast.LENGTH_LONG
                             ).show()
                         }
@@ -1306,7 +1427,7 @@ class MainActivity : AppCompatActivity() {
                     result.onSuccess { users ->
                         if (users.isEmpty()) addAdminUserLabel("No registered users found.")
                         users.forEach { user -> renderAdminUser(user) }
-                    }.onFailure { addAdminUserLabel("Could not load users: ${it.message}") }
+                    }.onFailure { addAdminUserLabel(ConnectivityMonitor.friendlyNetworkError(this, it)) }
                 }
             }
         }
@@ -1428,13 +1549,26 @@ class MainActivity : AppCompatActivity() {
         if (!force && nowMs - lastAnnouncementCheckAtMs < 20_000L) return
         lastAnnouncementCheckAtMs = nowMs
         RemoteSpeedConfig.loadAndApply(this)
+        if (b.announcementCard.visibility != View.VISIBLE) {
+            SkeletonPulse.setVisible(b.homeCloudSkeleton, true)
+        }
         FirebaseUserRepo.freshIdToken { token ->
-            if (token.isNullOrBlank()) return@freshIdToken
+            if (token.isNullOrBlank()) {
+                runOnUiThread { SkeletonPulse.setVisible(b.homeCloudSkeleton, false) }
+                return@freshIdToken
+            }
             adminIo.execute {
                 FirebaseUserRepo.fetchSpeedConfig(token).onSuccess { cfg ->
                     RemoteSpeedConfig.saveAndApply(this, cfg)
                 }
-                FirebaseUserRepo.fetchAnnouncement(token).onSuccess { announcement ->
+                val annRes = FirebaseUserRepo.fetchAnnouncement(token)
+                if (annRes.isFailure) {
+                    runOnUiThread {
+                        if (::b.isInitialized && !isFinishing) SkeletonPulse.setVisible(b.homeCloudSkeleton, false)
+                    }
+                    return@execute
+                }
+                annRes.onSuccess { announcement ->
                     val localizedMsg = if (announcement.active && announcement.message.isNotBlank()) {
                         AppNotifier.translateForCurrentLanguage(this, announcement.message)
                     } else {
@@ -1442,6 +1576,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     runOnUiThread {
                         if (!::b.isInitialized || isFinishing) return@runOnUiThread
+                        SkeletonPulse.setVisible(b.homeCloudSkeleton, false)
                         b.announcementText.text = localizedMsg
                         val showAnnouncement = announcement.active && localizedMsg.isNotBlank()
                         val announcementWasVisible = b.announcementCard.visibility == View.VISIBLE
@@ -1501,7 +1636,12 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         }
                                     }.onFailure { err ->
-                                        Toast.makeText(this, err.message ?: getString(R.string.update_error_toast), Toast.LENGTH_SHORT).show()
+                                        connectivitySession?.notifyNetworkFailure()
+                                        Toast.makeText(
+                                            this,
+                                            ConnectivityMonitor.friendlyNetworkError(this, err),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 }
                             }
@@ -1646,10 +1786,11 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_rides -> b.ridesPanel
             R.id.nav_revenue -> b.revenuePanel
             R.id.nav_settings -> b.settingsPanel
+            R.id.nav_help -> b.helpPanel
             else -> b.homePanel
         }
         val noAnim = Helper.animDisabledWanted()
-        listOf(b.homePanel, b.ridesPanel, b.revenuePanel, b.settingsPanel).filter { it != incoming }.forEach { panel ->
+        listOf(b.homePanel, b.ridesPanel, b.revenuePanel, b.settingsPanel, b.helpPanel).filter { it != incoming }.forEach { panel ->
             if (noAnim) {
                 panel.animate().cancel()
                 panel.visibility = View.GONE
@@ -1677,6 +1818,16 @@ class MainActivity : AppCompatActivity() {
         if (pageId == R.id.nav_settings) {
             refreshPermissionState()
             refreshHelperUi()
+        }
+        if (pageId == R.id.nav_help) {
+            loadReferralSection(forceRefresh = true)
+        }
+        val onHome = pageId == R.id.nav_home
+        b.homeWhatsappHelpButton.visibility = if (onHome) View.VISIBLE else View.GONE
+        if (onHome) {
+            startWhatsappHelpAnimLoop(initialDelayMs = 800L)
+        } else {
+            stopAndResetWhatsappHelpAnim()
         }
         if (pageId == R.id.nav_rides || pageId == R.id.nav_revenue || pageId == R.id.nav_home) refreshLogs()
         accountCheckHandler.removeCallbacks(accountCheckRunnable)
@@ -2042,13 +2193,18 @@ class MainActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val localEmpty = RideStore.get(this).list(limit = 1).isEmpty()
         if (!localEmpty && now - lastRestoreAt < TimeUnit.HOURS.toMillis(6)) return
+        if (localEmpty) {
+            SkeletonPulse.setVisible(b.ridesSkeleton, true)
+            SkeletonPulse.setVisible(b.revenueSkeleton, true)
+        }
         FirebaseUserRepo.fetchDriverBookings(this) { bookings ->
             syncMeta.edit().putLong("last_cloud_restore_at", System.currentTimeMillis()).apply()
-            if (bookings.isEmpty()) return@fetchDriverBookings
-            val inserted = RideStore.get(this).restoreCloudBookings(bookings)
-            if (inserted > 0) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) refreshLogs()
+            val inserted = if (bookings.isNotEmpty()) RideStore.get(this).restoreCloudBookings(bookings) else 0
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && ::b.isInitialized) {
+                    SkeletonPulse.setVisible(b.ridesSkeleton, false)
+                    SkeletonPulse.setVisible(b.revenueSkeleton, false)
+                    if (inserted > 0) refreshLogs()
                 }
             }
         }
@@ -2199,6 +2355,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (::b.isInitialized) {
+            connectivitySession?.start()
             if (requirePinIfNeeded()) return
             if (TurboRuntime.enabled && !TurboRuntime.foregroundRunning) {
                 runCatching {
@@ -2216,12 +2373,16 @@ class MainActivity : AppCompatActivity() {
             showProReminderIfNeeded()
             loadAnnouncementForUser(force = false)
             refreshAccountEntitlement(force = false)
+            checkReferralUpdatesAndCelebrations(force = false)
             FirebaseUserRepo.syncPendingBookings(this, RideStore.get(this).list(50))
             accountCheckHandler.removeCallbacks(accountCheckRunnable)
             accountCheckHandler.postDelayed(accountCheckRunnable, accountCheckIntervalMs())
             accountCheckHandler.removeCallbacks(mandatoryPollRunnable)
             if (!AuthSession.isSuperAdmin(this)) {
                 accountCheckHandler.postDelayed(mandatoryPollRunnable, 30_000L)
+            }
+            if (b.homeWhatsappHelpButton.visibility == View.VISIBLE) {
+                startWhatsappHelpAnimLoop(initialDelayMs = 900L)
             }
             if (guidingPermissions) {
                 if (allPermissionsReady()) {
@@ -2252,6 +2413,13 @@ class MainActivity : AppCompatActivity() {
             adminIo.execute {
                 val outcome = FirebaseUserRepo.verifyAndBindLogin(token, email, name, mobile, AuthSession.deviceId(this))
                 val latestReq = if (outcome is LoginOutcome.Success) {
+                    val refProfile = runCatching {
+                        ReferralRepo.fetchUserProfile(outcome.user.email).getOrNull()
+                    }.getOrNull()
+                    if (refProfile != null) {
+                        AuthSession.saveReferralBonusUntil(this, refProfile.welcomeBonusUntil)
+                        AuthSession.saveReferralCode(this, refProfile.code)
+                    }
                     val currentVer = AppUpdater.currentVersionName(this)
                     FirebaseUserRepo.sendAppHeartbeatIfDue(
                         this,
@@ -2269,7 +2437,7 @@ class MainActivity : AppCompatActivity() {
                             val hadProBefore = AuthSession.hasPro(this)
                             val prevRenewalAt = AuthSession.renewalAt(this)
                             AuthSession.save(this, outcome.user)
-                            TurboRuntime.proUntilAt = outcome.user.renewalAt
+                            TurboRuntime.proUntilAt = AuthSession.renewalAt(this)
                             pendingRechargeRequest = latestReq?.takeIf { it.status.equals("PENDING", ignoreCase = true) }
                             updateProMembershipUi()
                             val notified = AppNotifier.notifyPlanActivatedIfNew(
@@ -2284,7 +2452,11 @@ class MainActivity : AppCompatActivity() {
                                     else R.string.notif_pro_activated_title
                                 )
                                 Toast.makeText(this, celebMsg, Toast.LENGTH_LONG).show()
-                                runCatching { b.fireworksCelebration.startCelebration(celebMsg) }
+                                val suppressFireworks = suppressGenericExtensionFireworksOnce || activeReferralDialog?.isShowing == true
+                                suppressGenericExtensionFireworksOnce = false
+                                if (!suppressFireworks) {
+                                    runCatching { b.fireworksCelebration.startCelebration(celebMsg) }
+                                }
                             } else if (!hadProBefore && AuthSession.hasPro(this)) {
                                 Toast.makeText(this, getString(R.string.notif_pro_activated_title), Toast.LENGTH_SHORT).show()
                             }
@@ -2328,9 +2500,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        SkeletonPulse.clearAll()
+        connectivitySession?.stop()
         accountCheckHandler.removeCallbacks(accountCheckRunnable)
         accountCheckHandler.removeCallbacks(mandatoryPollRunnable)
         accountCheckHandler.removeCallbacks(proCountdownRunnable)
+        stopAndResetWhatsappHelpAnim()
         proCountdownAnimator?.cancel()
         proCountdownAnimator = null
         validTillGlowAnimator?.cancel()
@@ -2349,6 +2524,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        SkeletonPulse.clearAll()
+        connectivitySession?.stop()
         accountCheckHandler.removeCallbacksAndMessages(null)
         proCountdownAnimator?.cancel()
         validTillGlowAnimator?.cancel()
@@ -2567,4 +2744,262 @@ class MainActivity : AppCompatActivity() {
         "v${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
     }.getOrDefault("RideHelper")
 
+    private fun startWhatsappHelpAnimLoop(initialDelayMs: Long = 800L) {
+        stopAndResetWhatsappHelpAnim()
+        whatsappAnimPhase = 0
+        whatsappPhaseStartMs = android.os.SystemClock.uptimeMillis()
+        accountCheckHandler.postDelayed(whatsappAnimRunnable, initialDelayMs)
+    }
+
+    private fun stopAndResetWhatsappHelpAnim() {
+        accountCheckHandler.removeCallbacks(whatsappAnimRunnable)
+        whatsappAnimPhase = 0
+        if (::b.isInitialized) {
+            val lp = b.homeWhatsappHelpLabel.layoutParams
+            lp.width = 0
+            b.homeWhatsappHelpLabel.layoutParams = lp
+            b.homeWhatsappHelpLabel.alpha = 0f
+            b.homeWhatsappHelpIcon.rotation = 0f
+            b.homeWhatsappHelpIcon.scaleX = 1f
+            b.homeWhatsappHelpIcon.scaleY = 1f
+        }
+    }
+
+    private fun openWhatsappGroup() {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://chat.whatsapp.com/DzNObXWXTRc2fui7bB9RRZ?s=cl&p=a&iam=2")))
+        }.onFailure {
+            Toast.makeText(this, getString(R.string.toast_whatsapp_error), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun loadReferralSection(forceRefresh: Boolean) {
+        if (!::b.isInitialized) return
+        val email = AuthSession.email(this)
+        if (email.isBlank()) return
+        val cachedCode = AuthSession.referralCode(this)
+        if (ReferralRepo.isValidCodeFormat(cachedCode)) {
+            b.referralCodeText.text = cachedCode
+        } else {
+            SkeletonPulse.setVisible(b.referralSkeleton, true)
+        }
+        val username = AuthSession.username(this)
+        adminIo.execute {
+            val profile = runCatching {
+                if (forceRefresh || !ReferralRepo.isValidCodeFormat(cachedCode)) {
+                    ReferralRepo.ensureUserProfile(email, username).getOrNull()
+                } else {
+                    ReferralRepo.fetchUserProfile(email).getOrNull()
+                        ?: ReferralRepo.ensureUserProfile(email, username).getOrNull()
+                }
+            }.getOrNull()
+            if (profile == null) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && ::b.isInitialized) {
+                        SkeletonPulse.setVisible(b.referralSkeleton, false)
+                    }
+                }
+                return@execute
+            }
+            if (ReferralRepo.isValidCodeFormat(profile.code)) {
+                AuthSession.saveReferralCode(this, profile.code)
+            }
+            if (profile.welcomeBonusUntil > 0L) {
+                AuthSession.saveReferralBonusUntil(this, profile.welcomeBonusUntil)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !::b.isInitialized) return@runOnUiThread
+                SkeletonPulse.setVisible(b.referralSkeleton, false)
+                renderReferralProfile(profile)
+                if (profile.welcomeBonusUntil > 0L) {
+                    TurboRuntime.proUntilAt = AuthSession.renewalAt(this)
+                    updateProMembershipUi()
+                }
+            }
+        }
+    }
+
+    private fun renderReferralProfile(profile: ReferralRepo.ReferralProfile) {
+        if (ReferralRepo.isValidCodeFormat(profile.code)) {
+            b.referralCodeText.text = profile.code
+        }
+        val joined = profile.invites.size
+        val rewarded = profile.invites.count { it.status.equals("REWARDED", ignoreCase = true) }
+        val freeDays = rewarded * ReferralRepo.REFERRAL_BONUS_DAYS
+        b.referralJoinedCount.text = joined.toString()
+        b.referralRewardedCount.text = rewarded.toString()
+        b.referralDaysEarnedText.text = "+$freeDays"
+
+        b.referralInvitesContainer.removeAllViews()
+        if (profile.invites.isEmpty()) {
+            b.referralInvitesContainer.addView(TextView(this).apply {
+                text = getString(R.string.referral_no_invites)
+                setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+                textSize = 11.5f
+                setPadding(4, 6, 4, 4)
+            })
+            return
+        }
+        profile.invites.take(15).forEach { invite ->
+            val isRewarded = invite.status.equals("REWARDED", ignoreCase = true)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_clay_pill)
+                setPadding(24, 16, 24, 16)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = 10 }
+            }
+            val leftCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            leftCol.addView(TextView(this).apply {
+                text = invite.refereeName.ifBlank { invite.refereeEmail.substringBefore('@') }
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 12.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            if (invite.registeredAt > 0L) {
+                leftCol.addView(TextView(this).apply {
+                    text = formatDate(invite.registeredAt)
+                    setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+                    textSize = 10.5f
+                })
+            }
+            row.addView(leftCol)
+            row.addView(TextView(this).apply {
+                text = if (isRewarded) {
+                    getString(R.string.referral_status_rewarded, ReferralRepo.REFERRAL_BONUS_DAYS)
+                } else {
+                    getString(R.string.referral_status_pending)
+                }
+                setTextColor(
+                    android.graphics.Color.parseColor(if (isRewarded) "#5CF29B" else "#FDE047")
+                )
+                textSize = 11f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            b.referralInvitesContainer.addView(row)
+        }
+    }
+
+    private fun checkReferralUpdatesAndCelebrations(force: Boolean) {
+        if (AuthSession.isSuperAdmin(this) || referralCheckInFlight) return
+        val email = AuthSession.email(this)
+        if (email.isBlank()) return
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        if (!force && lastReferralCheckAtMs > 0L && nowMs - lastReferralCheckAtMs < 20_000L) return
+        lastReferralCheckAtMs = nowMs
+        referralCheckInFlight = true
+        val eventPrefs = getSharedPreferences("referral_seen_events", MODE_PRIVATE)
+        adminIo.execute {
+            try {
+                val unseen = ReferralRepo.fetchUnseenEvents(email)
+                    .filter { !eventPrefs.getBoolean("seen_${it.id}", false) }
+                if (unseen.isEmpty()) return@execute
+
+                // Prioritize showing reward event if both arrived while offline
+                val chosen = unseen.lastOrNull { it.type == ReferralRepo.EVENT_REF_REWARD_ADDED }
+                    ?: unseen.first()
+                unseen.forEach { ev ->
+                    eventPrefs.edit().putBoolean("seen_${ev.id}", true).apply()
+                    ReferralRepo.markEventSeen(email, ev.id)
+                }
+                val profile = runCatching { ReferralRepo.fetchUserProfile(email).getOrNull() }.getOrNull()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (profile != null) renderReferralProfile(profile)
+                    if (chosen.type == ReferralRepo.EVENT_REF_REWARD_ADDED) {
+                        suppressGenericExtensionFireworksOnce = true
+                        refreshAccountEntitlement(force = true)
+                    }
+                    showReferralEventPopup(chosen)
+                }
+            } finally {
+                referralCheckInFlight = false
+            }
+        }
+    }
+
+    private fun showReferralEventPopup(event: ReferralRepo.ReferralEvent) {
+        if (isFinishing || isDestroyed) return
+        activeReferralDialog?.dismiss()
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_referral_celebration)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setLayout(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val fireworks = dialog.findViewById<FireworksCelebrationView>(R.id.refCelebrationFireworks)
+        val badge = dialog.findViewById<TextView>(R.id.refCelebrationBadge)
+        val icon = dialog.findViewById<android.widget.ImageView>(R.id.refCelebrationIcon)
+        val title = dialog.findViewById<TextView>(R.id.refCelebrationTitle)
+        val message = dialog.findViewById<TextView>(R.id.refCelebrationMessage)
+        val datesBox = dialog.findViewById<LinearLayout>(R.id.refCelebrationDatesBox)
+        val oldDateView = dialog.findViewById<TextView>(R.id.refCelebrationOldDate)
+        val newDateView = dialog.findViewById<TextView>(R.id.refCelebrationNewDate)
+        val closeBtn = dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.refCelebrationCloseButton)
+        val card = dialog.findViewById<View>(R.id.refCelebrationCard)
+
+        val friendName = event.refereeName.ifBlank { event.refereeEmail.substringBefore('@').ifBlank { "Driver" } }
+        val isReward = event.type == ReferralRepo.EVENT_REF_REWARD_ADDED
+        if (isReward) {
+            badge.text = getString(R.string.ref_popup_reward_badge)
+            title.text = getString(R.string.ref_popup_reward_title)
+            message.text = getString(R.string.ref_popup_reward_msg_fmt, friendName, event.daysAdded)
+            datesBox.visibility = View.VISIBLE
+            oldDateView.text = if (event.oldRenewalAt > 0L) formatDateTime(event.oldRenewalAt) else getString(R.string.ref_popup_no_plan)
+            newDateView.text = formatDateTime(event.newRenewalAt)
+        } else {
+            badge.text = getString(R.string.ref_popup_reg_badge)
+            title.text = getString(R.string.ref_popup_reg_title)
+            message.text = getString(R.string.ref_popup_reg_msg_fmt, friendName)
+            datesBox.visibility = View.GONE
+        }
+
+        fireworks.additiveGlow = true
+        var pulseX: android.animation.ObjectAnimator? = null
+        var pulseY: android.animation.ObjectAnimator? = null
+        dialog.setOnShowListener {
+            card.alpha = 0f
+            card.scaleX = 0.88f
+            card.scaleY = 0.88f
+            card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260L).start()
+            if (isReward) {
+                SoundChime.playToggle(true)
+                fireworks.startCelebration("", durationMs = 5500L)
+            } else {
+                fireworks.startCelebration("", durationMs = 2400L)
+            }
+            if (!Helper.animDisabledWanted()) {
+                pulseX = android.animation.ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.12f, 1f).apply {
+                    duration = 950L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+                pulseY = android.animation.ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.12f, 1f).apply {
+                    duration = 950L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            pulseX?.cancel()
+            pulseY?.cancel()
+            fireworks.stopAmbientLoop()
+            if (activeReferralDialog === dialog) activeReferralDialog = null
+        }
+        closeBtn.setOnClickListener { dialog.dismiss() }
+        activeReferralDialog = dialog
+        dialog.show()
+    }
 }

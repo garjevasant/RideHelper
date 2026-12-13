@@ -817,4 +817,167 @@ class TurboRuntimeTest {
             )
         )
     }
+
+    @Test
+    fun referralCodeFormatAndExtensionMathWorkCleanly() {
+        val rng = java.util.Random(42L)
+        repeat(40) {
+            val code = ReferralRepo.generateCodeCandidate(rng)
+            assertEquals(6, code.length)
+            assertTrue(ReferralRepo.isValidCodeFormat(code))
+            assertTrue("Expected letter in $code", code.any { it in 'A'..'Z' })
+            assertTrue("Expected digit in $code", code.any { it in '0'..'9' })
+        }
+
+        assertEquals("AB7K9M", ReferralRepo.normalizeCode(" ab-7k 9m "))
+        assertTrue(ReferralRepo.isValidCodeFormat("ab7k9m"))
+        assertFalse(ReferralRepo.isValidCodeFormat("AB7K9"))
+        assertFalse(ReferralRepo.isValidCodeFormat(""))
+
+        assertTrue(
+            ReferralRepo.rtdbKey("a.b@gmail.com") != ReferralRepo.rtdbKey("a_b@gmail.com")
+        )
+
+        val now = 1_700_000_000_000L
+        val threeDaysMs = java.util.concurrent.TimeUnit.DAYS.toMillis(3)
+        // Expired or new plan: adds 3 days from now
+        val (freshStart, freshEnd) = ReferralRepo.computeExtendedPlanWindow(now, 0L, 0L, 3)
+        assertEquals(now, freshStart)
+        assertEquals(now + threeDaysMs, freshEnd)
+
+        // Active plan: extends existing expiry by +3 days while preserving start
+        val oldStart = now - 86_400_000L
+        val oldEnd = now + 5 * 86_400_000L
+        val (keptStart, extendedEnd) = ReferralRepo.computeExtendedPlanWindow(now, oldStart, oldEnd, 3)
+        assertEquals(oldStart, keptStart)
+        assertEquals(oldEnd + threeDaysMs, extendedEnd)
+    }
+
+    @Test
+    fun adminBookingsFilterSearchSortMetricsAndExcelExportWork() {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(2026, 11, 13, 14, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val now = cal.timeInMillis
+        val yesterday = AdminTime.addDays(now, -1)
+
+        val rows = listOf(
+            Booking(
+                id = "a1b2c3d4e5f6",
+                driverEmail = "santosh@gmail.com",
+                app = "Rapido",
+                fare = 102.0,
+                bookedAt = now - 60_000L,
+                pickupAddr = "D-Mart Hinjewadi, Pune",
+                dropAddr = "Pashan Pune",
+                pickupKm = 0.9,
+                tripKm = 5.5
+            ),
+            Booking(
+                id = "f9e8d7c6b5a4",
+                driverEmail = "rushikesh@gmail.com",
+                app = "Ola",
+                fare = 350.0,
+                bookedAt = now - 120_000L,
+                pickupAddr = "Chakan, Maharashtra",
+                dropAddr = "Chinchwad Gaon Bus Stop",
+                pickupKm = 1.2,
+                tripKm = 8.0
+            ),
+            Booking(
+                id = "112233445566",
+                driverEmail = "olddriver@gmail.com",
+                app = "Uber",
+                fare = 220.0,
+                bookedAt = yesterday,
+                pickupAddr = "Baner Road",
+                dropAddr = "Shivajinagar",
+                pickupKm = 0.5,
+                tripKm = 6.0
+            )
+        )
+        val resolver: (String) -> String = { email ->
+            when (email) {
+                "santosh@gmail.com" -> "Santosh Dole"
+                "rushikesh@gmail.com" -> "Rushikesh Kambalkar"
+                else -> "Old Driver"
+            }
+        }
+
+        // Default TODAY filter excludes yesterday
+        val todayFiltered = AdminBookingsHelper.filterAndSort(rows, BookingFilterCriteria(), resolver, now)
+        assertEquals(2, todayFiltered.size)
+        assertEquals("a1b2c3d4e5f6", todayFiltered.first().id)
+
+        // Highest fare sort puts Ola ₹350 first
+        val sortedByFare = AdminBookingsHelper.filterAndSort(
+            rows,
+            BookingFilterCriteria(sort = BookingSort.HIGHEST_FARE),
+            resolver,
+            now
+        )
+        assertEquals("f9e8d7c6b5a4", sortedByFare.first().id)
+
+        // Search by booking ID & drop address
+        val byId = AdminBookingsHelper.filterAndSort(
+            rows,
+            BookingFilterCriteria(dateFilter = BookingDateFilter.ALL, query = "f9e8d7"),
+            resolver,
+            now
+        )
+        assertEquals(1, byId.size)
+        val byDrop = AdminBookingsHelper.filterAndSort(
+            rows,
+            BookingFilterCriteria(dateFilter = BookingDateFilter.ALL, query = "Baner"),
+            resolver,
+            now
+        )
+        assertEquals(1, byDrop.size)
+        assertEquals("Uber", byDrop.first().app)
+
+        // Metrics calculation
+        val metrics = AdminBookingsHelper.computeMetrics(todayFiltered)
+        assertEquals(2, metrics.totalBookings)
+        assertEquals(452.0, metrics.totalEarnings, 0.01)
+        assertEquals(2, metrics.completedCount)
+        assertEquals(0, metrics.cancelledCount)
+
+        // CSV and Excel SpreadsheetML exports preserve fields cleanly
+        val csv = AdminExport.bookingsCsv(todayFiltered, resolver)
+        assertTrue(csv.contains("Booking ID") && csv.contains("Santosh Dole") && csv.contains("a1b2c3d4e5f6"))
+        val xls = AdminExport.bookingsExcelXml(todayFiltered, resolver)
+        assertTrue(xls.contains("<Workbook") && xls.contains("D-Mart Hinjewadi, Pune") && xls.contains("350.00"))
+    }
+
+    @Test
+    fun connectivityMonitorSanitizesTechnicalHostErrorsCleanly() {
+        assertTrue(
+            ConnectivityMonitor.isTechnicalNetworkMessage(
+                "Unable to resolve host \"firestore.googleapis.com\": No address associated with hostname"
+            )
+        )
+        assertTrue(ConnectivityMonitor.isTechnicalNetworkMessage("Network error: SocketTimeoutException"))
+        assertTrue(
+            ConnectivityMonitor.isNetworkThrowable(
+                java.net.UnknownHostException("firestore.googleapis.com")
+            )
+        )
+        assertFalse(ConnectivityMonitor.isTechnicalNetworkMessage("Please contact admin to activate your plan."))
+        assertFalse(ConnectivityMonitor.isNetworkThrowable(IllegalArgumentException("Enter valid mobile")))
+    }
+
+    @Test
+    fun adminExportUsersVcardDeduplicatesAndFormatsContacts() {
+        val users = listOf(
+            RegisteredUser(email = "a@gmail.com", username = "Ramesh Patil", mobile = "+91 9876543210", vehicleNo = "MH12AB1234"),
+            RegisteredUser(email = "dup@gmail.com", username = "Ramesh Dup", mobile = "9876543210", vehicleNo = "MH12AB1234"),
+            RegisteredUser(email = "bad@gmail.com", username = "No Phone", mobile = "123", vehicleNo = "")
+        )
+        val vcf = AdminExport.usersVcard(users)
+        assertTrue(vcf.contains("BEGIN:VCARD") && vcf.contains("FN:RH - Ramesh Patil (MH12AB1234)"))
+        assertTrue(vcf.contains("TEL;TYPE=CELL:+919876543210"))
+        assertFalse(vcf.contains("Ramesh Dup"))
+        assertFalse(vcf.contains("No Phone"))
+    }
 }

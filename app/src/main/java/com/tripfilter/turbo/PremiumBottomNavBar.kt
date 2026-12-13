@@ -97,7 +97,8 @@ class PremiumBottomNavBar @JvmOverloads constructor(
                 NavTabSpec(R.id.nav_home, R.drawable.ic_home, context.getString(R.string.nav_home)),
                 NavTabSpec(R.id.nav_rides, R.drawable.ic_rides, context.getString(R.string.nav_rides)),
                 NavTabSpec(R.id.nav_revenue, R.drawable.ic_nav_revenue_chart, context.getString(R.string.nav_revenue)),
-                NavTabSpec(R.id.nav_settings, R.drawable.ic_settings, context.getString(R.string.nav_settings))
+                NavTabSpec(R.id.nav_settings, R.drawable.ic_settings, context.getString(R.string.nav_settings)),
+                NavTabSpec(R.id.nav_help, R.drawable.ic_help_tab, context.getString(R.string.nav_help))
             ),
             R.id.nav_home
         )

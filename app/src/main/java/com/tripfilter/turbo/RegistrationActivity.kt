@@ -23,11 +23,13 @@ class RegistrationActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityRegistrationBinding
     private val io = Executors.newSingleThreadExecutor()
+    private var connectivitySession: ConnectivityMonitor.Session? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         b = ActivityRegistrationBinding.inflate(layoutInflater)
         setContentView(b.root)
+        connectivitySession = ConnectivityMonitor.Session(this) { }
 
         val user = FirebaseAuth.getInstance().currentUser
         val email = intent.getStringExtra(EXTRA_EMAIL).orEmpty().trim().lowercase()
@@ -51,10 +53,15 @@ class RegistrationActivity : AppCompatActivity() {
         val name = b.registrationName.text?.toString().orEmpty().trim()
         val mobile = b.registrationMobile.text?.toString().orEmpty().trim()
         val vehicle = b.registrationVehicle.text?.toString().orEmpty().trim()
+        val rawReferral = b.registrationReferralCode.text?.toString().orEmpty()
+        val normalizedReferral = ReferralRepo.normalizeCode(rawReferral)
         if (name.length !in 2..80) return showError("Enter your name (2–80 characters).")
         if (!AuthValidator.isValidMobile10(mobile)) return showError("Enter a valid 10-digit mobile number.")
         if (!vehicle.trim().uppercase().matches(Regex("[A-Z0-9 -]{4,16}"))) {
             return showError("Enter a valid vehicle number, for example MH12AB1234.")
+        }
+        if (rawReferral.trim().isNotEmpty() && !ReferralRepo.isValidCodeFormat(normalizedReferral)) {
+            return showError(getString(R.string.reg_referral_invalid))
         }
 
         (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
@@ -66,6 +73,32 @@ class RegistrationActivity : AppCompatActivity() {
                 return@freshIdToken
             }
             io.execute {
+                var referrerOwner: ReferralRepo.CodeOwner? = null
+                if (normalizedReferral.isNotEmpty()) {
+                    val ownerRes = ReferralRepo.resolveReferralCode(normalizedReferral)
+                    if (ownerRes.isFailure) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                setBusy(false)
+                                connectivitySession?.notifyNetworkFailure()
+                                showError(ConnectivityMonitor.friendlyNetworkError(this, ownerRes.exceptionOrNull()))
+                            }
+                        }
+                        return@execute
+                    }
+                    val resolved = ownerRes.getOrNull()
+                    if (resolved == null || resolved.email.equals(email, ignoreCase = true)) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                setBusy(false)
+                                showError(getString(R.string.reg_referral_invalid))
+                            }
+                        }
+                        return@execute
+                    }
+                    referrerOwner = resolved
+                }
+
                 val currentVer = runCatching { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }.getOrDefault("")
                 val result = FirebaseUserRepo.registerSelf(
                     idToken = token,
@@ -76,11 +109,32 @@ class RegistrationActivity : AppCompatActivity() {
                     deviceId = AuthSession.deviceId(this),
                     appVersion = currentVer
                 )
+                val registeredUser = result.getOrNull()
+                if (registeredUser != null) {
+                    if (referrerOwner != null) {
+                        ReferralRepo.recordReferralRegistration(
+                            refereeEmailRaw = registeredUser.email,
+                            refereeNameRaw = registeredUser.username,
+                            referrerOwner = referrerOwner,
+                            registeredAtMs = registeredUser.registeredAt
+                        )
+                    }
+                    AuthSession.saveReferralBonusUntil(this, 0L)
+                    runCatching {
+                        ReferralRepo.ensureUserProfile(registeredUser.email, registeredUser.username).getOrNull()
+                            ?.let { AuthSession.saveReferralCode(this, it.code) }
+                    }
+                }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     result.onSuccess { registered ->
                         AuthSession.save(this, registered)
-                        Toast.makeText(this, getString(R.string.reg_complete_toast), Toast.LENGTH_LONG).show()
+                        val toastMsg = if (referrerOwner != null) {
+                            getString(R.string.reg_referral_bonus_toast)
+                        } else {
+                            getString(R.string.reg_complete_toast)
+                        }
+                        Toast.makeText(this, toastMsg, Toast.LENGTH_LONG).show()
                         startActivity(Intent(this, MainActivity::class.java).apply {
                             putExtra(MainActivity.EXTRA_FIRST_TIME_WELCOME, true)
                             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -88,7 +142,8 @@ class RegistrationActivity : AppCompatActivity() {
                         finish()
                     }.onFailure { error ->
                         setBusy(false)
-                        showError(error.message ?: "Registration failed. Please try again.")
+                        connectivitySession?.notifyNetworkFailure()
+                        showError(ConnectivityMonitor.friendlyNetworkError(this, error))
                     }
                 }
             }
@@ -123,7 +178,18 @@ class RegistrationActivity : AppCompatActivity() {
         finish()
     }
 
+    override fun onResume() {
+        super.onResume()
+        connectivitySession?.start()
+    }
+
+    override fun onPause() {
+        connectivitySession?.stop()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        connectivitySession?.stop()
         io.shutdown()
         super.onDestroy()
     }

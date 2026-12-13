@@ -153,7 +153,11 @@ object AppUpdater {
                         runCatching { fetchLatestFromApi(localVersion) }
                             .getOrElse { apiErr ->
                                 throw IllegalStateException(
-                                    apiErr.message ?: webErr.message ?: "Unable to reach update server."
+                                    com.vasant.cab.ConnectivityMonitor.friendlyNetworkError(
+                                        context,
+                                        apiErr,
+                                        webErr.message
+                                    )
                                 )
                             }
                     }

@@ -30,7 +30,10 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.vasant.cab.databinding.ActivitySuperadminBinding
 import com.vasant.cab.databinding.SheetAdminUserFormBinding
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -92,7 +95,11 @@ class SuperAdminActivity : AppCompatActivity() {
     private var changingTab = false
     private var userFilter = UserFilter.ALL
     private var userSort = UserSort.NEWEST
-    private var bookingPeriod = Period.TODAY
+    private var bookingCriteria = BookingFilterCriteria()
+    private var usersLoading = false
+    private var bookingsLoading = false
+    private var announcementLoading = false
+    private var connectivitySession: ConnectivityMonitor.Session? = null
     private var revenuePeriod = Period.TODAY
     private var archiveExpanded = false
 
@@ -140,6 +147,10 @@ class SuperAdminActivity : AppCompatActivity() {
 
         setupLists()
         bindActions()
+        connectivitySession = ConnectivityMonitor.Session(this) {
+            refreshAll(userTriggered = false)
+            loadAnnouncement()
+        }
         VoiceAnnouncer.get(this)
         renderBookingChips()
         renderRevenueChips()
@@ -164,6 +175,7 @@ class SuperAdminActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::b.isInitialized) return
+        connectivitySession?.start()
         val age = System.currentTimeMillis() - maxOf(usersLoadedAt, bookingsLoadedAt)
         if (age > STALE_MS) refreshAll() else refreshRechargeRequests()
         mainHandler.removeCallbacks(autoRefresh)
@@ -173,12 +185,16 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        SkeletonPulse.clearAll()
+        connectivitySession?.stop()
         mainHandler.removeCallbacks(autoRefresh)
         mainHandler.removeCallbacks(rechargePoll)
         super.onPause()
     }
 
     override fun onDestroy() {
+        SkeletonPulse.clearAll()
+        connectivitySession?.stop()
         mainHandler.removeCallbacks(autoRefresh)
         mainHandler.removeCallbacks(rechargePoll)
         activeRechargeDialog?.dismiss()
@@ -199,7 +215,9 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminUsersList.layoutManager = LinearLayoutManager(this)
         b.adminUsersList.adapter = userAdapter
 
-        bookingAdapter = AdminBookingAdapter()
+        bookingAdapter = AdminBookingAdapter { booking, driverName ->
+            showBookingDetailsSheet(booking, driverName)
+        }
         b.adminBookingsList.layoutManager = LinearLayoutManager(this)
         b.adminBookingsList.adapter = bookingAdapter
 
@@ -255,12 +273,39 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminUserSearch.addTextChangedListener(afterChange { renderUsers() })
         b.adminUserSort.setOnClickListener { pickUserSort() }
         b.adminExportUsers.setOnClickListener {
-            shareText("Drivers", AdminExport.usersCsv(users, System.currentTimeMillis()))
+            exportDriversMenu()
         }
 
         // Bookings
-        b.adminBookingSearch.addTextChangedListener(afterChange { renderBookings() })
-        b.adminExportBookings.setOnClickListener { exportVisibleBookings() }
+        b.adminBookingSearch.addTextChangedListener(afterChange {
+            val q = b.adminBookingSearch.text?.toString().orEmpty()
+            b.adminBookingSearchClear.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+            bookingCriteria = bookingCriteria.copy(query = q)
+            renderBookings()
+        })
+        b.adminBookingSearchClear.setOnClickListener {
+            b.adminBookingSearch.setText("")
+        }
+        b.adminBookingFilterBtn.setOnClickListener {
+            animatePress(it)
+            showBookingFilterSheet()
+        }
+        b.adminBookingClearFilters.setOnClickListener {
+            bookingCriteria = BookingFilterCriteria(
+                dateFilter = if (bookingCriteria.dateFilter == BookingDateFilter.CUSTOM) BookingDateFilter.TODAY else bookingCriteria.dateFilter,
+                query = b.adminBookingSearch.text?.toString().orEmpty()
+            )
+            renderBookingChips()
+            renderBookings()
+        }
+        b.adminExportBookings.setOnClickListener {
+            animatePress(it)
+            exportVisibleBookings(asExcel = false)
+        }
+        b.adminExportBookingsExcel.setOnClickListener {
+            animatePress(it)
+            exportVisibleBookings(asExcel = true)
+        }
 
         // Revenue
         b.adminRevenueArchiveToggle.setOnClickListener {
@@ -528,15 +573,18 @@ class SuperAdminActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val matchedUser = users.firstOrNull { it.email.equals(req.email, ignoreCase = true) }
         val start = now
-        val base = if (matchedUser != null && matchedUser.renewalAt > now) matchedUser.renewalAt else start
-        val expiry = ProPlans.expiryFrom(base, req.planDays)
         val planLabel = req.planLabel.ifBlank { "${req.planDays} Days" }
         beginLoad()
         authed(onError = { endLoad() }) { token ->
             val adminEmail = AuthSession.email(this)
+            val base = if (matchedUser != null && matchedUser.renewalAt > start) matchedUser.renewalAt else start
+            val expiry = ProPlans.expiryFrom(base, req.planDays)
             val subErr = FirebaseUserRepo.setSubscription(token, adminEmail, req.email, start, expiry)
             val reqErr = if (subErr == null) {
                 FirebaseUserRepo.resolveRechargeRequest(token, adminEmail, req.id, "APPROVED")
+            } else null
+            val refReward = if (subErr == null) {
+                ReferralRepo.grantFirstActivationBonusIfEligible(token, adminEmail, req.email, req.username, now)
             } else null
             runUi {
                 endLoad()
@@ -544,6 +592,8 @@ class SuperAdminActivity : AppCompatActivity() {
                     toast(subErr)
                 } else if (reqErr != null) {
                     toast("Plan activated, but request status update failed: $reqErr")
+                } else if (refReward != null && refReward.error == null) {
+                    toast("✅ $planLabel activated for ${req.username.ifBlank { req.email }} + 🎁 +3 days bonus to ${refReward.referrerName}")
                 } else {
                     toast("✅ $planLabel (₹${req.priceRs}) activated for ${req.username.ifBlank { req.email }}")
                 }
@@ -571,10 +621,17 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     private fun refreshUsers() {
+        usersLoading = true
+        updateAdminSkeletons()
         beginLoad()
-        authed(onError = { endLoad() }) { token ->
+        authed(onError = {
+            usersLoading = false
+            updateAdminSkeletons()
+            endLoad()
+        }) { token ->
             val result = FirebaseUserRepo.listUsers(token, AuthSession.email(this))
             runUi {
+                usersLoading = false
                 endLoad()
                 result.onSuccess { list ->
                     users = list.filterNot { AuthValidator.isSuperAdmin(it.email) }
@@ -582,7 +639,11 @@ class SuperAdminActivity : AppCompatActivity() {
                     renderUserFilterChips()
                     renderEverything()
                     maybeShowNextRechargePopup()
-                }.onFailure { toast("Could not load users: ${it.message}") }
+                }.onFailure { err ->
+                    connectivitySession?.notifyNetworkFailure()
+                    toast(ConnectivityMonitor.friendlyNetworkError(this, err))
+                }
+                updateAdminSkeletons()
             }
         }
     }
@@ -605,10 +666,17 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     private fun refreshBookings(userTriggered: Boolean = false) {
+        bookingsLoading = true
+        updateAdminSkeletons()
         beginLoad()
-        authed(onError = { endLoad() }) { token ->
+        authed(onError = {
+            bookingsLoading = false
+            updateAdminSkeletons()
+            endLoad()
+        }) { token ->
             val result = FirebaseUserRepo.listBookings(token, AuthSession.email(this))
             runUi {
+                bookingsLoading = false
                 endLoad()
                 result.onSuccess { list ->
                     bookings = cleanBookings(list)
@@ -619,10 +687,12 @@ class SuperAdminActivity : AppCompatActivity() {
                         val todayCount = bookings.count { it.bookedAt > 0L && AdminTime.dayStart(it.bookedAt) == today }
                         toast("Refreshed: $todayCount today · ${bookings.size} total bookings")
                     }
-                }.onFailure {
+                }.onFailure { err ->
                     bookings = emptyList()
-                    bookingsError = it.message ?: "Network error"
-                    if (userTriggered) toast("Refresh failed: $bookingsError")
+                    val friendly = ConnectivityMonitor.friendlyNetworkError(this, err)
+                    bookingsError = friendly
+                    connectivitySession?.notifyNetworkFailure()
+                    if (userTriggered) toast(friendly)
                 }
                 renderEverything()
             }
@@ -651,8 +721,11 @@ class SuperAdminActivity : AppCompatActivity() {
         val (growthLabel, growthColor) = growthChip(s)
         b.adminHeroGrowth.text = growthLabel
         b.adminHeroGrowth.stylePill(growthColor)
-        b.adminHeroSummary.text = "${AdminFormat.plural(s.todayRides, "ride")} today · " +
-            "Yesterday ${AdminFormat.money(s.yesterdayRevenue)} · Month ${AdminFormat.money(s.monthRevenue)}"
+        b.adminHeroTodayRides.text = s.todayRides.toString()
+        b.adminHeroYesterday.text = AdminFormat.money(s.yesterdayRevenue)
+        b.adminHeroMonth.text = AdminFormat.money(s.monthRevenue)
+        val avgToday = if (s.todayRides > 0) AdminFormat.short(s.todayRevenue / s.todayRides) else "₹0"
+        b.adminHeroSummary.text = "Average today: $avgToday / ride  ·  Last 7 days: ${AdminFormat.money(s.weekRevenue)}"
 
         // KPI cards
         b.adminKpiDrivers.text = s.totalDrivers.toString()
@@ -687,7 +760,6 @@ class SuperAdminActivity : AppCompatActivity() {
 
         renderTopDrivers(s)
         renderExpiring(s, now)
-        renderRecent(s, now)
     }
 
     private fun growthChip(s: DashboardSnapshot): Pair<String, Int> = when {
@@ -753,27 +825,55 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminExpiringEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
     }
 
-    private fun renderRecent(s: DashboardSnapshot, now: Long) {
-        val resolver = AdminAnalytics.nameResolver(users)
-        val rows = s.recentBookings.mapIndexed { i, r ->
-            val route = listOf(r.pickupAddr.trim(), r.dropAddr.trim()).filter { it.isNotEmpty() }.joinToString(" → ")
-            val sub = buildString {
-                append(resolver(r.driverEmail))
-                if (r.bookedAt > 0L) append(" · ").append(AdminFormat.time(r.bookedAt))
-                if (route.isNotEmpty()) append("\n").append(route)
-            }
-            AdminRowModel(
-                key = "$i-${r.bookedAt}", rank = "🚖",
-                title = "${AdminFormat.money(r.fare)} · ${AdminAnalytics.canonicalApp(r.app)}",
-                subtitle = sub,
-                value = if (r.bookedAt > 0L) AdminFormat.dayLabel(AdminTime.dayStart(r.bookedAt), now).substringBefore(',') else "—",
-                valueColor = color(R.color.adm_text_dim)
-            )
+    private fun exportDriversMenu() {
+        if (users.isEmpty()) {
+            toast("No registered drivers loaded yet.")
+            return
         }
-        b.adminRecentList.fillRows(rows)
-        b.adminRecentEmpty.text = bookingsError?.let { "Could not load bookings: $it" }
-            ?: "Synced confirmations will appear here."
-        b.adminRecentEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        showActionSheet(
+            "Export Registered Drivers",
+            "Choose format (${users.size} drivers)",
+            listOf(
+                SheetAction("💬", "Save All Contacts (.vcf) — Add to WhatsApp") {
+                    val vcf = AdminExport.usersVcard(users)
+                    if (vcf.isBlank()) {
+                        toast("No valid 10-digit mobile numbers found.")
+                        return@SheetAction
+                    }
+                    runCatching {
+                        val dir = java.io.File(cacheDir, "exports").apply { mkdirs() }
+                        val outFile = java.io.File(dir, "RideHelper_Drivers_${System.currentTimeMillis()}.vcf")
+                        outFile.writeText(vcf, Charsets.UTF_8)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+                        val send = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "text/x-vcard")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(send, "Import All Drivers into Contacts"))
+                    }.onFailure {
+                        shareText("Drivers Contacts (.vcf)", vcf)
+                    }
+                },
+                SheetAction("📄", "Export Drivers CSV (.csv)") {
+                    val csv = AdminExport.usersCsv(users, System.currentTimeMillis())
+                    runCatching {
+                        val dir = java.io.File(cacheDir, "exports").apply { mkdirs() }
+                        val outFile = java.io.File(dir, "RideHelper_Drivers_${System.currentTimeMillis()}.csv")
+                        outFile.writeText(csv, Charsets.UTF_8)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/csv"
+                            putExtra(Intent.EXTRA_SUBJECT, "RideHelper Drivers CSV")
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(send, "Export Drivers CSV"))
+                    }.onFailure {
+                        shareText("Drivers", csv)
+                    }
+                }
+            )
+        )
     }
 
     // ════════════════════════════════════════════════════════
@@ -947,19 +1047,30 @@ class SuperAdminActivity : AppCompatActivity() {
     private fun applyPlan(user: RegisteredUser, plan: ProPlan, extend: Boolean) {
         val now = System.currentTimeMillis()
         val start = now
-        val base = if (extend && user.renewalAt > now) user.renewalAt else start
-        val expiry = ProPlans.expiryFrom(base, plan.days)
         val verb = if (extend) "added to" else "activated for"
         mutate("${plan.label} (₹${plan.priceRs}) $verb ${user.email}") { token ->
-            FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
+            val adminEmail = AuthSession.email(this)
+            val base = if (extend && user.renewalAt > start) user.renewalAt else start
+            val expiry = ProPlans.expiryFrom(base, plan.days)
+            val err = FirebaseUserRepo.setSubscription(token, adminEmail, user.email, start, expiry)
+            if (err == null) {
+                ReferralRepo.grantFirstActivationBonusIfEligible(token, adminEmail, user.email, user.username, now)
+            }
+            err
         }
     }
 
     private fun setMembership(user: RegisteredUser, chosenExpiry: Long) {
-        val start = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        val start = now
         val expiry = AdminTime.endOfDay(chosenExpiry)
         mutate("Pro expiry updated for ${user.email}") { token ->
-            FirebaseUserRepo.setSubscription(token, AuthSession.email(this), user.email, start, expiry)
+            val adminEmail = AuthSession.email(this)
+            val err = FirebaseUserRepo.setSubscription(token, adminEmail, user.email, start, expiry)
+            if (err == null) {
+                ReferralRepo.grantFirstActivationBonusIfEligible(token, adminEmail, user.email, user.username, now)
+            }
+            err
         }
     }
 
@@ -1129,56 +1240,366 @@ class SuperAdminActivity : AppCompatActivity() {
     // ════════════════════════════════════════════════════════
     private fun renderBookingChips() {
         b.adminBookingPeriodGroup.removeAllViews()
-        Period.values().forEach { period ->
-            b.adminBookingPeriodGroup.addView(filterChip(period.label, period == bookingPeriod) {
-                bookingPeriod = period
-                renderBookingChips()
-                renderBookings()
-            })
+        BookingDateFilter.values().forEach { df ->
+            val active = df == bookingCriteria.dateFilter
+            val label = if (df == BookingDateFilter.CUSTOM && bookingCriteria.customDayStartMs > 0L && active) {
+                SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(bookingCriteria.customDayStartMs))
+            } else {
+                df.label
+            }
+            val pill = bookingDatePill(label, active) {
+                if (df == BookingDateFilter.CUSTOM) {
+                    val initial = bookingCriteria.customDayStartMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    chooseDate(initial) { chosenDay ->
+                        bookingCriteria = bookingCriteria.copy(
+                            dateFilter = BookingDateFilter.CUSTOM,
+                            customDayStartMs = AdminTime.dayStart(chosenDay)
+                        )
+                        renderBookingChips()
+                        renderBookings()
+                    }
+                } else {
+                    bookingCriteria = bookingCriteria.copy(dateFilter = df)
+                    renderBookingChips()
+                    renderBookings()
+                }
+            }
+            b.adminBookingPeriodGroup.addView(pill)
         }
+    }
+
+    private fun bookingDatePill(label: String, active: Boolean, onClick: () -> Unit): LinearLayout {
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setBackgroundResource(if (active) R.drawable.bg_adm_chip_active_cyan else R.drawable.bg_adm_chip_idle)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+        }
+        val icon = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_adm_calendar)
+            setColorFilter(if (active) android.graphics.Color.parseColor("#041128") else android.graphics.Color.parseColor("#CBD5E1"))
+        }
+        pill.addView(icon, LinearLayout.LayoutParams(dp(14), dp(14)))
+        pill.addView(TextView(this).apply {
+            text = label
+            setTextColor(if (active) android.graphics.Color.parseColor("#041128") else android.graphics.Color.parseColor("#E2E8F0"))
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(6), 0, 0, 0)
+        })
+        pill.setOnClickListener {
+            animatePress(pill)
+            onClick()
+        }
+        return pill
+    }
+
+    private fun animatePress(v: View) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+        v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(75L).withEndAction {
+            v.animate().scaleX(1f).scaleY(1f).setDuration(110L).start()
+        }.start()
     }
 
     private fun visibleBookings(now: Long): List<Booking> {
-        val query = b.adminBookingSearch.text?.toString().orEmpty().trim()
         val resolver = AdminAnalytics.nameResolver(users)
-        return bookings.filter { bookingPeriod.contains(it.bookedAt, now) }
-            .filter {
-                query.isBlank() || resolver(it.driverEmail).contains(query, true) ||
-                    it.driverEmail.contains(query, true) || it.app.contains(query, true) ||
-                    it.pickupAddr.contains(query, true) || it.dropAddr.contains(query, true)
-            }
+        return AdminBookingsHelper.filterAndSort(bookings, bookingCriteria, resolver, now)
+    }
+
+    private fun updateAdminSkeletons() {
+        val showUsersSkel = usersLoading && users.isEmpty()
+        val showBookingsSkel = bookingsLoading && bookings.isEmpty()
+        val showDashSkel = showUsersSkel && showBookingsSkel
+
+        SkeletonPulse.setVisible(b.adminDashboardSkeleton, showDashSkel)
+        SkeletonPulse.setVisible(b.adminUsersSkeleton, showUsersSkel)
+        b.adminUsersList.visibility = if (showUsersSkel) View.INVISIBLE else View.VISIBLE
+        if (showUsersSkel) b.adminUsersEmpty.visibility = View.GONE
+
+        SkeletonPulse.setVisible(b.adminBookingsSkeleton, showBookingsSkel)
+        b.adminBookingsList.visibility = if (showBookingsSkel) View.INVISIBLE else View.VISIBLE
+        if (showBookingsSkel) b.adminBookingsEmpty.visibility = View.GONE
+
+        SkeletonPulse.setVisible(b.adminRevenueSkeleton, showBookingsSkel)
+        SkeletonPulse.setVisible(
+            b.adminMessagesSkeleton,
+            announcementLoading && b.adminPublishedMessageCard.visibility != View.VISIBLE
+        )
     }
 
     private fun renderBookings() {
+        updateAdminSkeletons()
         val now = System.currentTimeMillis()
         val resolver = AdminAnalytics.nameResolver(users)
+        val photoByEmail = users.associate { AuthValidator.normalizeEmail(it.email) to it.photoUrl }
         val rows = visibleBookings(now)
-        val total = rows.sumOf { AdminAnalytics.fare(it) }
+        val metrics = AdminBookingsHelper.computeMetrics(rows)
+
+        b.adminBookingStatTotal.text = metrics.totalBookings.toString()
+        b.adminBookingStatEarnings.text = AdminFormat.money(metrics.totalEarnings)
+        b.adminBookingStatCompleted.text = metrics.completedCount.toString()
+        b.adminBookingStatCancelled.text = metrics.cancelledCount.toString()
+
+        val hasExtraFilters = bookingCriteria.appFilter.isNotBlank() || bookingCriteria.sort != BookingSort.LATEST
+        b.adminBookingFilterBadge.visibility = if (hasExtraFilters) View.VISIBLE else View.GONE
+        if (hasExtraFilters) {
+            val parts = ArrayList<String>(2)
+            if (bookingCriteria.appFilter.isNotBlank()) parts.add("App: ${bookingCriteria.appFilter}")
+            if (bookingCriteria.sort != BookingSort.LATEST) parts.add("Sort: ${bookingCriteria.sort.label}")
+            b.adminBookingActiveFilterChip.text = parts.joinToString("  ·  ")
+            b.adminBookingActiveFiltersRow.visibility = View.VISIBLE
+        } else {
+            b.adminBookingActiveFiltersRow.visibility = View.GONE
+        }
 
         val list = mutableListOf<BookingRow>()
-        rows.groupBy { if (it.bookedAt > 0L) AdminTime.dayStart(it.bookedAt) else null }
-            .entries.sortedByDescending { it.key ?: Long.MIN_VALUE }
-            .forEach { (day, items) ->
-                list += BookingRow.Header(
-                    day?.let { AdminFormat.dayLabel(it, now) } ?: "Date unavailable",
-                    items.size, items.sumOf { AdminAnalytics.fare(it) }
-                )
-                items.sortedByDescending { it.bookedAt }.forEach { list += BookingRow.Item(it, resolver(it.driverEmail)) }
+        if (bookingCriteria.sort == BookingSort.HIGHEST_FARE) {
+            if (rows.isNotEmpty()) {
+                list += BookingRow.Header("Highest Fare", rows.size, metrics.totalEarnings)
+                rows.forEach { booking ->
+                    val photo = photoByEmail[AuthValidator.normalizeEmail(booking.driverEmail)].orEmpty()
+                    list += BookingRow.Item(booking, resolver(booking.driverEmail), photo)
+                }
             }
+        } else {
+            rows.groupBy { if (it.bookedAt > 0L) AdminTime.dayStart(it.bookedAt) else null }
+                .entries.sortedByDescending { it.key ?: Long.MIN_VALUE }
+                .forEach { (day, items) ->
+                    list += BookingRow.Header(
+                        day?.let { AdminFormat.dayLabel(it, now) } ?: "Date unavailable",
+                        items.size, items.sumOf { AdminAnalytics.fare(it) }
+                    )
+                    items.sortedByDescending { it.bookedAt }.forEach { booking ->
+                        val photo = photoByEmail[AuthValidator.normalizeEmail(booking.driverEmail)].orEmpty()
+                        list += BookingRow.Item(booking, resolver(booking.driverEmail), photo)
+                    }
+                }
+        }
         bookingAdapter.submitList(list)
 
-        b.adminBookingsSummary.text = "${AdminFormat.plural(rows.size, "booking")} · ${AdminFormat.money(total)}"
-        b.adminBookingsEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
-        b.adminBookingsEmpty.text = bookingsError?.let { "Could not load bookings: $it" } ?: when {
+        b.adminBookingsSummary.text = "📊  ${AdminFormat.plural(metrics.totalBookings, "booking")} · ${AdminFormat.money(metrics.totalEarnings)}"
+        val showEmpty = rows.isEmpty() && !(bookingsLoading && bookings.isEmpty())
+        b.adminBookingsEmpty.visibility = if (showEmpty) View.VISIBLE else View.GONE
+        val periodName = if (bookingCriteria.dateFilter == BookingDateFilter.CUSTOM && bookingCriteria.customDayStartMs > 0L) {
+            AdminFormat.date(bookingCriteria.customDayStartMs)
+        } else {
+            bookingCriteria.dateFilter.label.lowercase()
+        }
+        b.adminBookingsEmpty.text = bookingsError ?: when {
             bookings.isEmpty() -> "No confirmed bookings synced yet."
-            else -> "No confirmed bookings for ${bookingPeriod.label.lowercase()}. Try a longer period."
+            else -> "No bookings matched for $periodName."
         }
     }
 
-    private fun exportVisibleBookings() {
+    private fun showBookingFilterSheet() {
+        val sheet = BottomSheetDialog(this)
+        val fb = com.vasant.cab.databinding.DialogAdminBookingFiltersBinding.inflate(layoutInflater)
+        sheet.setContentView(fb.root)
+        sheet.setOnShowListener {
+            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+
+        var draftApp = bookingCriteria.appFilter
+        var draftSort = bookingCriteria.sort
+
+        fun renderFilterPills() {
+            fb.filterPlatformGroup.removeAllViews()
+            val platforms = listOf("" to "All Apps") + AdminBookingsHelper.SUPPORTED_PLATFORMS.map { it to it }
+            platforms.forEach { (value, label) ->
+                val selected = draftApp.equals(value, ignoreCase = true)
+                fb.filterPlatformGroup.addView(TextView(this).apply {
+                    text = label
+                    textSize = 12.5f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(if (selected) android.graphics.Color.parseColor("#041128") else android.graphics.Color.WHITE)
+                    setBackgroundResource(if (selected) R.drawable.bg_adm_chip_active_cyan else R.drawable.bg_adm_chip_idle)
+                    setPadding(dp(14), dp(9), dp(14), dp(9))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(8) }
+                    setOnClickListener {
+                        draftApp = value
+                        renderFilterPills()
+                    }
+                })
+            }
+
+            fb.filterSortGroup.removeAllViews()
+            BookingSort.values().forEach { sortOption ->
+                val selected = draftSort == sortOption
+                fb.filterSortGroup.addView(TextView(this).apply {
+                    text = sortOption.label
+                    textSize = 12.5f
+                    gravity = android.view.Gravity.CENTER
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(if (selected) android.graphics.Color.parseColor("#041128") else android.graphics.Color.WHITE)
+                    setBackgroundResource(if (selected) R.drawable.bg_adm_chip_active_cyan else R.drawable.bg_adm_chip_idle)
+                    setPadding(dp(12), dp(11), dp(12), dp(11))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (sortOption == BookingSort.LATEST) marginEnd = dp(8)
+                    }
+                    setOnClickListener {
+                        draftSort = sortOption
+                        renderFilterPills()
+                    }
+                })
+            }
+        }
+
+        renderFilterPills()
+        fb.filterCustomDateBtn.text = if (bookingCriteria.dateFilter == BookingDateFilter.CUSTOM && bookingCriteria.customDayStartMs > 0L) {
+            "Custom Date: ${AdminFormat.date(bookingCriteria.customDayStartMs)}"
+        } else {
+            "Pick Custom Date..."
+        }
+        fb.filterCustomDateBtn.setOnClickListener {
+            val initial = bookingCriteria.customDayStartMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+            chooseDate(initial) { chosen ->
+                bookingCriteria = bookingCriteria.copy(
+                    dateFilter = BookingDateFilter.CUSTOM,
+                    customDayStartMs = AdminTime.dayStart(chosen),
+                    appFilter = draftApp,
+                    sort = draftSort
+                )
+                sheet.dismiss()
+                renderBookingChips()
+                renderBookings()
+            }
+        }
+        fb.filterResetBtn.setOnClickListener {
+            bookingCriteria = BookingFilterCriteria(query = bookingCriteria.query)
+            sheet.dismiss()
+            renderBookingChips()
+            renderBookings()
+        }
+        fb.filterDoneBtn.setOnClickListener {
+            bookingCriteria = bookingCriteria.copy(appFilter = draftApp, sort = draftSort)
+            sheet.dismiss()
+            renderBookingChips()
+            renderBookings()
+        }
+        sheet.show()
+    }
+
+    private fun showBookingDetailsSheet(booking: Booking, driverName: String) {
+        val sheet = BottomSheetDialog(this)
+        val db = com.vasant.cab.databinding.DialogAdminBookingDetailsBinding.inflate(layoutInflater)
+        sheet.setContentView(db.root)
+        sheet.setOnShowListener {
+            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+
+        val status = AdminBookingsHelper.resolveStatus(booking)
+        val (statusLabel, statusColor) = when (status) {
+            BookingStatus.CONFIRMED -> "✓ Confirmed" to android.graphics.Color.parseColor("#4ADE80")
+            BookingStatus.COMPLETED -> "✓ Completed" to android.graphics.Color.parseColor("#4ADE80")
+            BookingStatus.CANCELLED -> "✕ Cancelled" to android.graphics.Color.parseColor("#EF4444")
+            BookingStatus.PENDING -> "⏳ Pending" to android.graphics.Color.parseColor("#FACC15")
+        }
+        db.detailBookingFare.text = AdminFormat.money(booking.fare)
+        db.detailBookingStatus.text = statusLabel
+        db.detailBookingStatus.stylePill(statusColor, radiusDp = 14)
+        db.detailBookingTime.text = if (booking.bookedAt > 0L) {
+            "${AdminFormat.date(booking.bookedAt)} · ${AdminFormat.time(booking.bookedAt)}"
+        } else {
+            "Confirmation time unavailable"
+        }
+
+        val matchedUser = users.firstOrNull {
+            AuthValidator.normalizeEmail(it.email) == AuthValidator.normalizeEmail(booking.driverEmail)
+        }
+        db.detailDriverAvatar.text = AdminFormat.initial(driverName)
+        db.detailDriverAvatar.styleAvatar(android.graphics.Color.parseColor("#38BDF8"))
+        AdminAvatarLoader.load(matchedUser?.photoUrl, db.detailDriverPhoto)
+        db.detailDriverName.text = driverName
+        db.detailDriverEmail.text = booking.driverEmail.ifBlank { "Email unavailable" }
+
+        val metaParts = listOfNotNull(
+            matchedUser?.mobile?.takeIf { it.isNotBlank() }?.let { "📞 $it" },
+            matchedUser?.vehicleNo?.takeIf { it.isNotBlank() }?.let { "🚘 $it" }
+        )
+        if (metaParts.isNotEmpty()) {
+            db.detailDriverVehicleMobile.visibility = View.VISIBLE
+            db.detailDriverVehicleMobile.text = metaParts.joinToString("   ·   ")
+        }
+
+        val appName = AdminAnalytics.canonicalApp(booking.app)
+        db.detailBookingAppName.text = appName
+        val assetFile = AdminAssetIcons.assetFileFor(booking.app)
+        val appBmp = assetFile?.let { AdminAssetIcons.get(this, it) }
+        if (appBmp != null) {
+            db.detailBookingAppIcon.setImageBitmap(appBmp)
+            db.detailBookingAppIcon.visibility = View.VISIBLE
+        } else {
+            db.detailBookingAppIcon.visibility = View.GONE
+        }
+
+        db.detailPickupAddress.text = "🟢 Pickup: ${booking.pickupAddr.trim().ifEmpty { "Not captured" }}"
+        db.detailDropAddress.text = "📍 Drop: ${booking.dropAddr.trim().ifEmpty { "Not captured" }}"
+        val distList = ArrayList<String>(2)
+        if (booking.pickupKm >= 0.0) distList.add("Pickup: ${String.format(Locale.US, "%.1f", booking.pickupKm)} km")
+        if (booking.tripKm >= 0.0) distList.add("Trip Distance: ${String.format(Locale.US, "%.1f", booking.tripKm)} km")
+        db.detailDistances.text = if (distList.isNotEmpty()) "🛣  ${distList.joinToString("  ·  ")}" else "🛣  Distance unavailable"
+
+        if (matchedUser != null && matchedUser.mobile.isNotBlank()) {
+            db.detailCallDriverBtn.visibility = View.VISIBLE
+            db.detailCallDriverBtn.setOnClickListener {
+                sheet.dismiss()
+                dial(matchedUser)
+            }
+        }
+        db.detailShareBtn.setOnClickListener {
+            val summary = buildString {
+                appendLine("RideHelper Booking Details")
+                appendLine("Driver: $driverName (${booking.driverEmail})")
+                appendLine("App: $appName · Status: ${status.label}")
+                appendLine("Fare: ${AdminFormat.money(booking.fare)}")
+                if (booking.bookedAt > 0L) appendLine("Time: ${AdminFormat.date(booking.bookedAt)}, ${AdminFormat.time(booking.bookedAt)}")
+                appendLine("Pickup: ${booking.pickupAddr.ifBlank { "N/A" }}")
+                appendLine("Drop: ${booking.dropAddr.ifBlank { "N/A" }}")
+            }
+            shareText("Booking Details", summary)
+        }
+        db.detailCloseBtn.setOnClickListener { sheet.dismiss() }
+        sheet.show()
+    }
+
+    private fun exportVisibleBookings(asExcel: Boolean = false) {
         val rows = visibleBookings(System.currentTimeMillis())
         if (rows.isEmpty()) { toast("Nothing to export for this filter."); return }
-        shareText("Bookings", AdminExport.bookingsCsv(rows, AdminAnalytics.nameResolver(users)))
+        val resolver = AdminAnalytics.nameResolver(users)
+        val content = if (asExcel) {
+            AdminExport.bookingsExcelXml(rows, resolver)
+        } else {
+            AdminExport.bookingsCsv(rows, resolver)
+        }
+        val ext = if (asExcel) "xls" else "csv"
+        val mime = if (asExcel) "application/vnd.ms-excel" else "text/csv"
+        val title = if (asExcel) "Bookings Excel" else "Bookings CSV"
+        runCatching {
+            val dir = java.io.File(cacheDir, "exports").apply { mkdirs() }
+            val outFile = java.io.File(dir, "RideHelper_Bookings_${System.currentTimeMillis()}.$ext")
+            outFile.writeText(content, Charsets.UTF_8)
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "Export $title"))
+        }.onFailure {
+            shareText(title, content)
+        }
     }
 
     // ════════════════════════════════════════════════════════
@@ -1272,7 +1693,7 @@ class SuperAdminActivity : AppCompatActivity() {
             "${AdminFormat.plural(periodRides, "ride")} · ${AdminFormat.plural(totals.size, "driver")}"
         b.adminDriverRevenueList.visibility = if (remaining.isEmpty()) View.GONE else View.VISIBLE
         b.adminRevenueEmpty.visibility = if (totals.isEmpty()) View.VISIBLE else View.GONE
-        b.adminRevenueEmpty.text = bookingsError?.let { "Could not load revenue: $it" }
+        b.adminRevenueEmpty.text = bookingsError
             ?: "No confirmed rides for ${revenuePeriod.label.lowercase()}."
 
         renderArchive(now)
@@ -1732,12 +2153,20 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     private fun loadAnnouncement() {
-        authed { token ->
-            FirebaseUserRepo.fetchAnnouncement(token).onSuccess { announcement ->
-                runUi {
+        announcementLoading = true
+        updateAdminSkeletons()
+        authed(onError = {
+            announcementLoading = false
+            updateAdminSkeletons()
+        }) { token ->
+            val res = FirebaseUserRepo.fetchAnnouncement(token)
+            runUi {
+                announcementLoading = false
+                res.onSuccess { announcement ->
                     showPublishedMessage(announcement.message, announcement.active)
                     b.adminMandatoryUpdateSwitch.isChecked = announcement.active && announcement.mandatoryUpdate
                 }
+                updateAdminSkeletons()
             }
         }
     }
@@ -1779,8 +2208,10 @@ class SuperAdminActivity : AppCompatActivity() {
                 }
             }.onFailure { err ->
                 if (!autoPrompt) {
-                    b.adminUpdateMessage.text = "Could not check for updates: ${err.message ?: "Network error"}"
-                    toast("Update check failed: ${err.message ?: "Network error"}")
+                    val friendly = ConnectivityMonitor.friendlyNetworkError(this, err)
+                    connectivitySession?.notifyNetworkFailure()
+                    b.adminUpdateMessage.text = friendly
+                    toast(friendly)
                 }
             }
         }

@@ -749,4 +749,72 @@ class TurboRuntimeTest {
             com.vasant.cab.update.AppUpdater.parseApkAssetPathFromExpandedHtml(html)
         )
     }
+
+    @Test
+    fun accessibilityWatchdogIgnoresBriefRebindAndDetachDuringActiveWatchdog() {
+        // Brief OS unbind (<6s) must not trigger false "Accessibility off" popup.
+        assertFalse(
+            TurboForegroundService.shouldReportUnboundAccessibility(
+                bound = false,
+                unboundElapsedMs = 2_500L,
+                serviceUptimeMs = 60_000L
+            )
+        )
+        // Sustained unbind (>=6s) after startup still alerts cleanly.
+        assertTrue(
+            TurboForegroundService.shouldReportUnboundAccessibility(
+                bound = false,
+                unboundElapsedMs = 6_000L,
+                serviceUptimeMs = 60_000L
+            )
+        )
+        // Never alert when service is bound.
+        assertFalse(
+            TurboForegroundService.shouldReportUnboundAccessibility(
+                bound = true,
+                unboundElapsedMs = 30_000L,
+                serviceUptimeMs = 60_000L
+            )
+        )
+
+        // Detach during brief OS rebind (OS setting still ON + foreground watchdog running) must not flash alert.
+        assertFalse(
+            TripAccessibilityService.shouldAlertFromServiceDetach(
+                turboEnabled = true,
+                pausedForUpi = false,
+                upiSafetyPaused = false,
+                accessibilityEnabledInOs = true,
+                foregroundWatchdogActive = true
+            )
+        )
+        // Genuine disable in OS Settings or detach while foreground watchdog is inactive must still alert.
+        assertTrue(
+            TripAccessibilityService.shouldAlertFromServiceDetach(
+                turboEnabled = true,
+                pausedForUpi = false,
+                upiSafetyPaused = false,
+                accessibilityEnabledInOs = false,
+                foregroundWatchdogActive = true
+            )
+        )
+        assertTrue(
+            TripAccessibilityService.shouldAlertFromServiceDetach(
+                turboEnabled = true,
+                pausedForUpi = false,
+                upiSafetyPaused = false,
+                accessibilityEnabledInOs = true,
+                foregroundWatchdogActive = false
+            )
+        )
+        // Never alert when UPI-paused or disabled.
+        assertFalse(
+            TripAccessibilityService.shouldAlertFromServiceDetach(
+                turboEnabled = true,
+                pausedForUpi = true,
+                upiSafetyPaused = false,
+                accessibilityEnabledInOs = false,
+                foregroundWatchdogActive = false
+            )
+        )
+    }
 }

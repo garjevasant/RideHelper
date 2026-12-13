@@ -737,7 +737,6 @@ open class TripAccessibilityService : AccessibilityService() {
             val acceptNode = findAccept(root, scan, app, pkg, trip.hasDistances && !rootPostAccept)
             var cardFareVerified = acceptNode == null
             if (acceptNode != null) {
-                FloatingOverlayController.noteCardSeen()
                 val scoped = scopedCardScan(acceptNode, root, acceptWords)
                 val uberAcceptRecognized = app != "Uber" ||
                     UberIds.kindScore(
@@ -820,7 +819,7 @@ open class TripAccessibilityService : AccessibilityService() {
             }
             if (disabledAcceptSeen) {
                 TurboRuntime.observeTrip(pkg, acceptVisible = true, status = "Offer waiting for its accept timer")
-            } else if (!devDialogSeen && !st.sent) {
+            } else if (!devDialogSeen && !st.sent && !lostSeen) {
                 if (app == "Uber") {
                     val nowLog = SystemClock.uptimeMillis()
                     if (nowLog - lastUberIdleLogAt > 2_000L) {
@@ -828,7 +827,14 @@ open class TripAccessibilityService : AccessibilityService() {
                         Log.i("ServiceCore", "Uber scan roots=${roots.size} bestOffer=null sent=${st.sent} ocr=${CardOcrFallback.isSupported()}")
                     }
                 }
-                if (hasSubstantialRootWindow(roots) && !(app == "Ola" && isOlaIdleUi(pkg, roots))) {
+                val skipRapidoOcr = app == "Rapido" && roots.any { r ->
+                    runCatching {
+                        r.findAccessibilityNodeInfosByText("Order is no longer available").isNotEmpty() ||
+                            r.findAccessibilityNodeInfosByText("Missed").isNotEmpty() ||
+                            r.findAccessibilityNodeInfosByText("Offline").isNotEmpty()
+                    }.getOrDefault(false)
+                }
+                if (!skipRapidoOcr && hasSubstantialRootWindow(roots) && !(app == "Ola" && isOlaIdleUi(pkg, roots))) {
                     triggerOcrFallback(app, pkg, acceptWords, startedNs)
                 }
             }
@@ -877,7 +883,6 @@ open class TripAccessibilityService : AccessibilityService() {
         startedNs: Long
     ): Boolean {
         val st = stateFor(app)
-        FloatingOverlayController.noteCardSeen()
         st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
         val tripKey = offerTripKey(app, trip)
         if (tripKey != st.seenKey || (!st.sent && System.currentTimeMillis() - st.seenAt > 3_000L) || System.currentTimeMillis() - st.seenAt > 20_000L) {
@@ -921,6 +926,7 @@ open class TripAccessibilityService : AccessibilityService() {
         }
 
         val label = nodeText(acceptNode).ifBlank { btnLabel(acceptNode) }
+        FloatingOverlayController.noteCardSeen()
         if (app == "Ola" && OlaCountdown.counting(label)) {
             TurboRuntime.observeTrip(pkg, trip.fare, true, "Ola ₹${trip.fare.toInt()}: waiting for countdown ($label)")
             olaArm(pkg, tripKey, acceptNode, trip, startedNs)
@@ -2583,7 +2589,7 @@ open class TripAccessibilityService : AccessibilityService() {
         if (instance === this) instance = null
         overlayController?.onServiceDetached()
         FloatingOverlayController.setTargetDriverAppForeground(false)
-        if (TurboRuntime.enabled && !TurboForegroundService.isPausedForUpi()) {
+        if (shouldShowDetachAlert()) {
             AccessibilityAlertManager.showAlert(applicationContext, forceNow = false)
         }
         return super.onUnbind(intent)
@@ -2605,11 +2611,19 @@ open class TripAccessibilityService : AccessibilityService() {
         TurboRuntime.accessibilityConnected = false
         TurboRuntime.lastError = "Accessibility service disconnected"
         TurboRuntime.save(this)
-        if (TurboRuntime.enabled && !TurboForegroundService.isPausedForUpi()) {
+        if (shouldShowDetachAlert()) {
             AccessibilityAlertManager.showAlert(applicationContext, forceNow = false)
         }
         super.onDestroy()
     }
+
+    private fun shouldShowDetachAlert(): Boolean = shouldAlertFromServiceDetach(
+        turboEnabled = TurboRuntime.enabled,
+        pausedForUpi = TurboForegroundService.isPausedForUpi(),
+        upiSafetyPaused = TurboRuntime.upiSafetyPaused,
+        accessibilityEnabledInOs = AccessibilityAlertManager.isAccessibilityEnabled(applicationContext),
+        foregroundWatchdogActive = TurboRuntime.foregroundRunning
+    )
 
     private fun initAcceptedSound() {
         runCatching {
@@ -2684,13 +2698,20 @@ open class TripAccessibilityService : AccessibilityService() {
                         best = scan to trip
                     } else {
                         val sameFare = kotlin.math.abs(trip.fare - best.second.fare) < 1.0
-                        if (!sameFare) break
-                        val prevAddrScore = (if (best.second.pickupAddr.isNullOrBlank()) 0 else 1) +
-                            (if (best.second.dropAddr.isNullOrBlank()) 0 else 1)
-                        val newAddrScore = (if (trip.pickupAddr.isNullOrBlank()) 0 else 1) +
-                            (if (trip.dropAddr.isNullOrBlank()) 0 else 1)
-                        if (newAddrScore > prevAddrScore) {
-                            best = scan to trip
+                        if (!sameFare) {
+                            if (!best.second.hasDistances && trip.hasDistances && trip.fare > best.second.fare) {
+                                best = scan to trip
+                            } else {
+                                break
+                            }
+                        } else {
+                            val prevAddrScore = (if (best.second.pickupAddr.isNullOrBlank()) 0 else 1) +
+                                (if (best.second.dropAddr.isNullOrBlank()) 0 else 1)
+                            val newAddrScore = (if (trip.pickupAddr.isNullOrBlank()) 0 else 1) +
+                                (if (trip.dropAddr.isNullOrBlank()) 0 else 1)
+                            if (newAddrScore > prevAddrScore) {
+                                best = scan to trip
+                            }
                         }
                     }
                     val bestTrip = best.second
@@ -3149,6 +3170,19 @@ open class TripAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile private var instance: TripAccessibilityService? = null
         @Volatile private var lastForegroundPkg: String = ""
+
+        /** Avoids flashing an alert during brief OS unbind/rebind while the foreground watchdog is monitoring recovery. */
+        internal fun shouldAlertFromServiceDetach(
+            turboEnabled: Boolean,
+            pausedForUpi: Boolean,
+            upiSafetyPaused: Boolean,
+            accessibilityEnabledInOs: Boolean,
+            foregroundWatchdogActive: Boolean
+        ): Boolean {
+            if (!turboEnabled || pausedForUpi || upiSafetyPaused) return false
+            if (accessibilityEnabledInOs && foregroundWatchdogActive) return false
+            return true
+        }
 
         private val SETTINGS_AND_INSTALLER_PACKAGES = setOf(
             "com.android.settings",

@@ -428,30 +428,38 @@ class FloatingOverlayController(private val ctx: Context) {
 
     private fun isLiveActive(): Boolean = TurboRuntime.enabled && !TurboRuntime.pause
 
-    private fun shouldShow(): Boolean {
+    private fun shouldAttach(): Boolean {
         if (!TurboRuntime.accessibilityConnected) return false
         if (!AuthSession.isLoggedIn(ctx)) return false
         if (TurboRuntime.upiSafetyPaused) return false
         if (appVisible) return false
         if (activeRide) return false
-        val now = SystemClock.uptimeMillis()
-        if (now < tapHideUntil || now < cardHideUntil) return false
         return (TurboRuntime.enabled && !TurboRuntime.pause) || offByCircle
+    }
+
+    private fun isTemporarilyHidden(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        return now < tapHideUntil || now < cardHideUntil
     }
 
     fun update() {
         if (acceptedBadgeUntil > 0L && SystemClock.uptimeMillis() > acceptedBadgeUntil) {
             acceptedBadgeUntil = 0L
         }
-        val show = shouldShow()
-        if (!show) {
+        if (!shouldAttach()) {
             removeViewInternal()
             return
         }
         if (!added) {
             addViewInternal()
-        } else {
-            dotView?.invalidate()
+        }
+        val view = dotView ?: return
+        val desiredVisibility = if (isTemporarilyHidden()) View.GONE else View.VISIBLE
+        if (view.visibility != desiredVisibility) {
+            view.visibility = desiredVisibility
+        }
+        if (desiredVisibility == View.VISIBLE) {
+            view.invalidate()
         }
     }
 
@@ -529,7 +537,7 @@ class FloatingOverlayController(private val ctx: Context) {
     }
 
     private fun clearForTapInternal(x: Int, y: Int) {
-        if (!added || gx1 == 0 || x < gx0 || x > gx1 || y < gy0 || y > gy1) return
+        if (!added || dotView?.visibility != View.VISIBLE || gx1 == 0 || x < gx0 || x > gx1 || y < gy0 || y > gy1) return
         tapHideUntil = SystemClock.uptimeMillis() + 3500L
         ui.postDelayed({ update() }, 3600L)
         if (Looper.myLooper() == Looper.getMainLooper()) {

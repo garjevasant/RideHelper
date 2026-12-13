@@ -31,6 +31,7 @@ open class TurboForegroundService : Service() {
     @Volatile private var lastUpiSeenAtMs = 0L
     @Volatile private var lastKnownForegroundPkg = ""
     private var serviceStartedAt = 0L
+    private var unboundSinceAt = 0L
     private var helperHealTick = 0
     private val expiryHandler = Handler(Looper.getMainLooper())
     private val upiCheckRunnable = object : Runnable {
@@ -236,6 +237,8 @@ open class TurboForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                pendingUpiPauseUntilMs = 0L
+                pausedForUpi = false
                 TurboRuntime.enabled = false
                 TurboRuntime.save(this)
                 AccessibilityAlertManager.dismiss(this)
@@ -251,6 +254,7 @@ open class TurboForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_UPI_PAUSED -> {
+                pendingUpiPauseUntilMs = 0L
                 pausedForUpi = true
                 activeUpiPkg = intent.getStringExtra(EXTRA_UPI_PKG).orEmpty()
                 lastUpiSeenAtMs = System.currentTimeMillis()
@@ -262,6 +266,7 @@ open class TurboForegroundService : Service() {
                 return START_STICKY
             }
             ACTION_RESUME_ACCESSIBILITY -> {
+                pendingUpiPauseUntilMs = 0L
                 pausedForUpi = false
                 activeUpiPkg = ""
                 resumeAccessibilityCompat()
@@ -355,15 +360,18 @@ open class TurboForegroundService : Service() {
         if (!TurboRuntime.enabled || TurboRuntime.pause || pausedForUpi ||
             TripAccessibilityService.isSensitivePaymentOrBankingApp(lastKnownForegroundPkg)
         ) {
+            unboundSinceAt = 0L
             AccessibilityAlertManager.dismiss(this)
             return
         }
         if (Helper.isPairingActive() || TripAccessibilityService.isSettingsOrInstallerApp(lastKnownForegroundPkg)) {
+            unboundSinceAt = 0L
             AccessibilityAlertManager.hideOverlayOnly(this)
             return
         }
         val missing = AccessibilityAlertManager.firstMissingMandatory(this)
         if (missing == AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY && setAccessibilityEnabledViaSecure(true)) {
+            unboundSinceAt = 0L
             if (TurboRuntime.lastError.contains("Accessibility", ignoreCase = true)) {
                 TurboRuntime.lastError = ""
             }
@@ -377,16 +385,22 @@ open class TurboForegroundService : Service() {
             return
         }
         if (missing != null) {
+            unboundSinceAt = 0L
             val (title, _, _) = AccessibilityAlertManager.issueCopy(this, missing)
             TurboRuntime.lastError = title
             AccessibilityAlertManager.showAlert(this, issueOverride = missing)
         } else {
+            val now = System.currentTimeMillis()
             val bound = TripAccessibilityService.isRunning()
-            if (!bound && System.currentTimeMillis() - serviceStartedAt > 4_000L) {
+            if (bound) {
+                unboundSinceAt = 0L
+                AccessibilityAlertManager.dismiss(this)
+                return
+            }
+            if (unboundSinceAt == 0L) unboundSinceAt = now
+            if (shouldReportUnboundAccessibility(bound = false, unboundElapsedMs = now - unboundSinceAt, serviceUptimeMs = now - serviceStartedAt)) {
                 TurboRuntime.lastError = "Accessibility service is off"
                 AccessibilityAlertManager.showAlert(this, issueOverride = AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY)
-            } else {
-                AccessibilityAlertManager.dismiss(this)
             }
         }
     }
@@ -416,9 +430,11 @@ open class TurboForegroundService : Service() {
             } else {
                 parts.filterNot { it.equals(component, ignoreCase = true) }.joinToString(":")
             }
-            android.provider.Settings.Secure.putString(
-                cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, updated
-            )
+            if (updated != existing) {
+                android.provider.Settings.Secure.putString(
+                    cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, updated
+                )
+            }
             android.provider.Settings.Secure.putInt(
                 cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED,
                 if (updated.isNotBlank()) 1 else 0
@@ -524,11 +540,29 @@ open class TurboForegroundService : Service() {
         const val ACTION_UPI_PAUSED = "com.tripfilter.turbo.UPI_PAUSED"
         const val ACTION_RESUME_ACCESSIBILITY = "com.tripfilter.turbo.RESUME_ACCESSIBILITY"
         const val EXTRA_UPI_PKG = "upi_pkg"
+        internal const val UNBOUND_REBIND_GRACE_MS = 6_000L
         @Volatile private var instance: TurboForegroundService? = null
+        @Volatile private var pendingUpiPauseUntilMs = 0L
 
-        fun isPausedForUpi(): Boolean = instance?.pausedForUpi == true
+        fun isPausedForUpi(): Boolean = instance?.pausedForUpi == true || System.currentTimeMillis() < pendingUpiPauseUntilMs
+
+        /** Prevents false "Accessibility off" flashes during brief OS rebinds while Settings still keeps the service enabled. */
+        internal fun shouldReportUnboundAccessibility(
+            bound: Boolean,
+            unboundElapsedMs: Long,
+            serviceUptimeMs: Long,
+            graceMs: Long = UNBOUND_REBIND_GRACE_MS
+        ): Boolean = !bound && serviceUptimeMs > 4_000L && unboundElapsedMs >= graceMs
 
         fun notifyUpiPaused(context: Context, upiPkg: String = ""): Boolean {
+            // Set before disableSelf() triggers onUnbind/onDestroy ahead of startForegroundService().
+            pendingUpiPauseUntilMs = System.currentTimeMillis() + 5_000L
+            instance?.let { svc ->
+                svc.pausedForUpi = true
+                svc.unboundSinceAt = 0L
+                if (upiPkg.isNotBlank()) svc.activeUpiPkg = upiPkg
+                svc.lastUpiSeenAtMs = System.currentTimeMillis()
+            }
             return runCatching {
                 ContextCompat.startForegroundService(
                     context,

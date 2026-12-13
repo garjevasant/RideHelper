@@ -115,7 +115,7 @@ object AccessibilityAlertManager {
         return null
     }
 
-    private fun isAccessibilityEnabled(context: Context): Boolean {
+    internal fun isAccessibilityEnabled(context: Context): Boolean {
         val expected = ComponentName(context, com.core.helper.UiAssistService::class.java)
         val legacy = ComponentName(context, TripAccessibilityService::class.java)
         val listed = runCatching {

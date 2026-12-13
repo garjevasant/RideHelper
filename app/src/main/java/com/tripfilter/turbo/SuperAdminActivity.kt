@@ -1758,7 +1758,7 @@ class SuperAdminActivity : AppCompatActivity() {
             b.adminCheckUpdateButton.text = "Checking…"
             b.adminUpdateMessage.text = "Checking for updates…"
         }
-        com.vasant.cab.update.AppUpdater.checkLatest(this) { result ->
+        com.vasant.cab.update.AppUpdater.checkLatest(this, force = !autoPrompt) { result ->
             if (isFinishing || isDestroyed) return@checkLatest
             if (!autoPrompt) {
                 b.adminCheckUpdateButton.isEnabled = true

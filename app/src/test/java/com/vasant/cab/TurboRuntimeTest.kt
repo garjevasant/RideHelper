@@ -732,4 +732,21 @@ class TurboRuntimeTest {
 
         TurboRuntime.maxFare = 0.0
     }
+
+    @Test
+    fun appUpdaterParsesWebReleaseTagAndExpandedAssetsApkUrl() {
+        val tag = com.vasant.cab.update.AppUpdater.extractTagFromReleaseUrl(
+            "https://github.com/garjevasant/RideHelper/releases/tag/v1.0.4"
+        )
+        org.junit.Assert.assertEquals("v1.0.4", tag)
+        val html = """
+            <a href="/garjevasant/RideHelper/releases/download/v1.0.4/RideHelper-v1.0.4.apk" rel="nofollow">
+              <span class="text-bold">RideHelper-v1.0.4.apk</span>
+            </a>
+        """.trimIndent()
+        org.junit.Assert.assertEquals(
+            "/garjevasant/RideHelper/releases/download/v1.0.4/RideHelper-v1.0.4.apk",
+            com.vasant.cab.update.AppUpdater.parseApkAssetPathFromExpandedHtml(html)
+        )
+    }
 }

@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
                     if (mandatoryUpdateRequired && !AppUpdater.isMandatoryShowing()) {
                         triggerMandatoryUpdateDialogNow("")
                     } else if (!AppUpdater.isMandatoryShowing() &&
-                        System.currentTimeMillis() - lastAutoUpdateCheckAtMs >= 120_000L
+                        System.currentTimeMillis() - lastAutoUpdateCheckAtMs >= 300_000L
                     ) {
                         checkAppUpdate(autoPrompt = true)
                     }
@@ -552,7 +552,7 @@ class MainActivity : AppCompatActivity() {
             b.checkUpdateButton.text = getString(R.string.update_checking_btn)
             b.updateCardMessage.text = getString(R.string.update_checking_msg)
         }
-        AppUpdater.checkLatest(this) { result ->
+        AppUpdater.checkLatest(this, force = !autoPrompt) { result ->
             if (isFinishing || isDestroyed) return@checkLatest
             if (!autoPrompt) {
                 b.checkUpdateButton.isEnabled = true
@@ -588,10 +588,11 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, getString(R.string.update_latest_msg_fmt, current), Toast.LENGTH_SHORT).show()
                     }
                 }
-            }.onFailure {
+            }.onFailure { err ->
                 if (!autoPrompt) {
-                    b.updateCardMessage.text = getString(R.string.update_error_msg)
-                    Toast.makeText(this, getString(R.string.update_error_toast), Toast.LENGTH_SHORT).show()
+                    val detail = err.message?.takeIf { it.isNotBlank() }
+                    b.updateCardMessage.text = detail ?: getString(R.string.update_error_msg)
+                    Toast.makeText(this, detail ?: getString(R.string.update_error_toast), Toast.LENGTH_SHORT).show()
                 }
             }
         }

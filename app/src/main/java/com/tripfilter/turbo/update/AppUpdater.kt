@@ -45,12 +45,18 @@ data class UpdateInfo(
 
 object AppUpdater {
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/garjevasant/RideHelper/releases/latest"
+    private const val WEB_LATEST_RELEASE_URL = "https://github.com/garjevasant/RideHelper/releases/latest"
+    private const val WEB_EXPANDED_ASSETS_PREFIX = "https://github.com/garjevasant/RideHelper/releases/expanded_assets/"
+    private const val CACHE_TTL_MS = 120_000L
     private const val PREF_UPDATER = "rf_updater"
     private const val KEY_SKIPPED_TAG = "skipped_tag"
     private val io = Executors.newSingleThreadExecutor()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     @Volatile private var activeDialog: Dialog? = null
     @Volatile private var activeDialogMandatory: Boolean = false
+    @Volatile private var cachedInfo: UpdateInfo? = null
+    @Volatile private var cachedLocalVersion: String = ""
+    @Volatile private var cachedAtMs: Long = 0L
 
     fun isSkipped(context: Context, tagName: String): Boolean {
         val skipped = context.getSharedPreferences(PREF_UPDATER, Context.MODE_PRIVATE)
@@ -108,66 +114,163 @@ object AppUpdater {
         return Regex("\\d+").findAll(cleaned).mapNotNull { it.value.toIntOrNull() }.toList().ifEmpty { listOf(0) }
     }
 
-    fun checkLatest(context: Context, onResult: (Result<UpdateInfo>) -> Unit) {
+    internal fun extractTagFromReleaseUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val marker = "/releases/tag/"
+        val idx = url.indexOf(marker, ignoreCase = true)
+        if (idx < 0) return null
+        val raw = url.substring(idx + marker.length)
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim('/')
+            .trim()
+        return raw.takeIf { it.isNotEmpty() }
+    }
+
+    internal fun parseApkAssetPathFromExpandedHtml(html: String?): String? {
+        if (html.isNullOrBlank()) return null
+        val match = Regex("""href\s*=\s*["']([^"']*/releases/download/[^"']+\.apk)["']""", RegexOption.IGNORE_CASE)
+            .find(html) ?: return null
+        return match.groupValues[1].trim().takeIf { it.isNotEmpty() }
+    }
+
+    fun checkLatest(context: Context, force: Boolean = false, onResult: (Result<UpdateInfo>) -> Unit) {
         val localVersion = currentVersionName(context)
+        val cached = cachedInfo
+        if (!force && cached != null && cachedLocalVersion == localVersion &&
+            System.currentTimeMillis() - cachedAtMs < CACHE_TTL_MS
+        ) {
+            mainHandler.post { onResult(Result.success(cached)) }
+            return
+        }
         io.execute {
             val res = runCatching {
-                val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "RideHelper-Android")
-                }
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    conn.disconnect()
-                    error("Update server returned HTTP $code")
-                }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-
-                val json = JSONObject(body)
-                val tag = json.optString("tag_name", "v$localVersion").ifBlank { "v$localVersion" }
-                val rawBody = json.optString("body", "").trim()
-                val notes = if (rawBody.isBlank() ||
-                    rawBody.contains("github", ignoreCase = true) ||
-                    rawBody.contains("clay", ignoreCase = true)
-                ) {
-                    "A new version of Ride Helper is ready.\nTap Download & Install to update."
-                } else {
-                    rawBody
-                }
-                val assets = json.optJSONArray("assets")
-                var apkUrl = ""
-                var apkSize = 0L
-                var updatedAt = json.optString("published_at", "")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val a = assets.optJSONObject(i) ?: continue
-                        val name = a.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = a.optString("browser_download_url", "")
-                            apkSize = a.optLong("size", 0L)
-                            updatedAt = a.optString("updated_at", updatedAt)
-                            break
-                        }
+                val info = runCatching { fetchLatestFromWeb(localVersion) }
+                    .getOrElse { webErr ->
+                        runCatching { fetchLatestFromApi(localVersion) }
+                            .getOrElse { apiErr ->
+                                throw IllegalStateException(
+                                    apiErr.message ?: webErr.message ?: "Unable to reach update server."
+                                )
+                            }
                     }
-                }
-                if (apkUrl.isBlank()) error("No APK asset found in release $tag")
-                val normalizedRemote = tag.removePrefix("v").removePrefix("V")
-                UpdateInfo(
-                    tagName = tag,
-                    versionName = normalizedRemote,
-                    apkUrl = apkUrl,
-                    apkSizeBytes = apkSize,
-                    releaseNotes = notes,
-                    updatedAt = updatedAt,
-                    isNewer = isNewerVersion(normalizedRemote, localVersion)
-                )
+                cachedInfo = info
+                cachedLocalVersion = localVersion
+                cachedAtMs = System.currentTimeMillis()
+                info
             }
             mainHandler.post { onResult(res) }
         }
+    }
+
+    private fun fetchLatestFromWeb(localVersion: String): UpdateInfo {
+        var currentUrl = WEB_LATEST_RELEASE_URL
+        var resolvedTag: String? = null
+        for (hop in 0 until 6) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                instanceFollowRedirects = false
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "RideHelper-Android")
+            }
+            val code = conn.responseCode
+            val loc = conn.getHeaderField("Location")
+            conn.disconnect()
+            val candidateUrl = if (!loc.isNullOrBlank()) URL(URL(currentUrl), loc).toString() else currentUrl
+            resolvedTag = extractTagFromReleaseUrl(candidateUrl)
+            if (resolvedTag != null) break
+            if (code in 301..308 && !loc.isNullOrBlank()) {
+                currentUrl = candidateUrl
+            } else {
+                break
+            }
+        }
+        val tag = resolvedTag ?: error("Could not resolve latest release tag.")
+        val encodedTag = java.net.URLEncoder.encode(tag, "UTF-8")
+        val assetsConn = (URL("$WEB_EXPANDED_ASSETS_PREFIX$encodedTag").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("User-Agent", "RideHelper-Android")
+        }
+        val assetsCode = assetsConn.responseCode
+        if (assetsCode !in 200..299) {
+            assetsConn.disconnect()
+            error("Update server returned HTTP $assetsCode")
+        }
+        val html = assetsConn.inputStream.bufferedReader().use { it.readText() }
+        assetsConn.disconnect()
+        val assetHref = parseApkAssetPathFromExpandedHtml(html)
+            ?: error("No APK asset found in release $tag")
+        val apkUrl = URL(URL("https://github.com"), assetHref).toString()
+        val normalizedRemote = tag.removePrefix("v").removePrefix("V")
+        return UpdateInfo(
+            tagName = tag,
+            versionName = normalizedRemote,
+            apkUrl = apkUrl,
+            apkSizeBytes = 0L,
+            releaseNotes = "A new version of Ride Helper ($tag) is ready.\nTap Download & Install to update.",
+            updatedAt = "",
+            isNewer = isNewerVersion(normalizedRemote, localVersion)
+        )
+    }
+
+    private fun fetchLatestFromApi(localVersion: String): UpdateInfo {
+        val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "RideHelper-Android")
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            conn.disconnect()
+            error("Update server returned HTTP $code")
+        }
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+
+        val json = JSONObject(body)
+        val tag = json.optString("tag_name", "v$localVersion").ifBlank { "v$localVersion" }
+        val rawBody = json.optString("body", "").trim()
+        val notes = if (rawBody.isBlank() ||
+            rawBody.contains("github", ignoreCase = true) ||
+            rawBody.contains("clay", ignoreCase = true)
+        ) {
+            "A new version of Ride Helper is ready.\nTap Download & Install to update."
+        } else {
+            rawBody
+        }
+        val assets = json.optJSONArray("assets")
+        var apkUrl = ""
+        var apkSize = 0L
+        var updatedAt = json.optString("published_at", "")
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val a = assets.optJSONObject(i) ?: continue
+                val name = a.optString("name", "")
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = a.optString("browser_download_url", "")
+                    apkSize = a.optLong("size", 0L)
+                    updatedAt = a.optString("updated_at", updatedAt)
+                    break
+                }
+            }
+        }
+        if (apkUrl.isBlank()) error("No APK asset found in release $tag")
+        val normalizedRemote = tag.removePrefix("v").removePrefix("V")
+        return UpdateInfo(
+            tagName = tag,
+            versionName = normalizedRemote,
+            apkUrl = apkUrl,
+            apkSizeBytes = apkSize,
+            releaseNotes = notes,
+            updatedAt = updatedAt,
+            isNewer = isNewerVersion(normalizedRemote, localVersion)
+        )
     }
 
     fun downloadAndInstall(

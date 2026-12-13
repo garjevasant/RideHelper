@@ -289,6 +289,10 @@ open class TripAccessibilityService : AccessibilityService() {
                 if (TurboRuntime.enabled && !TurboRuntime.pause && !TurboRuntime.upiSafetyPaused) {
                     watchTick++
                     if (watchTick % 25 == 0) HelperTap.ping()
+                    if (foregroundPackage == packageName || isSettingsOrInstallerApp(foregroundPackage)) {
+                        postWatchdog(250L)
+                        return
+                    }
                     if (drainQueued.get() || SystemClock.uptimeMillis() - lastScanCompletedMs < 8L) {
                         postWatchdog(10L)
                         return
@@ -297,6 +301,7 @@ open class TripAccessibilityService : AccessibilityService() {
                     if (windowList != null) {
                         val startedNs = System.nanoTime()
                         val byPkg = LinkedHashMap<String, MutableList<AccessibilityNodeInfo>>()
+                        var hasActiveDriverWindow = foregroundPackage == null || TurboRuntime.isTarget(foregroundPackage)
                         for (win in windowList) {
                             if (win.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
                                 win.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
@@ -304,11 +309,16 @@ open class TripAccessibilityService : AccessibilityService() {
                             val root = runCatching { win.root }.getOrNull() ?: continue
                             val pkg = root.packageName?.toString() ?: continue
                             if (pkg == packageName) continue
-                            if (resolveApp(pkg) != null && TurboRuntime.isTarget(pkg)) {
+                            if (win.isActive && TurboRuntime.isTarget(pkg)) {
+                                hasActiveDriverWindow = true
+                            }
+                            if (resolveApp(pkg) != null && TurboRuntime.isTarget(pkg) &&
+                                (foregroundPackage == null || pkg == foregroundPackage || win.isActive)
+                            ) {
                                 byPkg.getOrPut(pkg) { ArrayList() }.add(root)
                             }
                         }
-                        if (byPkg.isNotEmpty()) {
+                        if (hasActiveDriverWindow && byPkg.isNotEmpty()) {
                             var actedThisCycle = false
                             for ((pkg, roots) in byPkg) {
                                 val app = resolveApp(pkg) ?: continue
@@ -318,7 +328,7 @@ open class TripAccessibilityService : AccessibilityService() {
                                 }
                             }
                         }
-                        val nextDelayMs = if (byPkg.isNotEmpty()) 10L else 80L
+                        val nextDelayMs = if (hasActiveDriverWindow && byPkg.isNotEmpty()) 10L else 100L
                         postWatchdog(nextDelayMs)
                         return
                     }
@@ -550,7 +560,7 @@ open class TripAccessibilityService : AccessibilityService() {
         CardOcrFallback.tryScanAsync(this, acceptWords, screenH) { match ->
             if (match == null) return@tryScanAsync
             engHandler.post {
-                if (!TurboRuntime.enabled || TurboRuntime.pause) return@post
+                if (!isSafeToTap(pkg, requireSameForeground = true)) return@post
                 val st = stateFor(app)
                 if (st.sent || System.currentTimeMillis() - st.lastConfirmedAt < 45_000L) return@post
                 val trip = match.trip
@@ -1339,6 +1349,7 @@ open class TripAccessibilityService : AccessibilityService() {
         zeroHold: Boolean = false,
         skipRefresh: Boolean = false
     ): Boolean {
+        if (!isSafeToTap(stateFor(app).pkg, requireSameForeground = false)) return false
         val rect = Rect()
         val rectBefore = Rect()
         node.getBoundsInScreen(rectBefore)
@@ -1586,8 +1597,8 @@ open class TripAccessibilityService : AccessibilityService() {
             while (true) {
                 val now = System.nanoTime()
                 if (!OlaCountdown.inBurst(now, predictedLiveNs) || armId != olaArmKey || armId == olaDoneKey ||
-                    now - olaSeenNs > OlaCountdown.ONE_CALM_NS || !HelperTap.fastReady() ||
-                    !HelperTap.tapStyled(x, y, 25, true)
+                    now - olaSeenNs > OlaCountdown.ONE_CALM_NS || !isSafeToTap(TurboRuntime.OLA, requireSameForeground = false) ||
+                    !HelperTap.fastReady() || !HelperTap.tapStyled(x, y, 25, true)
                 ) break
                 LockSupport.parkNanos(1_000_000L)
             }
@@ -1678,7 +1689,9 @@ open class TripAccessibilityService : AccessibilityService() {
             // Pre-tap & 1ms burst in the final ~150ms of countdown "1" when Real-Touch Helper is ready.
             if (!tapped && isCounting && seconds in 0..1 && tapX > 0 && tapY > 0 && HelperTap.fastReady()) {
                 val preWindowAt = if (predictedLiveNs != 0L) predictedLiveNs - OlaCountdown.ONE_CLOSE_BEFORE_NS else 0L
-                if (preWindowAt != 0L && nowNs >= preWindowAt && nowNs - lastTapNs >= 1_000_000L) {
+                if (preWindowAt != 0L && nowNs >= preWindowAt && nowNs - lastTapNs >= 1_000_000L &&
+                    isSafeToTap(pkg, requireSameForeground = false)
+                ) {
                     if (HelperTap.tapStyled(tapX, tapY, 25, true)) {
                         preTaps++
                         lastTapNs = System.nanoTime()
@@ -1704,7 +1717,8 @@ open class TripAccessibilityService : AccessibilityService() {
                     val nodeRef = currentNode
                     val st = stateFor("Ola")
                     val fareVal = trip?.fare ?: st.fare
-                    val usedHelper = HelperTap.available() && HelperTap.tapStyled(tapX, tapY, 25, true)
+                    val usedHelper = isSafeToTap(pkg, requireSameForeground = false) &&
+                        HelperTap.available() && HelperTap.tapStyled(tapX, tapY, 25, true)
                     engHandler.post {
                         if (!usedHelper) {
                             performClickOrTouch(nodeRef, "Ola", 0, zeroHold = false)
@@ -1901,6 +1915,7 @@ open class TripAccessibilityService : AccessibilityService() {
         ageMs: Long
     ): Boolean {
         val st = stateFor("Uber")
+        if (!isSafeToTap(st.pkg, requireSameForeground = false)) return false
         st.tapCount++
         var tapX = uberX
         if (backupIdx > 0 && node != null && tapX > 0) {
@@ -2012,6 +2027,7 @@ open class TripAccessibilityService : AccessibilityService() {
                 System.currentTimeMillis() - st.sentAt > TapPolicy.UBER_BLIND_MS || !uberWindowPresent()
             ) return@postDelayed
             if (!TurboRuntime.meetsFareBounds(pkg, st.fare)) return@postDelayed
+            if (!isSafeToTap(pkg, requireSameForeground = false)) return@postDelayed
             if (HelperTap.available()) {
                 HelperTap.tap(uberX, uberY, TapPolicy.holdFor("Uber"))
             } else {
@@ -3104,6 +3120,21 @@ open class TripAccessibilityService : AccessibilityService() {
             FloatingOverlayController.setTargetDriverAppForeground(false)
             TurboForegroundService.refreshEnhanced(this)
         }
+    }
+
+    private fun isSafeToTap(expectedPkg: String, requireSameForeground: Boolean): Boolean {
+        if (!TurboRuntime.enabled || TurboRuntime.pause || TurboRuntime.upiSafetyPaused) return false
+        val fg = lastForegroundPkg
+        if (fg == packageName || isSettingsOrInstallerApp(fg) || isSensitivePaymentOrBankingApp(fg)) return false
+        val activePkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+        if (activePkg == packageName || isSettingsOrInstallerApp(activePkg) || isSensitivePaymentOrBankingApp(activePkg)) {
+            return false
+        }
+        if (requireSameForeground && expectedPkg.isNotBlank()) {
+            val currentFg = activePkg ?: fg
+            if (currentFg.isNotBlank() && currentFg != expectedPkg) return false
+        }
+        return true
     }
 
     private fun clearUpiSafetyPause() {

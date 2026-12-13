@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.Window
@@ -54,6 +55,8 @@ object AppUpdater {
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     @Volatile private var activeDialog: Dialog? = null
     @Volatile private var activeDialogMandatory: Boolean = false
+    @Volatile private var downloadInFlight: Boolean = false
+    @Volatile private var installInFlightUntilMs: Long = 0L
     @Volatile private var cachedInfo: UpdateInfo? = null
     @Volatile private var cachedLocalVersion: String = ""
     @Volatile private var cachedAtMs: Long = 0L
@@ -378,7 +381,12 @@ object AppUpdater {
     }
 
     fun installApk(context: Context, apkFile: File): Boolean {
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs < installInFlightUntilMs) {
+            return true
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            installInFlightUntilMs = nowMs + 2500L
             Toast.makeText(context, context.getString(R.string.update_allow_install_toast), Toast.LENGTH_LONG).show()
             val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -390,6 +398,7 @@ object AppUpdater {
             Toast.makeText(context, err, Toast.LENGTH_LONG).show()
             return false
         }
+        installInFlightUntilMs = nowMs + 4000L
         val appCtx = context.applicationContext
         io.execute {
             runCatching {
@@ -437,6 +446,9 @@ object AppUpdater {
     }
 
     fun isMandatoryShowing(): Boolean = activeDialog?.isShowing == true && activeDialogMandatory
+
+    fun isBusyWithUpdate(): Boolean =
+        isMandatoryShowing() || downloadInFlight || SystemClock.elapsedRealtime() < installInFlightUntilMs
 
     fun showUpdateDialog(activity: ComponentActivity, info: UpdateInfo, mandatory: Boolean = false) {
         if (activity.isFinishing || activity.isDestroyed) return
@@ -491,14 +503,46 @@ object AppUpdater {
         pulseAnim.start()
         pulseAnimY.start()
 
-        var downloadedFile: File? = null
+        val preDownloaded = File(activity.cacheDir, "updates/RideHelper-update.apk").takeIf {
+            it.exists() && it.length() > 100_000L && verifyApk(activity, it) == null &&
+                run {
+                    val pInfo = runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            activity.packageManager.getPackageArchiveInfo(it.absolutePath, PackageManager.PackageInfoFlags.of(0L))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            activity.packageManager.getPackageArchiveInfo(it.absolutePath, 0)
+                        }
+                    }.getOrNull()
+                    val pkgVer = pInfo?.versionName.orEmpty().removePrefix("v").removePrefix("V")
+                    val targetVer = info.versionName.ifBlank { info.tagName }.removePrefix("v").removePrefix("V")
+                    pkgVer.isNotBlank() && pkgVer.equals(targetVer, ignoreCase = true)
+                }
+        }
+        var downloadedFile: File? = preDownloaded
+        if (preDownloaded != null) {
+            progressGroup.visibility = View.VISIBLE
+            progressBar.progress = 100
+            progressPercent.text = "100%"
+            progressStatus.text = activity.getString(R.string.update_download_complete)
+            title.text = activity.getString(R.string.dialog_update_ready_title)
+            actionBtn.text = activity.getString(R.string.btn_install_now)
+        }
         actionBtn.setOnClickListener {
+            if (downloadInFlight) return@setOnClickListener
             val readyFile = downloadedFile
             if (readyFile != null && readyFile.exists()) {
+                actionBtn.isEnabled = false
                 installApk(activity, readyFile)
+                mainHandler.postDelayed({
+                    if (dialog.isShowing && !activity.isFinishing && !activity.isDestroyed) {
+                        actionBtn.isEnabled = true
+                    }
+                }, 2500L)
                 return@setOnClickListener
             }
             clearSkipped(activity)
+            downloadInFlight = true
             actionBtn.isEnabled = false
             actionBtn.text = activity.getString(R.string.btn_downloading)
             skipBtn.isEnabled = false
@@ -523,20 +567,27 @@ object AppUpdater {
                     sizeText.text = "$dlMb MB / $totMb MB"
                 },
                 onDone = { apkFile ->
+                    downloadInFlight = false
                     downloadedFile = apkFile
                     progressBar.progress = 100
                     progressPercent.text = "100%"
                     progressStatus.text = activity.getString(R.string.update_download_complete)
                     title.text = activity.getString(R.string.dialog_update_ready_title)
-                    actionBtn.isEnabled = true
+                    actionBtn.isEnabled = false
                     actionBtn.text = activity.getString(R.string.btn_install_now)
                     if (!mandatory) {
                         skipBtn.isEnabled = true
                         laterBtn.isEnabled = true
                     }
                     installApk(activity, apkFile)
+                    mainHandler.postDelayed({
+                        if (dialog.isShowing && !activity.isFinishing && !activity.isDestroyed) {
+                            actionBtn.isEnabled = true
+                        }
+                    }, 2500L)
                 },
                 onError = { errMsg ->
+                    downloadInFlight = false
                     progressStatus.text = activity.getString(R.string.update_download_failed)
                     sizeText.text = errMsg
                     actionBtn.isEnabled = true
@@ -570,7 +621,6 @@ object AppUpdater {
         )
         if (mandatory) {
             clearSkipped(activity)
-            actionBtn.performClick()
         }
     }
 }

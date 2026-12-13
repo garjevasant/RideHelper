@@ -123,12 +123,8 @@ class MainActivity : AppCompatActivity() {
             ) {
                 if (!AuthSession.isSuperAdmin(this@MainActivity)) {
                     loadAnnouncementForUser(force = true)
-                    if (mandatoryUpdateRequired && !AppUpdater.isMandatoryShowing()) {
+                    if (mandatoryUpdateRequired && !AppUpdater.isBusyWithUpdate()) {
                         triggerMandatoryUpdateDialogNow("")
-                    } else if (!AppUpdater.isMandatoryShowing() &&
-                        System.currentTimeMillis() - lastAutoUpdateCheckAtMs >= 300_000L
-                    ) {
-                        checkAppUpdate(autoPrompt = true)
                     }
                 }
                 accountCheckHandler.postDelayed(this, 30_000L)
@@ -560,8 +556,6 @@ class MainActivity : AppCompatActivity() {
             }
             result.onSuccess { info ->
                 if (info.isNewer) {
-                    mandatoryUpdateRequired = true
-                    AppUpdater.clearSkipped(this)
                     b.updateCardStatusPill.text = "NEW ${info.tagName}"
                     b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
                     b.updateCardMessage.text = getString(R.string.update_available_msg_fmt, info.tagName)
@@ -573,12 +567,13 @@ class MainActivity : AppCompatActivity() {
                             this,
                             2001,
                             getString(R.string.notif_update_title),
-                            getString(R.string.update_available_msg_fmt, info.tagName),
-                            forceMandatoryUpdate = true
+                            getString(R.string.update_available_msg_fmt, info.tagName)
                         )
                     }
-                    if (!AppUpdater.isMandatoryShowing()) {
-                        AppUpdater.showUpdateDialog(this, info, mandatory = true)
+                    if (!AppUpdater.isBusyWithUpdate() &&
+                        (mandatoryUpdateRequired || !autoPrompt || !AppUpdater.isSkipped(this, info.tagName))
+                    ) {
+                        AppUpdater.showUpdateDialog(this, info, mandatory = mandatoryUpdateRequired)
                     }
                 } else {
                     b.updateCardStatusPill.text = "v$current"
@@ -2210,12 +2205,8 @@ class MainActivity : AppCompatActivity() {
                     ContextCompat.startForegroundService(this, Intent(this, com.core.helper.BackgroundKeepService::class.java))
                 }
             }
-            if (mandatoryUpdateRequired && !AppUpdater.isMandatoryShowing()) {
+            if (mandatoryUpdateRequired && !AppUpdater.isBusyWithUpdate()) {
                 triggerMandatoryUpdateDialogNow("")
-            } else if (!AppUpdater.isMandatoryShowing() &&
-                System.currentTimeMillis() - lastAutoUpdateCheckAtMs >= 60_000L
-            ) {
-                checkAppUpdate(autoPrompt = true)
             }
             refreshPermissionState()
             refreshHelperUi()

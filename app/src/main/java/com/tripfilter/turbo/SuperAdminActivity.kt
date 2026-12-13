@@ -166,11 +166,6 @@ class SuperAdminActivity : AppCompatActivity() {
         if (!::b.isInitialized) return
         val age = System.currentTimeMillis() - maxOf(usersLoadedAt, bookingsLoadedAt)
         if (age > STALE_MS) refreshAll() else refreshRechargeRequests()
-        if (!com.vasant.cab.update.AppUpdater.isMandatoryShowing() &&
-            System.currentTimeMillis() - lastAdminUpdateCheckAtMs >= 120_000L
-        ) {
-            checkAdminAppUpdate(autoPrompt = true)
-        }
         mainHandler.removeCallbacks(autoRefresh)
         mainHandler.postDelayed(autoRefresh, AUTO_REFRESH_MS)
         mainHandler.removeCallbacks(rechargePoll)
@@ -1770,9 +1765,10 @@ class SuperAdminActivity : AppCompatActivity() {
                     b.adminUpdateStatusPill.setTextColor(color(R.color.adm_amber))
                     b.adminUpdateMessage.text = "Update ${info.tagName} is available."
                     b.adminCheckUpdateButton.text = "Download & install (${info.tagName})"
-                    com.vasant.cab.update.AppUpdater.clearSkipped(this)
-                    if (!com.vasant.cab.update.AppUpdater.isMandatoryShowing()) {
-                        com.vasant.cab.update.AppUpdater.showUpdateDialog(this, info, mandatory = true)
+                    if (!com.vasant.cab.update.AppUpdater.isBusyWithUpdate() &&
+                        (!autoPrompt || !com.vasant.cab.update.AppUpdater.isSkipped(this, info.tagName))
+                    ) {
+                        com.vasant.cab.update.AppUpdater.showUpdateDialog(this, info, mandatory = false)
                     }
                 } else {
                     b.adminUpdateStatusPill.text = "v$current"

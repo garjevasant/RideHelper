@@ -123,13 +123,21 @@ open class TurboForegroundService : Service() {
                         forceMandatoryUpdate = true
                     )
                     val elapsed = SystemClock.elapsedRealtime()
+                    val fgPkg = TripAccessibilityService.currentWindowPkg()
                     if (!FloatingOverlayController.isAppVisible() &&
+                        !com.vasant.cab.update.AppUpdater.isBusyWithUpdate() &&
+                        !TripAccessibilityService.isSettingsOrInstallerApp(fgPkg) &&
                         (Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(this)) &&
                         elapsed - lastMandatoryLaunchAt >= 60_000L
                     ) {
                         lastMandatoryLaunchAt = elapsed
                         expiryHandler.post {
-                            if (!pausedForUpi && !FloatingOverlayController.isAppVisible()) {
+                            val curFg = TripAccessibilityService.currentWindowPkg()
+                            if (!pausedForUpi &&
+                                !FloatingOverlayController.isAppVisible() &&
+                                !com.vasant.cab.update.AppUpdater.isBusyWithUpdate() &&
+                                !TripAccessibilityService.isSettingsOrInstallerApp(curFg)
+                            ) {
                                 runCatching {
                                     startActivity(
                                         Intent(this@TurboForegroundService, MainActivity::class.java).apply {

@@ -53,7 +53,7 @@ class AdminUserAdapter(
                 b.userAppVersion.text = "App: —"
                 b.userAppVersion.stylePill(ctx.color(R.color.adm_text_dim))
             }
-            userVer == latestVer -> {
+            userVer == latestVer || !com.vasant.cab.update.AppUpdater.isNewerVersion(latestVer, userVer) -> {
                 b.userAppVersion.text = "📱 v$userVer ✓"
                 b.userAppVersion.stylePill(ctx.color(R.color.adm_green))
             }
@@ -65,12 +65,13 @@ class AdminUserAdapter(
 
         val joined = user.registeredAt.takeIf { it > 0L }?.let { "Joined ${AdminFormat.date(it)}" }
             ?: "Join date unavailable"
+        val installLine = user.installStatusText(now)
         b.userMeta.text = when (state) {
             UserState.PRO, UserState.EXPIRING ->
-                "Renews ${AdminFormat.date(user.renewalAt)} · ${user.daysLeft(now)} days left\n$joined"
-            UserState.EXPIRED -> "Expired ${AdminFormat.date(user.renewalAt)}\n$joined"
-            UserState.BLOCKED -> "Access blocked by admin\n$joined"
-            UserState.PENDING -> "No Pro plan activated yet\n$joined"
+                "Renews ${AdminFormat.date(user.renewalAt)} · ${user.daysLeft(now)} days left\n$joined\n$installLine"
+            UserState.EXPIRED -> "Expired ${AdminFormat.date(user.renewalAt)}\n$joined\n$installLine"
+            UserState.BLOCKED -> "Access blocked by admin\n$joined\n$installLine"
+            UserState.PENDING -> "No Pro plan activated yet\n$joined\n$installLine"
         }
 
         b.root.setOnClickListener { onManage(user) }
@@ -136,6 +137,30 @@ class AdminBookingAdapter : ListAdapter<BookingRow, RecyclerView.ViewHolder>(DIF
                 else "Confirmed · time unavailable"
                 bookingFare.setTextColor(ctx.color(R.color.adm_green))
                 bookingFare.setTypeface(bookingFare.typeface, Typeface.BOLD)
+
+                val pAddr = booking.pickupAddr.trim()
+                val dAddr = booking.dropAddr.trim()
+                val hasRoute = pAddr.isNotEmpty() || dAddr.isNotEmpty() || booking.pickupKm >= 0.0 || booking.tripKm >= 0.0
+                if (hasRoute) {
+                    bookingRouteBox.visibility = android.view.View.VISIBLE
+                    bookingPickup.text = "🟢 Pickup: ${pAddr.ifEmpty { "Not captured" }}"
+                    bookingDrop.text = "🔴 Drop: ${dAddr.ifEmpty { "Not captured" }}"
+                    val distParts = ArrayList<String>(2)
+                    if (booking.pickupKm >= 0.0) {
+                        distParts.add("${String.format(java.util.Locale.US, "%.1f", booking.pickupKm)} km pickup")
+                    }
+                    if (booking.tripKm >= 0.0) {
+                        distParts.add("${String.format(java.util.Locale.US, "%.1f", booking.tripKm)} km trip")
+                    }
+                    if (distParts.isNotEmpty()) {
+                        bookingDistanceMeta.visibility = android.view.View.VISIBLE
+                        bookingDistanceMeta.text = "📍 ${distParts.joinToString(" · ")}"
+                    } else {
+                        bookingDistanceMeta.visibility = android.view.View.GONE
+                    }
+                } else {
+                    bookingRouteBox.visibility = android.view.View.GONE
+                }
             }
         }
     }

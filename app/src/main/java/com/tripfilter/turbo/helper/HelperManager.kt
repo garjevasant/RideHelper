@@ -97,6 +97,7 @@ object HelperTap {
     fun available(): Boolean = ready && !injectBroken && injectPath != "none"
     fun fastReady(): Boolean = available()
     fun isConnected(): Boolean = ready
+    fun isTouchBlocked(): Boolean = ready && (injectBroken || injectPath == "none")
     fun isTouchVerified(): Boolean = available() && touchVerified
     fun version(): Int = version
     fun injectPath(): String = injectPath
@@ -216,7 +217,7 @@ object HelperTap {
                 val line = reader.readLine() ?: break
                 lastHeard = System.currentTimeMillis()
                 if (line.startsWith("PONG")) continue
-                if (line.startsWith("G ") || line.startsWith("BYE")) {
+                if (line.startsWith("G ") || line.startsWith("Y ") || line.startsWith("BYE")) {
                     synchronized(replyLock) {
                         reply = line
                         replyLock.notifyAll()
@@ -270,6 +271,19 @@ object HelperTap {
                 runCatching { replyLock.wait(200L) }
             }
             return reply == "G 0"
+        }
+    }
+
+    fun settingSystem(key: String, value: String): Boolean {
+        if (!ready || version < 3 || !HelperProto.systemSettingAllowed(key, value)) return false
+        synchronized(replyLock) {
+            reply = null
+            if (!sendLine("Y $key $value")) return false
+            val deadline = System.currentTimeMillis() + 3000L
+            while (reply == null && System.currentTimeMillis() < deadline) {
+                runCatching { replyLock.wait(200L) }
+            }
+            return reply == "Y 0"
         }
     }
 
@@ -410,13 +424,55 @@ object Helper {
                 }
                 SysSettings.put(context, key, "0")
             }
+            runCatching { DeviceTuning.applyMaxRefreshRate(context) }
+            runCatching { DeviceTuning.applyFastNetworkAndPower(context) }
         } else {
             animKeys.forEach { key ->
                 val saved = settingsSp.getString("saved_$key", "1") ?: "1"
                 val valid = saved.toFloatOrNull()?.takeIf { it > 0f && it <= 10f }?.toString() ?: "1"
                 SysSettings.put(context, key, valid)
             }
+            runCatching { DeviceTuning.restoreRefreshRate(context) }
+            runCatching { DeviceTuning.restoreFastNetworkAndPower(context) }
         }
+        main.post { onStateChanged?.invoke() }
+    }
+
+    data class OemSecurityAdvice(
+        val settingName: String,
+        val isOplus: Boolean,
+        val isXiaomi: Boolean,
+        val blocked: Boolean,
+        val show: Boolean
+    )
+
+    @Volatile var adbSecurityGrantFailed: Boolean = false
+        private set
+
+    fun oemSecurityAdvice(context: Context): OemSecurityAdvice {
+        init(context)
+        val rom = DeviceTuning.detectRom()
+        val isXiaomi = rom == DeviceTuning.ROM_HYPEROS || rom == DeviceTuning.ROM_MIUI
+        val isOplus = rom == DeviceTuning.ROM_OPLUS
+        val settingName = if (isXiaomi) {
+            "USB debugging (Security settings)"
+        } else {
+            "Disable permission monitoring"
+        }
+        val canWrite = SysSettings.canWrite(context)
+        if (canWrite) adbSecurityGrantFailed = false
+        val blocked = HelperTap.isTouchBlocked() ||
+            (adbSecurityGrantFailed && !canWrite) ||
+            (paired() && !HelperTap.available() && !canWrite) ||
+            (phase == "startfail" && (isXiaomi || isOplus))
+        val prepare = (isXiaomi || isOplus) && !HelperTap.available() && !canWrite
+        return OemSecurityAdvice(
+            settingName = settingName,
+            isOplus = isOplus,
+            isXiaomi = isXiaomi,
+            blocked = blocked,
+            show = blocked || prepare
+        )
     }
 
     fun statusSummary(): String = when {
@@ -441,7 +497,10 @@ object Helper {
 
     fun quickReconnect(): Boolean {
         if (!::sp.isInitialized || stopped()) return HelperTap.available()
-        if (HelperTap.available()) return true
+        if (HelperTap.available()) {
+            if (needsUpgrade() && wifi()) app?.let { kick(it, "upgrade") }
+            return true
+        }
         val now = SystemClock.elapsedRealtime()
         if (now - quickAt < 1500L) return false
         quickAt = now
@@ -449,16 +508,22 @@ object Helper {
         val tok = HelperProto.unhex(sp.getString("token", ""))
         if (port > 0 && tok != null && tok.size == 32 && HelperTap.connect(port, tok, 200)) {
             markRunning()
+            if (needsUpgrade() && wifi()) app?.let { kick(it, "upgrade") }
             return true
         }
         return false
     }
 
+    private fun needsUpgrade(): Boolean =
+        HelperTap.available() && HelperTap.version() < HelperProto.VERSION &&
+            Build.VERSION.SDK_INT >= 30 && paired() && !stopped() && !pairing
+
     fun kick(context: Context, reason: String) {
         init(context)
-        if (HelperTap.available() || HelperTap.isConnected() || queued || busy) return
+        val upgrade = needsUpgrade() && wifi()
+        if (((HelperTap.available() || HelperTap.isConnected()) && !upgrade) || queued || busy) return
         val now = SystemClock.elapsedRealtime()
-        if (reason in setOf("app", "wifi", "user", "lost") || now - lastReconnect >= 3000L) {
+        if (upgrade || reason in setOf("app", "wifi", "user", "lost", "upgrade") || now - lastReconnect >= 3000L) {
             queued = true
             worker.post {
                 queued = false
@@ -501,6 +566,19 @@ object Helper {
         }
     }
 
+    @Volatile private var autoScrolledWireless = false
+
+    fun isPairingActive(): Boolean = pairing
+
+    fun isAwaitingCodeOrWireless(): Boolean =
+        pairing && phase in setOf("waiting_wireless", "code", "wrong", "error")
+
+    fun isWaitingWirelessWindow(): Boolean = pairing && phase == "waiting_wireless" && !autoScrolledWireless
+
+    fun markWirelessScrolled() {
+        autoScrolledWireless = true
+    }
+
     fun beginPairing(context: Context, onPairingStarted: (() -> Unit)? = null): String {
         init(context)
         val ctx = app!!
@@ -514,6 +592,8 @@ object Helper {
         }
         pairing = true
         pairPort = 0
+        autoScrolledWireless = false
+        HelperService.resetCodePrompt()
         sp.edit().putBoolean(ST_STOPPED, false).apply()
         // Keep setup quiet while the user enables Wireless debugging. Android publishes
         // the pairing mDNS service only after the pairing-code screen is opened.
@@ -598,13 +678,46 @@ object Helper {
         syncRuntime()
     }
 
+    private fun enableAccessibilityAndListeners(context: Context) {
+        if (!SysSettings.canWrite(context)) return
+        val cr = context.contentResolver
+        if (!TurboForegroundService.isPausedForUpi()) {
+            val accComponent = "${context.packageName}/com.core.helper.UiAssistService"
+            val existingAcc = runCatching {
+                Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            }.getOrNull().orEmpty()
+            val accParts = existingAcc.split(':').filter { it.isNotBlank() }
+            if (accParts.none { it.equals(accComponent, ignoreCase = true) }) {
+                val updatedAcc = (accParts + accComponent).joinToString(":")
+                runCatching {
+                    Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, updatedAcc)
+                    Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+                }
+            }
+        }
+        val listenerComponent = "${context.packageName}/com.core.helper.NoticeBridgeService"
+        val existingListeners = runCatching {
+            Settings.Secure.getString(cr, "enabled_notification_listeners")
+        }.getOrNull().orEmpty()
+        val listenerParts = existingListeners.split(':').filter { it.isNotBlank() }
+        if (listenerParts.none { it.equals(listenerComponent, ignoreCase = true) }) {
+            val updatedListeners = (listenerParts + listenerComponent).joinToString(":")
+            runCatching {
+                Settings.Secure.putString(cr, "enabled_notification_listeners", updatedListeners)
+            }
+        }
+    }
+
     private fun markRunning() {
         fails = 0
         notTrusted = 0
         setState(ST_RUNNING, "Running", "Real touches ready (${HelperTap.injectPath()})")
         app?.let { ctx ->
-            if (animDisabledWanted()) {
-                worker.post { applyAnimations(ctx, true) }
+            worker.post {
+                runCatching { enableAccessibilityAndListeners(ctx) }
+                if (animDisabledWanted()) {
+                    applyAnimations(ctx, true)
+                }
             }
         }
     }
@@ -636,13 +749,14 @@ object Helper {
     private fun ensure(reason: String) {
         if (HelperTap.available()) {
             if (state != ST_RUNNING) markRunning()
-            return
+            if (!needsUpgrade() || !wifi()) return
+        } else {
+            lastReconnect = SystemClock.elapsedRealtime()
+            if (reconnect() && (!needsUpgrade() || !wifi())) return
         }
-        lastReconnect = SystemClock.elapsedRealtime()
-        if (reconnect()) return
         if (Build.VERSION.SDK_INT < 30 || !paired() || stopped() || pairing) return
         val now = SystemClock.elapsedRealtime()
-        val urgent = reason in setOf("app", "wifi", "user")
+        val urgent = reason in setOf("app", "wifi", "user", "upgrade")
         if (urgent || now >= nextStartAt) {
             if (!urgent || now - lastStartAt >= 6000L || reason == "user") {
                 val ok = startNow(reason == "user")
@@ -717,11 +831,7 @@ object Helper {
             val conn = openAdb(ports)
             conn.use { adb ->
                 notTrusted = 0
-                if (!SysSettings.canWrite(ctx)) {
-                    runCatching { adb.exec("pm grant ${ctx.packageName} ${SysSettings.WRITE_SECURE} 2>&1", 10_000) }
-                }
-                runCatching { adb.exec("appops set ${ctx.packageName} GET_USAGE_STATS allow 2>&1", 8_000) }
-                runCatching { adb.exec("appops set ${ctx.packageName} ACCESS_RESTRICTED_SETTINGS allow 2>&1", 6_000) }
+                applySelfPermissionsViaAdb(ctx, adb)
                 if (!sp.getBoolean("noTimeout", false)) {
                     runCatching {
                         adb.exec("settings put global adb_allowed_connection_time 0", 6000)
@@ -789,6 +899,58 @@ object Helper {
             }
             busy = false
         }
+    }
+
+    private fun applySelfPermissionsViaAdb(ctx: Context, adb: AdbConnection) {
+        val pkg = ctx.packageName
+        if (!SysSettings.canWrite(ctx)) {
+            runCatching { adb.exec("pm grant $pkg ${SysSettings.WRITE_SECURE} 2>&1", 10_000) }
+        }
+        adbSecurityGrantFailed = !SysSettings.canWrite(ctx)
+        val accComponent = "$pkg/com.core.helper.UiAssistService"
+        val notifComponent = "$pkg/com.core.helper.NoticeBridgeService"
+        val grantCmd = buildString {
+            if (Build.VERSION.SDK_INT >= 33) {
+                append("pm grant $pkg android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ")
+                append("pm grant $pkg android.permission.NEARBY_WIFI_DEVICES >/dev/null 2>&1; ")
+            }
+            append("appops set $pkg ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1; ")
+            append("appops set $pkg GET_USAGE_STATS allow >/dev/null 2>&1; ")
+            append("appops set $pkg WRITE_SETTINGS allow >/dev/null 2>&1; ")
+            append("appops set $pkg SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1; ")
+            append("appops set $pkg REQUEST_INSTALL_PACKAGES allow >/dev/null 2>&1; ")
+            append("appops set $pkg RUN_IN_BACKGROUND allow >/dev/null 2>&1; ")
+            append("appops set $pkg RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ")
+            append("appops set $pkg START_FOREGROUND allow >/dev/null 2>&1; ")
+            append("appops set $pkg WAKE_LOCK allow >/dev/null 2>&1; ")
+            append("cmd notification allow_listener $notifComponent >/dev/null 2>&1; ")
+            append("cmd deviceidle whitelist +$pkg >/dev/null 2>&1; ")
+            append("dumpsys deviceidle whitelist +$pkg +com.ubercab.driver +com.olacabs.oladriver +com.rapido.rider +in.mobility.bharattaxidriver >/dev/null 2>&1")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                append("; settings put global settings_enable_monitor_phantom_procs false >/dev/null 2>&1; ")
+                append("/system/bin/device_config set_sync_disabled_for_tests persistent >/dev/null 2>&1; ")
+                append("/system/bin/device_config put activity_manager max_phantom_processes 2147483647 >/dev/null 2>&1")
+            }
+        }
+        runCatching { adb.exec(grantCmd, 10_000) }
+        if (!TurboForegroundService.isPausedForUpi()) {
+            val curAcc = runCatching { adb.exec("settings get secure enabled_accessibility_services", 4_000).trim() }.getOrDefault("")
+            val parts = curAcc.split(':').filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            if (parts.none { it.equals(accComponent, ignoreCase = true) }) {
+                val updated = (parts + accComponent).joinToString(":")
+                runCatching {
+                    adb.exec("settings put secure enabled_accessibility_services '$updated'; settings put secure accessibility_enabled 1", 5_000)
+                }
+            } else {
+                runCatching { adb.exec("settings put secure accessibility_enabled 1", 4_000) }
+            }
+        }
+        runCatching { enableAccessibilityAndListeners(ctx) }
+        AccessibilityAlertManager.markBatteryAcknowledged(ctx)
+        if (AccessibilityAlertManager.firstMissingMandatory(ctx) == null) {
+            AccessibilityAlertManager.dismiss(ctx)
+        }
+        main.post { onStateChanged?.invoke() }
     }
 
     private fun launchDetached(adb: AdbConnection, apk: String, cls: String, port: Int, uid: Int, tok: ByteArray): Boolean {
@@ -992,7 +1154,14 @@ object Helper {
                         }
                     }
                     override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                        if (type == PAIR_TYPE && serviceInfo.serviceName == pairName) pairPort = 0
+                        if (type == PAIR_TYPE && (serviceInfo.serviceName == pairName || pairName.isEmpty())) {
+                            pairPort = 0
+                            if (pairing && phase == "code") {
+                                setPhase("waiting_wireless", "Wireless debugging setup", "Turn Wireless debugging on, then tap Pair device with pairing code.")
+                            } else {
+                                HelperService.resetCodePrompt()
+                            }
+                        }
                     }
                 }
                 discovering[type] = listener
@@ -1056,7 +1225,8 @@ object Helper {
             pairPort = info.port
             pairHost = addr
             pairName = info.serviceName.orEmpty()
-            if (pairing && phase in setOf("waiting_wireless", "search", "wrong", "error")) {
+            if (pairing && phase in setOf("waiting_wireless", "search", "code", "wrong", "error")) {
+                HelperService.resetCodePrompt()
                 HelperService.start(app!!)
                 setPhase("code", "Enter pairing code", "Type the 6-digit Wi-Fi pairing code shown on screen.")
             }
@@ -1184,7 +1354,7 @@ object Helper {
                 NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
-                        if (!HelperTap.available()) {
+                        if (!HelperTap.available() || needsUpgrade()) {
                             worker.postDelayed({
                                 nextStartAt = 0L
                                 app?.let { kick(it, "wifi") }
@@ -1265,7 +1435,6 @@ open class HelperService : Service() {
         }
         if (!keep) nm(this).cancel(NOTE_ID)
         updateCodeBox(this)
-        hidePairingOverlay()
         super.onDestroy()
     }
 
@@ -1282,8 +1451,6 @@ open class HelperService : Service() {
         @Volatile private var running = false
         @Volatile private var channelsReady = false
         @Volatile private var codeShownFor = ""
-        @Volatile private var pairingOverlay: android.view.View? = null
-        @Volatile private var pairingOverlayDismissedFor = ""
         private val main = Handler(Looper.getMainLooper())
 
         fun start(context: Context) {
@@ -1305,13 +1472,14 @@ open class HelperService : Service() {
         }
 
         fun finish(context: Context, delayMs: Long) {
+            val finishedPhase = Helper.phase
             main.post {
                 runCatching { context.stopService(Intent(context, com.core.helper.SyncHelperService::class.java)) }
                 nm(context).notify(NOTE_ID, buildStatus(context))
                 updateCodeBox(context)
             }
             main.postDelayed({
-                if (!running) nm(context).cancel(NOTE_ID)
+                if (!running && Helper.phase == finishedPhase) nm(context).cancel(NOTE_ID)
             }, delayMs)
         }
 
@@ -1330,183 +1498,26 @@ open class HelperService : Service() {
             return mgr
         }
 
+        @Volatile private var codePromptSeq = 0
+
+        fun resetCodePrompt() {
+            codeShownFor = ""
+            codePromptSeq++
+        }
+
         @Synchronized
         private fun updateCodeBox(context: Context) {
             val phase = Helper.phase
+            val promptToken = "$phase#$codePromptSeq"
             if (phase in setOf("code", "wrong", "error", "pairing", "starting")) {
-                if (codeShownFor != phase) {
-                    codeShownFor = phase
+                if (codeShownFor != promptToken) {
+                    codeShownFor = promptToken
                     nm(context).notify(CODE_NOTE_ID, buildCode(context, phase))
                 }
             } else if (codeShownFor.isNotEmpty()) {
                 codeShownFor = ""
                 nm(context).cancel(CODE_NOTE_ID)
             }
-            val appCtx = context.applicationContext
-            if (phase in setOf("code", "wrong", "error")) {
-                if (pairingOverlayDismissedFor != phase) {
-                    main.post { showPairingOverlay(appCtx, phase) }
-                }
-            } else {
-                pairingOverlayDismissedFor = ""
-                main.post { hidePairingOverlay(appCtx) }
-            }
-        }
-
-        private fun showPairingOverlay(context: Context, phase: String) {
-            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(context)) return
-            if (pairingOverlay != null) return
-            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager ?: return
-            val d = context.resources.displayMetrics.density
-            fun px(dp: Float) = (dp * d + 0.5f).toInt()
-
-            val card = android.widget.LinearLayout(context).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(px(14f), px(12f), px(14f), px(12f))
-                elevation = px(14f).toFloat()
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = px(20f).toFloat()
-                    setColor(0xF50E1630.toInt())
-                    setStroke(px(1.5f), 0xFF38BDF8.toInt())
-                }
-            }
-
-            val topRow = android.widget.LinearLayout(context).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-            }
-            val titleView = android.widget.TextView(context).apply {
-                text = if (phase == "wrong") "CODE REJECTED • TRY AGAIN" else "ENTER 6-DIGIT PAIRING CODE"
-                textSize = 11f
-                setTextColor(if (phase == "wrong") 0xFFFCA5A5.toInt() else 0xFF60D5FF.toInt())
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                letterSpacing = 0.06f
-            }
-            val closeBtn = android.widget.TextView(context).apply {
-                text = "✕"
-                textSize = 15f
-                setTextColor(0xFF94A3B8.toInt())
-                setPadding(px(10f), px(2f), px(4f), px(2f))
-                setOnClickListener {
-                    pairingOverlayDismissedFor = Helper.phase
-                    hidePairingOverlay(context)
-                }
-            }
-            topRow.addView(titleView, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            topRow.addView(closeBtn)
-            card.addView(topRow)
-
-            val inputRow = android.widget.LinearLayout(context).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-            }
-            val codeInput = android.widget.EditText(context).apply {
-                hint = "6-digit code"
-                setHintTextColor(0xFF7D8BB2.toInt())
-                setTextColor(0xFFFFFFFF.toInt())
-                textSize = 17f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                isSingleLine = true
-                inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-                filters = arrayOf(android.text.InputFilter.LengthFilter(12))
-                setPadding(px(14f), px(10f), px(14f), px(10f))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = px(14f).toFloat()
-                    setColor(0xFF192444.toInt())
-                    setStroke(px(1f), 0xFF3B82F6.toInt())
-                }
-            }
-
-            val submitAction = {
-                val raw = codeInput.text?.toString().orEmpty().trim()
-                val err = Helper.submitCode(context, raw)
-                if (err.isNotEmpty()) {
-                    android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
-                } else {
-                    hidePairingOverlay(context)
-                }
-            }
-
-            codeInput.setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
-                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
-                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-                ) {
-                    submitAction()
-                    true
-                } else {
-                    false
-                }
-            }
-
-            val connectBtn = android.widget.TextView(context).apply {
-                text = "Connect"
-                textSize = 14f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setTextColor(0xFF062214.toInt())
-                gravity = android.view.Gravity.CENTER
-                setPadding(px(18f), px(11f), px(18f), px(11f))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = px(14f).toFloat()
-                    setColor(0xFF22D37A.toInt())
-                }
-                setOnClickListener { submitAction() }
-            }
-
-            inputRow.addView(codeInput, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = px(10f)
-            })
-            inputRow.addView(connectBtn)
-            card.addView(inputRow, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = px(8f)
-            })
-
-            val dm = context.resources.displayMetrics
-            val width = minOf(dm.widthPixels - px(24f), px(420f))
-            val type = if (Build.VERSION.SDK_INT >= 26) {
-                android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            } else {
-                @Suppress("DEPRECATION")
-                android.view.WindowManager.LayoutParams.TYPE_PHONE
-            }
-            val lp = android.view.WindowManager.LayoutParams(
-                width,
-                android.view.WindowManager.LayoutParams.WRAP_CONTENT,
-                type,
-                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                android.graphics.PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
-                y = px(38f)
-                softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-            }
-
-            val added = runCatching {
-                wm.addView(card, lp)
-                pairingOverlay = card
-                true
-            }.getOrDefault(false)
-
-            if (added) {
-                card.postDelayed({
-                    codeInput.requestFocus()
-                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-                    imm?.showSoftInput(codeInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-                }, 120L)
-            }
-        }
-
-        private fun hidePairingOverlay(context: Context? = null) {
-            val view = pairingOverlay ?: return
-            pairingOverlay = null
-            val ctx = context ?: view.context
-            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager
-            runCatching { wm?.removeViewImmediate(view) }
         }
 
         private fun remoteInputFlags(): Int {
@@ -1532,6 +1543,9 @@ open class HelperService : Service() {
                 .setContentIntent(openApp)
             val done = p == "done" || p == "startfail" || p.isEmpty()
             b.setOngoing(!done).setAutoCancel(done)
+            if (Build.VERSION.SDK_INT >= 26 && p in setOf("done", "startfail")) {
+                b.setTimeoutAfter(if (p == "startfail") 20_000L else 8_000L)
+            }
             if (p in setOf("search", "error", "wrong")) {
                 val codePi = PendingIntent.getBroadcast(context, 62, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CODE), remoteInputFlags())
                 b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Connect", codePi)
@@ -1563,10 +1577,14 @@ open class HelperService : Service() {
             val codePi = PendingIntent.getBroadcast(context, 65, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CODE), remoteInputFlags())
             val replyHint = if (phase in setOf("pairing", "starting")) "" else "\n\nUse the reply field below to enter the code."
             val openApp = PendingIntent.getActivity(
-                context, 66, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                context,
+                66,
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CODE_CHANNEL) else Notification.Builder(context)
+            @Suppress("DEPRECATION")
             return b.setSmallIcon(R.drawable.ic_stat_helper)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -1574,9 +1592,11 @@ open class HelperService : Service() {
                 .setStyle(Notification.BigTextStyle().setBigContentTitle(title).bigText(text + replyHint))
                 .setColor(context.getColor(R.color.turbo_accent))
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setShowWhen(false)
-                .setCategory(Notification.CATEGORY_SERVICE)
-                .setPriority(Notification.PRIORITY_HIGH)
+                .setShowWhen(true)
+                .setWhen(System.currentTimeMillis())
+                .setOnlyAlertOnce(false)
+                .setCategory(Notification.CATEGORY_CALL)
+                .setPriority(Notification.PRIORITY_MAX)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setContentIntent(openApp)

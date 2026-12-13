@@ -33,7 +33,7 @@ final class HelperProto {
     static final String NICE_PREFIX = "tripfilter_";
     static final int PORT_MIN = 41000;
     static final int PORT_MAX = 48999;
-    static final int VERSION = 2;
+    static final int VERSION = 4;
     private static final String[] SETTINGS = {
         "window_animation_scale",
         "transition_animation_scale",
@@ -41,14 +41,34 @@ final class HelperProto {
         "adb_wifi_enabled",
         "adb_enabled",
         "adb_allowed_connection_time",
-        "development_settings_enabled"
+        "development_settings_enabled",
+        "mobile_data_always_active",
+        "wifi_scan_throttle_enabled",
+        "cached_apps_freezer"
+    };
+    private static final String[] SYSTEM_SETTINGS = {
+        "min_refresh_rate",
+        "peak_refresh_rate",
+        "user_refresh_rate"
     };
 
     private HelperProto() {}
 
     static boolean settingAllowed(String key, String value) {
-        if (key == null || value == null || !value.matches("[0-9]{1,4}(\\.[0-9]{1,3})?")) return false;
+        if (key == null || value == null) return false;
+        if ("cached_apps_freezer".equals(key)) {
+            return "disabled".equals(value) || "enabled".equals(value) || "device_default".equals(value);
+        }
+        if (!value.matches("[0-9]{1,4}(\\.[0-9]{1,3})?")) return false;
         for (String allowed : SETTINGS) {
+            if (allowed.equals(key)) return true;
+        }
+        return false;
+    }
+
+    static boolean systemSettingAllowed(String key, String value) {
+        if (key == null || value == null || !value.matches("[0-9]{1,4}(\\.[0-9]{1,3})?")) return false;
+        for (String allowed : SYSTEM_SETTINGS) {
             if (allowed.equals(key)) return true;
         }
         return false;
@@ -364,14 +384,27 @@ public final class TapDaemon {
                     int rc = -1;
                     if (HelperProto.settingAllowed(parts[1], parts[2])) {
                         try {
-                            rc = Runtime.getRuntime().exec(
-                                new String[]{"settings", "put", "global", parts[1], parts[2]}
-                            ).waitFor();
+                            String[] cmdArgs = new String[]{"settings", "put", "global", parts[1], parts[2]};
+                            rc = Runtime.getRuntime().exec(cmdArgs).waitFor();
                         } catch (Throwable t) {
                             say("ERR settings " + t);
                         }
                     }
                     answer(out, "G " + rc);
+                    return;
+                }
+                if ("Y".equals(parts[0]) && parts.length == 3) {
+                    int rc = -1;
+                    if (HelperProto.systemSettingAllowed(parts[1], parts[2])) {
+                        try {
+                            rc = Runtime.getRuntime().exec(
+                                new String[]{"settings", "put", "system", parts[1], parts[2]}
+                            ).waitFor();
+                        } catch (Throwable t) {
+                            say("ERR sys settings " + t);
+                        }
+                    }
+                    answer(out, "Y " + rc);
                     return;
                 }
                 if ("Q".equals(parts[0])) {
@@ -471,7 +504,7 @@ public final class TapDaemon {
         if (liftWaitMs > 0L && liftWaitMs <= 410L) {
             try { Thread.sleep(liftWaitMs); } catch (InterruptedException ignored) {}
         }
-        realUntil = SystemClock.uptimeMillis() + holdMs + 5L;
+        realUntil = SystemClock.uptimeMillis() + holdMs + 2L;
         final long downTime = SystemClock.uptimeMillis();
         final boolean downOk = sendMotion(MotionEvent.ACTION_DOWN, x, y, downTime, downTime);
         UP.schedule(() -> {
@@ -543,11 +576,12 @@ public final class TapDaemon {
             touch(x, y, 20L);
             return;
         }
-        boolean down = sendHero(MotionEvent.ACTION_DOWN, x, y, now, 1);
-        boolean up = down && sendHero(MotionEvent.ACTION_UP, x, y, now + 1L, 1);
+        boolean down = sendHero(MotionEvent.ACTION_DOWN, x, y, now, now, 1);
+        long upTime = Math.max(now + 2L, SystemClock.uptimeMillis());
+        boolean up = down && sendHero(MotionEvent.ACTION_UP, x, y, now, upTime, 1);
         if (down && !up) {
-            up = sendHero(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis(), 0);
-            if (!up) sendHero(MotionEvent.ACTION_CANCEL, x, y, SystemClock.uptimeMillis(), 0);
+            up = sendHero(MotionEvent.ACTION_UP, x, y, now, Math.max(now + 2L, SystemClock.uptimeMillis()), 0);
+            if (!up) sendHero(MotionEvent.ACTION_CANCEL, x, y, now, Math.max(now + 2L, SystemClock.uptimeMillis()), 0);
         }
         if (down && up) {
             heroFails = 0;
@@ -566,7 +600,7 @@ public final class TapDaemon {
         touch(x, y, 20L);
     }
 
-    private static boolean sendHero(int action, float x, float y, long time, int mode) {
+    private static boolean sendHero(int action, float x, float y, long downTime, long eventTime, int mode) {
         MotionEvent ev = null;
         try {
             MotionEvent.PointerProperties pp = new MotionEvent.PointerProperties();
@@ -576,12 +610,16 @@ public final class TapDaemon {
             pc.x = x;
             pc.y = y;
             pc.pressure = (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) ? 0.0f : 1.0f;
-            pc.size = 1.0f;
+            pc.size = 0.05f;
+            pc.touchMajor = 28.0f;
+            pc.touchMinor = 24.0f;
+            pc.toolMajor = 28.0f;
+            pc.toolMinor = 24.0f;
             ev = MotionEvent.obtain(
-                time, time, action, 1,
+                downTime, eventTime, action, 1,
                 new MotionEvent.PointerProperties[]{pp},
                 new MotionEvent.PointerCoords[]{pc},
-                0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
+                0, 0, 1.0f, 1.0f, touchDevice(), 0, InputDevice.SOURCE_TOUCHSCREEN, 0
             );
             Object res = inject.invoke(inputManager, ev, mode);
             return !(res instanceof Boolean) || (Boolean) res;

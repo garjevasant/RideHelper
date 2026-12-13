@@ -83,6 +83,15 @@ object AppUpdater {
     fun isNewerVersion(remoteVersionRaw: String, localVersionRaw: String): Boolean {
         val remoteParts = parseVersionParts(remoteVersionRaw)
         val localParts = parseVersionParts(localVersionRaw)
+        // Legacy 4-part builds (e.g. 4.2.0.76 - 4.2.0.78) are superseded by the new Ver. 1.0.1+ release track.
+        val localIsLegacy4Part = localParts.size >= 4 && localParts[0] == 4
+        val remoteIsNewTrack = remoteParts.isNotEmpty() && remoteParts[0] in 1..3
+        if (localIsLegacy4Part && remoteIsNewTrack) return true
+
+        val remoteIsLegacy4Part = remoteParts.size >= 4 && remoteParts[0] == 4
+        val localIsNewTrack = localParts.isNotEmpty() && localParts[0] in 1..3
+        if (localIsNewTrack && remoteIsLegacy4Part) return false
+
         val maxLen = maxOf(remoteParts.size, localParts.size)
         for (i in 0 until maxLen) {
             val r = remoteParts.getOrElse(i) { 0 }
@@ -353,12 +362,18 @@ object AppUpdater {
         val skipBtn = dialog.findViewById<MaterialButton>(R.id.updateSkipButton)
         val laterBtn = dialog.findViewById<MaterialButton>(R.id.updateLaterButton)
         if (mandatory) {
+            title.text = activity.getString(R.string.dialog_mandatory_update_title)
             skipBtn.visibility = View.GONE
             laterBtn.visibility = View.GONE
+            (skipBtn.parent as? View)?.visibility = View.GONE
         }
 
-        versionPill.text = "v$localVersion  →  ${info.tagName}"
-        notesText.text = info.releaseNotes
+        versionPill.text = "v$localVersion  →  Ver. ${info.versionName.ifBlank { info.tagName.removePrefix("v").removePrefix("V") }}"
+        notesText.text = if (mandatory && !info.releaseNotes.contains("mandatory", ignoreCase = true)) {
+            "${info.releaseNotes}\n\nThis update is mandatory to continue using Ride Helper."
+        } else {
+            info.releaseNotes
+        }
 
         val pulseAnim = ObjectAnimator.ofFloat(halo, View.SCALE_X, 1f, 1.08f, 1f).apply {
             duration = 1400L
@@ -412,8 +427,10 @@ object AppUpdater {
                     title.text = activity.getString(R.string.dialog_update_ready_title)
                     actionBtn.isEnabled = true
                     actionBtn.text = activity.getString(R.string.btn_install_now)
-                    skipBtn.isEnabled = true
-                    laterBtn.isEnabled = true
+                    if (!mandatory) {
+                        skipBtn.isEnabled = true
+                        laterBtn.isEnabled = true
+                    }
                     installApk(activity, apkFile)
                 },
                 onError = { errMsg ->
@@ -421,8 +438,10 @@ object AppUpdater {
                     sizeText.text = errMsg
                     actionBtn.isEnabled = true
                     actionBtn.text = activity.getString(R.string.btn_retry_download)
-                    skipBtn.isEnabled = true
-                    laterBtn.isEnabled = true
+                    if (!mandatory) {
+                        skipBtn.isEnabled = true
+                        laterBtn.isEnabled = true
+                    }
                 }
             )
         }

@@ -133,7 +133,11 @@ service cloud.firestore {
           'driverEmail',
           'app',
           'fare',
-          'bookedAt'
+          'bookedAt',
+          'pickupAddr',
+          'dropAddr',
+          'pickupKm',
+          'tripKm'
         ])
         && request.resource.data.bookingId == bookingId
         && request.resource.data.driverEmail == request.auth.token.email.lower()
@@ -143,7 +147,15 @@ service cloud.firestore {
         && request.resource.data.fare is number
         && request.resource.data.fare >= 0
         && request.resource.data.bookedAt is int
-        && request.resource.data.bookedAt > 0;
+        && request.resource.data.bookedAt > 0
+        && (!('pickupAddr' in request.resource.data)
+          || (request.resource.data.pickupAddr is string && request.resource.data.pickupAddr.size() <= 160))
+        && (!('dropAddr' in request.resource.data)
+          || (request.resource.data.dropAddr is string && request.resource.data.dropAddr.size() <= 160))
+        && (!('pickupKm' in request.resource.data)
+          || (request.resource.data.pickupKm is number && request.resource.data.pickupKm >= -1 && request.resource.data.pickupKm <= 500))
+        && (!('tripKm' in request.resource.data)
+          || (request.resource.data.tripKm is number && request.resource.data.tripKm >= -1 && request.resource.data.tripKm <= 2000));
 
       allow update: if superadmin() || (
         isActiveDriver()
@@ -155,9 +167,17 @@ service cloud.firestore {
         && request.resource.data.fare is number
         && request.resource.data.fare >= 0
         && request.resource.data.bookedAt is int
+        && (!('pickupAddr' in request.resource.data)
+          || (request.resource.data.pickupAddr is string && request.resource.data.pickupAddr.size() <= 160))
+        && (!('dropAddr' in request.resource.data)
+          || (request.resource.data.dropAddr is string && request.resource.data.dropAddr.size() <= 160))
+        && (!('pickupKm' in request.resource.data)
+          || (request.resource.data.pickupKm is number && request.resource.data.pickupKm >= -1 && request.resource.data.pickupKm <= 500))
+        && (!('tripKm' in request.resource.data)
+          || (request.resource.data.tripKm is number && request.resource.data.tripKm >= -1 && request.resource.data.tripKm <= 2000))
         && request.resource.data.diff(resource.data)
           .affectedKeys()
-          .hasOnly(['app', 'fare', 'bookedAt'])
+          .hasOnly(['app', 'fare', 'bookedAt', 'pickupAddr', 'dropAddr', 'pickupKm', 'tripKm'])
       );
 
       allow delete: if superadmin();
@@ -191,6 +211,67 @@ service cloud.firestore {
         && request.resource.data.updatedAt is int
         && request.resource.data.eventsJson is string
         && request.resource.data.eventsJson.size() <= 12500;
+      allow delete: if superadmin();
+    }
+
+    match /recharge_requests/{requestId} {
+      allow get: if superadmin() || ownsUser(requestId);
+      allow list: if superadmin();
+      allow create, update: if superadmin() || (
+        signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.token.email.lower()))
+        && ownsUser(requestId)
+        && request.resource.data.keys().hasAll([
+          'email',
+          'username',
+          'mobile',
+          'vehicleNo',
+          'planDays',
+          'planLabel',
+          'priceRs',
+          'utr',
+          'status',
+          'requestedAt',
+          'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'email',
+          'username',
+          'mobile',
+          'vehicleNo',
+          'planDays',
+          'planLabel',
+          'priceRs',
+          'utr',
+          'status',
+          'requestedAt',
+          'updatedAt'
+        ])
+        && request.resource.data.email == request.auth.token.email.lower()
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 1
+        && request.resource.data.username.size() <= 80
+        && request.resource.data.mobile is string
+        && request.resource.data.mobile.size() <= 20
+        && request.resource.data.vehicleNo is string
+        && request.resource.data.vehicleNo.size() <= 24
+        && request.resource.data.planDays is int
+        && request.resource.data.planDays >= 1
+        && request.resource.data.planDays <= 365
+        && request.resource.data.planLabel is string
+        && request.resource.data.planLabel.size() >= 1
+        && request.resource.data.planLabel.size() <= 40
+        && request.resource.data.priceRs is int
+        && request.resource.data.priceRs >= 1
+        && request.resource.data.priceRs <= 10000
+        && request.resource.data.utr is string
+        && request.resource.data.utr.size() <= 40
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.requestedAt is int
+        && request.resource.data.requestedAt > 0
+        && request.resource.data.updatedAt is int
+        && request.resource.data.updatedAt > 0
+      );
       allow delete: if superadmin();
     }
 

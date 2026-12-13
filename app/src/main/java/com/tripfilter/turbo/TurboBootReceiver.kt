@@ -9,7 +9,8 @@ open class TurboBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         TurboRuntime.load(context)
         runCatching { Helper.init(context) }
-        if (!TurboRuntime.enabled && !Helper.paired()) return
+        runCatching { AppHeartbeatJobService.schedule(context) }
+        if (!TurboRuntime.enabled) return
         runCatching {
             ContextCompat.startForegroundService(context, Intent(context, com.core.helper.BackgroundKeepService::class.java))
         }

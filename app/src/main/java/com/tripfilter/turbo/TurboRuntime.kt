@@ -23,7 +23,7 @@ data class SpeedLog(
 object TurboRuntime {
     const val CLICK_COOLDOWN_MS = 3_000L
     const val DUPLICATE_TRIP_WINDOW_MS = 4_000L
-    private const val PENDING_ACCEPTANCE_WINDOW_MS = 45_000L
+    private const val PENDING_ACCEPTANCE_WINDOW_MS = 180_000L
     const val OLA = "com.olacabs.oladriver"
     const val UBER = "com.ubercab.driver"
     const val RAPIDO = "com.rapido.rider"
@@ -35,6 +35,7 @@ object TurboRuntime {
     /** Epoch expiry is checked in the accept decision so stale UI state cannot keep accepting. */
     @Volatile var proUntilAt = Long.MAX_VALUE
     @Volatile var minFare = 400.0
+    @Volatile var maxFare = 0.0
     @Volatile var olaMinFare = 400.0
     @Volatile var uberMinFare = 400.0
     @Volatile var rapidoMinFare = 400.0
@@ -86,7 +87,17 @@ object TurboRuntime {
     private val pendingAcceptances = ConcurrentHashMap<String, PendingAcceptance>()
     val logs = ArrayDeque<SpeedLog>(100)
 
-    private data class PendingAcceptance(val packageName: String, val fare: Double, val pickupKm: Double, val farePerKm: Double, val clickedAt: Long, val clickMs: Long)
+    private data class PendingAcceptance(
+        val packageName: String,
+        val fare: Double,
+        val pickupKm: Double,
+        val farePerKm: Double,
+        val clickedAt: Long,
+        val clickMs: Long,
+        val rideId: Long = -1L,
+        val pickupAddr: String? = null,
+        val dropAddr: String? = null
+    )
 
     fun observeTrip(packageName: String, fare: Double = -1.0, acceptVisible: Boolean = false, status: String) {
         lastObservedApp = appName(packageName)
@@ -195,6 +206,17 @@ object TurboRuntime {
         key = key * 31L + java.lang.Double.doubleToLongBits(displayedFarePerKm)
         key = key * 31L + pickupAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").hashCode().toLong()
         key = key * 31L + dropAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").hashCode().toLong()
+        val dupKey = DuplicateDetector.key(
+            appName(packageName),
+            fare,
+            pickupKm,
+            tripKm,
+            pickupAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " "),
+            dropAddress.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        )
+        if (DuplicateDetector.isDuplicate(dupKey, now, (DUPLICATE_TRIP_WINDOW_MS / 1000L).toInt())) {
+            return false
+        }
         while (true) {
             val previousAt = lastTripAt.get()
             if (lastTripKey.get() == key && now - previousAt < DUPLICATE_TRIP_WINDOW_MS) return false
@@ -209,17 +231,49 @@ object TurboRuntime {
     fun clearTripClaim() {
         lastTripKey.set(0L)
         lastTripAt.set(0L)
+        DuplicateDetector.clear()
     }
 
     fun armPendingAcceptance(packageName: String, fare: Double, pickupKm: Double, farePerKm: Double, clickMs: Long,
-                             now: Long = android.os.SystemClock.elapsedRealtime()) {
-        pendingAcceptances[appName(packageName)] = PendingAcceptance(packageName, fare, pickupKm, farePerKm, now, clickMs)
+                             now: Long = android.os.SystemClock.elapsedRealtime(), rideId: Long = -1L,
+                             pickupAddr: String? = null, dropAddr: String? = null) {
+        pendingAcceptances[appName(packageName)] = PendingAcceptance(
+            packageName, fare, pickupKm, farePerKm, now, clickMs, rideId, pickupAddr, dropAddr
+        )
     }
 
-    fun hasPendingAcceptance(packageName: String): Boolean {
+    fun peekPendingAcceptance(packageName: String, now: Long = android.os.SystemClock.elapsedRealtime()): Triple<Double, Double, Pair<Long, Long>>? {
+        val key = appName(packageName)
+        val pending = pendingAcceptances[key] ?: return null
+        if (now - pending.clickedAt > PENDING_ACCEPTANCE_WINDOW_MS) {
+            pendingAcceptances.remove(key, pending)
+            return null
+        }
+        return Triple(pending.fare, pending.pickupKm, pending.clickMs to pending.rideId)
+    }
+
+    fun peekPendingAddresses(packageName: String, now: Long = android.os.SystemClock.elapsedRealtime()): Pair<String?, String?>? {
+        val key = appName(packageName)
+        val pending = pendingAcceptances[key] ?: return null
+        if (now - pending.clickedAt > PENDING_ACCEPTANCE_WINDOW_MS) {
+            pendingAcceptances.remove(key, pending)
+            return null
+        }
+        return pending.pickupAddr to pending.dropAddr
+    }
+
+    fun mostRecentPendingPackage(withinMs: Long = 35_000L): String? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        return pendingAcceptances.values
+            .filter { now - it.clickedAt <= withinMs }
+            .maxByOrNull { it.clickedAt }
+            ?.packageName
+    }
+
+    fun hasPendingAcceptance(packageName: String, now: Long = android.os.SystemClock.elapsedRealtime()): Boolean {
         val key = appName(packageName)
         val pending = pendingAcceptances[key] ?: return false
-        if (android.os.SystemClock.elapsedRealtime() - pending.clickedAt > PENDING_ACCEPTANCE_WINDOW_MS) {
+        if (now - pending.clickedAt > PENDING_ACCEPTANCE_WINDOW_MS) {
             pendingAcceptances.remove(key, pending)
             return false
         }
@@ -273,6 +327,24 @@ object TurboRuntime {
         return fare.isFinite() && minimum.isFinite() && minimum >= 0.0 && fare >= minimum
     }
 
+    fun meetsMaxFare(fare: Double): Boolean {
+        val maximum = maxFare
+        return !maximum.isFinite() || maximum <= 0.0 || (fare.isFinite() && fare <= maximum)
+    }
+
+    fun meetsFareBounds(packageName: String, fare: Double): Boolean =
+        meetsMinFare(packageName, fare) && meetsMaxFare(fare)
+
+    fun fareSkipReason(packageName: String, fare: Double): String {
+        val maximum = maxFare
+        return if (maximum.isFinite() && maximum > 0.0 && fare.isFinite() && fare > maximum) {
+            "Above maximum fare (₹${fare.toInt()} > ₹${maximum.toInt()})"
+        } else {
+            val minRequired = minFareFor(packageName).toInt()
+            "Below minimum fare (₹${fare.toInt()} < ₹$minRequired)"
+        }
+    }
+
     fun shouldAccept(packageName: String, fare: Double, pickupKm: Double, text: String): Boolean {
         return shouldAccept(packageName, fare, pickupKm, text, -1.0)
     }
@@ -297,7 +369,7 @@ object TurboRuntime {
 
     fun shouldAccept(packageName: String, fare: Double, pickupKm: Double, airport: Boolean, longTrip: Boolean, surge: Boolean, displayedFarePerKm: Double): Boolean {
         if (!enabled || pause || trustedNowMs() >= proUntilAt || !isTarget(packageName) || dryRun || manualConfirm) return false
-        if (!meetsMinFare(packageName, fare) || !isWithinWorkingHours()) return false
+        if (!meetsFareBounds(packageName, fare) || !isWithinWorkingHours()) return false
         if (dailyLimit > 0 && acceptedToday >= dailyLimit) return false
         if (maxPickupKm > 0 && pickupKm >= 0 && pickupKm > maxPickupKm) return false
         if (longTripOnly && !longTrip) return false
@@ -324,6 +396,7 @@ object TurboRuntime {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         enabled = p.getBoolean("enabled", false)
         minFare = readDouble(p, "min_fare", 400.0)
+        maxFare = readDouble(p, "max_fare", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0
         olaMinFare = readDouble(p, "ola_min_fare", minFare)
         uberMinFare = readDouble(p, "uber_min_fare", minFare)
         rapidoMinFare = readDouble(p, "rapido_min_fare", minFare)
@@ -358,7 +431,7 @@ object TurboRuntime {
     fun save(context: Context) {
         lastContext = context.applicationContext
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled", enabled).putString("min_fare", minFare.toString()).putString("ola_min_fare", olaMinFare.toString()).putString("uber_min_fare", uberMinFare.toString()).putString("rapido_min_fare", rapidoMinFare.toString()).putString("bharattaxi_min_fare", bharatTaxiMinFare.toString())
+            .putBoolean("enabled", enabled).putString("min_fare", minFare.toString()).putString("max_fare", maxFare.toString()).putString("ola_min_fare", olaMinFare.toString()).putString("uber_min_fare", uberMinFare.toString()).putString("rapido_min_fare", rapidoMinFare.toString()).putString("bharattaxi_min_fare", bharatTaxiMinFare.toString())
             .putLong("delay", clickDelayMs).putBoolean("ola", targetOla).putBoolean("uber", targetUber).putBoolean("rapido", targetRapido).putBoolean("bharattaxi", targetBharatTaxi)
             .putString("keywords", keywords.joinToString(",")).putString("ola_keywords", olaKeywords.joinToString(",")).putString("uber_keywords", uberKeywords.joinToString(",")).putString("rapido_keywords", rapidoKeywords.joinToString(",")).putString("bharattaxi_keywords", bharatTaxiKeywords.joinToString(","))
             .putString("min_fare_per_km", minFarePerKm.toString()).putString("max_pickup_km", maxPickupKm.toString()).putBoolean("airport_only", airportOnly).putBoolean("long_trip_only", longTripOnly).putBoolean("surge_required", surgeRequired)
@@ -386,10 +459,10 @@ object TurboRuntime {
     fun clearLogs(context: Context) { synchronized(logs) { logs.clear() }; context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("logs_json").apply() }
 
     fun exportConfig(context: Context): String {
-        val json = JSONObject(); json.put("version", 2); json.put("minFare", minFare); json.put("olaMinFare", olaMinFare); json.put("uberMinFare", uberMinFare); json.put("rapidoMinFare", rapidoMinFare); json.put("delay", clickDelayMs); json.put("targetOla", targetOla); json.put("targetUber", targetUber); json.put("targetRapido", targetRapido); json.put("keywords", keywords.joinToString(",")); json.put("olaKeywords", olaKeywords.joinToString(",")); json.put("uberKeywords", uberKeywords.joinToString(",")); json.put("rapidoKeywords", rapidoKeywords.joinToString(",")); json.put("minFarePerKm", minFarePerKm); json.put("maxPickupKm", maxPickupKm); json.put("airportOnly", airportOnly); json.put("longTripOnly", longTripOnly); json.put("surgeRequired", surgeRequired); json.put("dryRun", dryRun); json.put("manualConfirm", manualConfirm); json.put("dailyLimit", dailyLimit); json.put("workingStart", workingStartHour); json.put("workingEnd", workingEndHour); return json.toString(2)
+        val json = JSONObject(); json.put("version", 2); json.put("minFare", minFare); json.put("maxFare", maxFare); json.put("olaMinFare", olaMinFare); json.put("uberMinFare", uberMinFare); json.put("rapidoMinFare", rapidoMinFare); json.put("delay", clickDelayMs); json.put("targetOla", targetOla); json.put("targetUber", targetUber); json.put("targetRapido", targetRapido); json.put("keywords", keywords.joinToString(",")); json.put("olaKeywords", olaKeywords.joinToString(",")); json.put("uberKeywords", uberKeywords.joinToString(",")); json.put("rapidoKeywords", rapidoKeywords.joinToString(",")); json.put("minFarePerKm", minFarePerKm); json.put("maxPickupKm", maxPickupKm); json.put("airportOnly", airportOnly); json.put("longTripOnly", longTripOnly); json.put("surgeRequired", surgeRequired); json.put("dryRun", dryRun); json.put("manualConfirm", manualConfirm); json.put("dailyLimit", dailyLimit); json.put("workingStart", workingStartHour); json.put("workingEnd", workingEndHour); return json.toString(2)
     }
 
-    fun importConfig(context: Context, value: String) { val json = JSONObject(value); minFare = json.optDouble("minFare", minFare); olaMinFare = json.optDouble("olaMinFare", minFare); uberMinFare = json.optDouble("uberMinFare", minFare); rapidoMinFare = json.optDouble("rapidoMinFare", minFare); clickDelayMs = json.optLong("delay", clickDelayMs); targetOla = json.optBoolean("targetOla", targetOla); targetUber = json.optBoolean("targetUber", targetUber); targetRapido = json.optBoolean("targetRapido", targetRapido); keywords = parseKeywords(json.optString("keywords", "")); olaKeywords = parseKeywords(json.optString("olaKeywords", "")); uberKeywords = parseKeywords(json.optString("uberKeywords", "")); rapidoKeywords = parseKeywords(json.optString("rapidoKeywords", "")); minFarePerKm = json.optDouble("minFarePerKm", minFarePerKm); maxPickupKm = json.optDouble("maxPickupKm", maxPickupKm); airportOnly = json.optBoolean("airportOnly", airportOnly); longTripOnly = json.optBoolean("longTripOnly", longTripOnly); surgeRequired = json.optBoolean("surgeRequired", surgeRequired); dryRun = json.optBoolean("dryRun", dryRun); manualConfirm = json.optBoolean("manualConfirm", manualConfirm); dailyLimit = json.optInt("dailyLimit", dailyLimit); workingStartHour = json.optInt("workingStart", workingStartHour); workingEndHour = json.optInt("workingEnd", workingEndHour); save(context) }
+    fun importConfig(context: Context, value: String) { val json = JSONObject(value); minFare = json.optDouble("minFare", minFare); maxFare = json.optDouble("maxFare", maxFare).takeIf { it.isFinite() && it > 0.0 } ?: 0.0; olaMinFare = json.optDouble("olaMinFare", minFare); uberMinFare = json.optDouble("uberMinFare", minFare); rapidoMinFare = json.optDouble("rapidoMinFare", minFare); clickDelayMs = json.optLong("delay", clickDelayMs); targetOla = json.optBoolean("targetOla", targetOla); targetUber = json.optBoolean("targetUber", targetUber); targetRapido = json.optBoolean("targetRapido", targetRapido); keywords = parseKeywords(json.optString("keywords", "")); olaKeywords = parseKeywords(json.optString("olaKeywords", "")); uberKeywords = parseKeywords(json.optString("uberKeywords", "")); rapidoKeywords = parseKeywords(json.optString("rapidoKeywords", "")); minFarePerKm = json.optDouble("minFarePerKm", minFarePerKm); maxPickupKm = json.optDouble("maxPickupKm", maxPickupKm); airportOnly = json.optBoolean("airportOnly", airportOnly); longTripOnly = json.optBoolean("longTripOnly", longTripOnly); surgeRequired = json.optBoolean("surgeRequired", surgeRequired); dryRun = json.optBoolean("dryRun", dryRun); manualConfirm = json.optBoolean("manualConfirm", manualConfirm); dailyLimit = json.optInt("dailyLimit", dailyLimit); workingStartHour = json.optInt("workingStart", workingStartHour); workingEndHour = json.optInt("workingEnd", workingEndHour); save(context) }
 
     private fun persistLogs(context: Context) { val array = JSONArray(); synchronized(logs) { logs.forEach { item -> array.put(JSONObject().put("time", item.timestamp).put("app", item.app).put("fare", item.fare).put("status", item.status).put("ms", item.executionMs).put("reason", item.reason)) } }; context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("logs_json", array.toString()).apply() }
     private fun todayKey() = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())

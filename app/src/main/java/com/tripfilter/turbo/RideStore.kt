@@ -86,7 +86,7 @@ class RideStore private constructor(context: Context) :
     ): Long {
         val now = System.currentTimeMillis()
         val sig = "$app|${trip.fare.toInt()}|${trip.pickupKm}|${trip.tripKm}"
-        if (sig == lastSig && lastSigId > 0L && now - lastSigTs < 15_000L) {
+        if (sig == lastSig && lastSigId > 0L && now - lastSigTs < 15_000L && stateOf(lastSigId) != "ACCEPTED") {
             updateExisting(lastSigId, trip, state, reason, speedMs)
             lastSigTs = now
             return lastSigId
@@ -173,6 +173,63 @@ class RideStore private constructor(context: Context) :
     fun stateOf(id: Long): String? {
         readableDatabase.rawQuery("SELECT state FROM rides WHERE id=?", arrayOf(id.toString())).use { c ->
             return if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
+
+    @Synchronized
+    fun latestPendingRideId(app: String, withinMs: Long = 180_000L): Long {
+        val since = System.currentTimeMillis() - withinMs
+        readableDatabase.rawQuery(
+            "SELECT id FROM rides WHERE app=? AND state IN ('TAPPED','ALERT') AND ts>=? ORDER BY id DESC LIMIT 1",
+            arrayOf(app, since.toString())
+        ).use { c ->
+            return if (c.moveToFirst()) c.getLong(0) else -1L
+        }
+    }
+
+    @Synchronized
+    fun confirmOrInsertAccepted(
+        app: String,
+        rideId: Long,
+        fare: Double,
+        pickupKm: Double,
+        tripKm: Double,
+        speedMs: Long,
+        pickupAddr: String? = null,
+        dropAddr: String? = null
+    ): Long {
+        val resolvedId = when {
+            rideId > 0L && stateOf(rideId) != null -> rideId
+            else -> latestPendingRideId(app)
+        }
+        if (resolvedId > 0L) {
+            updateState(resolvedId, "ACCEPTED", "Confirmed by driver app", speedMs)
+            backfillMissingAddresses(resolvedId, pickupAddr, dropAddr)
+            return resolvedId
+        }
+        val fallbackTrip = RideParser.Trip(
+            fare = fare.coerceAtLeast(0.0),
+            pickupKm = pickupKm,
+            tripKm = tripKm,
+            pickupAddr = pickupAddr,
+            dropAddr = dropAddr
+        )
+        return recordOffer(app, fallbackTrip, "ACCEPTED", "Confirmed by driver app", speedMs)
+    }
+
+    @Synchronized
+    private fun backfillMissingAddresses(id: Long, pickupAddr: String?, dropAddr: String?) {
+        if (id <= 0L || (pickupAddr.isNullOrBlank() && dropAddr.isNullOrBlank())) return
+        readableDatabase.rawQuery("SELECT paddr, daddr FROM rides WHERE id=?", arrayOf(id.toString())).use { c ->
+            if (!c.moveToFirst()) return
+            val existingPickup = c.getString(0)
+            val existingDrop = c.getString(1)
+            val cv = ContentValues()
+            if (existingPickup.isNullOrBlank() && !pickupAddr.isNullOrBlank()) cv.put("paddr", pickupAddr)
+            if (existingDrop.isNullOrBlank() && !dropAddr.isNullOrBlank()) cv.put("daddr", dropAddr)
+            if (cv.size() > 0) {
+                writableDatabase.update("rides", cv, "id=?", arrayOf(id.toString()))
+            }
         }
     }
 
@@ -355,6 +412,10 @@ class RideStore private constructor(context: Context) :
                     put("ts", b.bookedAt)
                     put("app", b.app.ifBlank { "Ride" })
                     put("fare", b.fare)
+                    if (b.pickupKm >= 0.0) put("pkm", b.pickupKm)
+                    if (b.tripKm >= 0.0) put("tkm", b.tripKm)
+                    if (b.pickupAddr.isNotBlank()) put("paddr", b.pickupAddr)
+                    if (b.dropAddr.isNotBlank()) put("daddr", b.dropAddr)
                     put("state", "ACCEPTED")
                     put("reason", "Synced from Firebase")
                     put("speed_ms", 0L)

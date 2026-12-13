@@ -82,6 +82,41 @@ fun RegisteredUser.state(now: Long = System.currentTimeMillis()): UserState = wh
 fun RegisteredUser.daysLeft(now: Long = System.currentTimeMillis()): Int =
     AdminTime.daysBetween(now, renewalAt)
 
+enum class AppInstallState {
+    ACTIVE, IDLE, LIKELY_UNINSTALLED, UNKNOWN
+}
+
+fun RegisteredUser.installState(now: Long = System.currentTimeMillis()): AppInstallState {
+    if (appVersion.isBlank() || lastSeenAt <= 0L) return AppInstallState.UNKNOWN
+    val ageMs = (now - lastSeenAt).coerceAtLeast(0L)
+    return when {
+        ageMs <= TimeUnit.HOURS.toMillis(48) -> AppInstallState.ACTIVE
+        ageMs <= TimeUnit.DAYS.toMillis(5) -> AppInstallState.IDLE
+        else -> AppInstallState.LIKELY_UNINSTALLED
+    }
+}
+
+fun RegisteredUser.installStatusText(now: Long = System.currentTimeMillis()): String = when (installState(now)) {
+    AppInstallState.ACTIVE -> {
+        val hrs = TimeUnit.MILLISECONDS.toHours((now - lastSeenAt).coerceAtLeast(0L))
+        val ago = when {
+            hrs < 1L -> "Just now"
+            hrs < 24L -> "${hrs}h ago"
+            else -> "1d ago"
+        }
+        "🟢 App Installed · Active ($ago)"
+    }
+    AppInstallState.IDLE -> {
+        val days = TimeUnit.MILLISECONDS.toDays((now - lastSeenAt).coerceAtLeast(0L)).coerceAtLeast(2L)
+        "🟡 App Inactive · ${days}d ago"
+    }
+    AppInstallState.LIKELY_UNINSTALLED -> {
+        val days = TimeUnit.MILLISECONDS.toDays((now - lastSeenAt).coerceAtLeast(0L)).coerceAtLeast(5L)
+        "🔴 Likely Uninstalled · ${days}d+ no ping"
+    }
+    AppInstallState.UNKNOWN -> "⚪ Install status pending (old build)"
+}
+
 // ─────────────────────────────────────────────────────────────
 //  Formatting
 // ─────────────────────────────────────────────────────────────
@@ -271,14 +306,18 @@ object AdminExport {
     }
 
     fun bookingsCsv(rows: List<Booking>, resolver: (String) -> String): String = buildString {
-        appendLine(AdminFormat.csv("Date", "Time", "Driver", "Email", "App", "Fare"))
+        appendLine(AdminFormat.csv("Date", "Time", "Driver", "Email", "App", "Fare", "Pickup", "Drop", "Pickup Km", "Trip Km"))
         rows.forEach { r ->
             appendLine(
                 AdminFormat.csv(
                     if (r.bookedAt > 0L) AdminFormat.date(r.bookedAt) else "",
                     if (r.bookedAt > 0L) AdminFormat.time(r.bookedAt) else "",
                     resolver(r.driverEmail), r.driverEmail, r.app,
-                    String.format(Locale.US, "%.2f", r.fare)
+                    String.format(Locale.US, "%.2f", r.fare),
+                    r.pickupAddr,
+                    r.dropAddr,
+                    if (r.pickupKm >= 0.0) String.format(Locale.US, "%.1f", r.pickupKm) else "",
+                    if (r.tripKm >= 0.0) String.format(Locale.US, "%.1f", r.tripKm) else ""
                 )
             )
         }

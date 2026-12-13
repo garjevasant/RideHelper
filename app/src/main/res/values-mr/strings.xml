@@ -43,9 +43,14 @@
     <string name="status_ready">● तयार</string>
     <string name="status_active">● सुरू</string>
     <string name="status_paused">● थांबलेले</string>
-    <string name="min_fare_title">किमान भाडे</string>
+    <string name="min_fare_title">भाडे मर्यादा</string>
     <string name="active_fare_fmt">₹%1$s+ • कमाल मर्यादा नाही</string>
-    <string name="enter_min_fare_hint">किमान भाडे टाका (₹)</string>
+    <string name="active_fare_range_fmt">₹%1$s – ₹%2$s</string>
+    <string name="enter_min_fare_hint">किमान (₹)</string>
+    <string name="enter_max_fare_hint">कमाल (₹)</string>
+    <string name="max_fare_helper">कमाल मर्यादा नको असल्यास रिकामा किंवा 0 ठेवा</string>
+    <string name="toast_fare_range_set_fmt">भाडे सेट: ₹%1$d – ₹%2$d</string>
+    <string name="toast_invalid_max_fare">कमाल भाडे किमान भाड्यापेक्षा कमी नसावे</string>
     <string name="btn_set">सेट करा</string>
     <string name="ride_helper_on">Ride Helper सुरू</string>
     <string name="ride_helper_off">Ride Helper बंद</string>
@@ -93,13 +98,15 @@
     <string name="help_contact_title">मदत आणि संपर्क</string>
     <string name="website_btn">🌐  Ride Helper वेबसाइट</string>
     <string name="toast_website_error">Ride Helper वेबसाइट उघडता आली नाही.</string>
-    <string name="contact_number">संपर्क: 8622006644</string>
+    <string name="contact_number">संपर्क: 9422737984</string>
+    <string name="announcement_alert_icon">Ride Helper सूचना</string>
     <string name="whatsapp_channel_btn">WhatsApp ग्रुप जॉइन करा (मदत आणि सपोर्ट)</string>
     <string name="btn_sign_out">साइन आउट</string>
     <string name="signed_in_as_fmt">लॉगिन: %1$s (%2$s)</string>
 
     <!-- Dialogs -->
     <string name="dialog_update_title">नवीन अपडेट उपलब्ध</string>
+    <string name="dialog_mandatory_update_title">अत्यावश्यक अपडेट आवश्यक</string>
     <string name="dialog_update_ready_title">इंस्टॉलसाठी तयार</string>
     <string name="dialog_update_notes_default">Ride Helper चे नवीन व्हर्जन तयार आहे.\nअपडेट करण्यासाठी डाउनलोड आणि इंस्टॉल दाबा.</string>
     <string name="dialog_update_downloading">अपडेट डाउनलोड होत आहे...</string>
@@ -117,6 +124,11 @@
     <string name="btn_copy_upi">UPI ID कॉपी</string>
     <string name="btn_copy_mobile">मोबाईल कॉपी</string>
     <string name="btn_open_upi_app">UPI अ‍ॅप उघडा</string>
+    <string name="btn_request_activation">✓  मी पेमेंट केले आहे — प्लॅन सुरू करा</string>
+    <string name="btn_sending_request">विनंती पाठवत आहे...</string>
+    <string name="toast_request_sent">अ‍ॅक्टिव्हेशन विनंती पाठवली आहे! अ‍ॅडमिन तपासणीनंतर तुमचा Pro प्लॅन सक्रिय करतील.</string>
+    <string name="toast_request_failed_fmt">विनंती पाठवता आली नाही: %1$s</string>
+    <string name="pro_request_pending_fmt">⏳ %1$s (₹%2$d) साठी अ‍ॅक्टिव्हेशन विनंती पाठवली — अ‍ॅडमिन मंजुरीची प्रतीक्षा आहे</string>
     <string name="btn_close">बंद करा</string>
     <string name="dialog_logout_title">साइन आउट करायचे?</string>
     <string name="dialog_logout_sub">तुम्ही कधीही पुन्हा साइन इन करू शकता.</string>
@@ -137,6 +149,9 @@
     <string name="update_skipped_toast_fmt">%1$s वगळले. तुम्ही सेटिंग्जमधून कधीही अपडेट करू शकता.</string>
     <string name="update_allow_install_toast">कृपया Ride Helper साठी \'Install unknown apps\' परवानगी द्या, नंतर इंस्टॉल दाबा.</string>
     <string name="pro_active_title">Ride Helper Pro सक्रिय</string>
+    <string name="notif_pro_activated_title">👑 Ride Helper Pro सक्रिय झाले!</string>
+    <string name="notif_pro_extended_title">👑 Pro प्लॅन वाढवला आहे!</string>
+    <string name="notif_pro_activated_body_fmt">तुमचा Pro प्लॅन %1$s पर्यंत सक्रिय आहे. आता हाय-स्पीड ऑटो बुकिंग सुरू करा!</string>
     <string name="pro_choose_plan_title">RideHelper Pro · प्लॅन निवडा</string>
     <string name="pro_superadmin_status">सुपरअ‍ॅडमिन खाते · पूर्ण अ‍ॅक्सेस</string>
     <string name="pro_expires_on_fmt">संपण्याची तारीख: %1$s • 12:00 AM</string>
@@ -247,4 +262,21 @@
     <string name="accessibility_off_alert_message">सध्या Ride Helper काम करत नाही. राइड पकडण्यासाठी आधी Accessibility सुरू करा.</string>
     <string name="accessibility_off_alert_action">Accessibility सुरू करा</string>
     <string name="accessibility_off_alert_later">नंतर</string>
+    <string name="btn_recharge">⚡ रिचार्ज</string>
+    <string name="recharge_page_badge">PRO रिचार्ज प्लॅन</string>
+    <string name="recharge_page_title">तुमचा पॉवर प्लॅन निवडा</string>
+    <string name="recharge_page_sub">Ola, Uber, Rapido आणि BharatTaxi वर वेगवान ऑटो बुकिंग</string>
+    <string name="recharge_per_day_fmt">₹%1$d/दिवस</string>
+    <string name="recharge_best_value">★ बेस्ट व्हॅल्यू</string>
+    <string name="recharge_proceed_btn_fmt">₹%1$d भरा  •  %2$s  →</string>
+    <string name="recharge_active_chip_fmt">● %1$s पर्यंत सक्रिय</string>
+    <string name="recharge_expired_chip_fmt">● %1$s रोजी संपले</string>
+    <string name="recharge_no_plan_chip">● कोणताही सक्रिय प्लॅन नाही — खाली प्लॅन निवडा</string>
+    <string name="upi_step_paid_hint">पायरी २ · UPI पेमेंट केल्यानंतर खाली दाबा</string>
+    <string name="oem_sec_blocked_title">⚠️ "%1$s" सुरू (ON) करा</string>
+    <string name="oem_sec_prepare_title">⚙️ Real-Touch साठी Developer सेटिंग आवश्यक</string>
+    <string name="oem_sec_blocked_desc">तुमचा फोन सध्या Real-Touch ब्लॉक करत आहे. Developer options उघडा, "%1$s" ON करा आणि Retry दाबा.</string>
+    <string name="oem_sec_prepare_desc">OPPO / Realme / OnePlus / Xiaomi फोनमध्ये Developer options उघडून "%1$s" ON ठेवा म्हणजे इंजिन अखंड चालेल.</string>
+    <string name="oem_sec_open_dev_btn">Developer Options उघडा</string>
+    <string name="oem_sec_retry_btn">पुन्हा प्रयत्न करा</string>
 </resources>

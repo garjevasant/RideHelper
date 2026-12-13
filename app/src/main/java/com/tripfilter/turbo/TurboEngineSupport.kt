@@ -276,17 +276,24 @@ object RideParser {
     private val LONG_TRIP = Pattern.compile("\\b([2-9][0-9]|[1-9][0-9]{2,})\\s*(?:km|kilometer)", Pattern.CASE_INSENSITIVE)
     private val SURGE = Pattern.compile("surge|bonus|boost|peak", Pattern.CASE_INSENSITIVE)
     private val NON_TRIP_PROMO = Pattern.compile(
-        "\\b(?:earn\\s+up\\s+to|get\\s+up\\s+to|up\\s+to\\s*(?:₹|rs\\.?|inr)|win\\s*(?:up\\s+to\\s*)?(?:₹|rs\\.?|inr)|save\\s*(?:₹|rs\\.?|inr)|(?:ad\\s+choices|exchange|deal|sponsored|advertisement|refer(?:ral)?|subscription|expire[sd]?|wallet|loan|emi|cashback|recharge|credit\\s+card|bill\\s+due|per\\s+(?:week|month)|weekly|monthly|incentive|deposit|penalty|simulator|leaderboard|insurance|challan|install|prize|jackpot|voucher)\\b)",
+        "\\b(?:earn\\s+up\\s+to|get\\s+up\\s+to|up\\s+to\\s*(?:₹|rs\\.?|inr)|win\\s*(?:up\\s+to\\s*)?(?:₹|rs\\.?|inr)|save\\s*(?:₹|rs\\.?|inr)|(?:ad\\s+choices|exchange|deal|sponsored|advertisement|refer(?:ral)?|subscription|expire[sd]?|wallet|loan|emi|cashback|recharge|credit\\s+card|bill\\s+due|per\\s+(?:week|month)|weekly|monthly|incentive|deposit|penalty|simulator|leaderboard|insurance|challan|install|prize|jackpot|voucher|quest|guarantee)\\b)|कमाएं|कमाए|कमाई|बोनस|इंसेंटिव|वॉलेट|लक्ष्य|प्रोत्साहन|गारंटी|रिफर|वाउचर",
         Pattern.CASE_INSENSITIVE
     )
     private val HEADER_NON_FARE = Pattern.compile(
-        "\\b(?:today(?:'s)?(?:\\s+earn(?:ing|ings)?)?|total\\s+earn(?:ing|ings)?|net\\s+earn(?:ing|ings)?|earnings?|balance|collected|payout|cash\\s+limit|due\\s+amount|withdraw|wallet|quest|target|bonus|incentive)\\b",
+        "\\b(?:today(?:'s)?(?:\\s+earn(?:ing|ings)?)?|total\\s+earn(?:ing|ings)?|net\\s+earn(?:ing|ings)?|earnings?|balance|collected|payout|cash\\s+limit|due\\s+amount|withdraw|wallet|quest|target|bonus|incentive|guarantee)\\b|आजची\\s+कमाई|आज\\s+की\\s+कमाई|एकूण\\s+कमाई|कुल\\s+कमाई|बॅलन्स|बैलेंस|वॉलेट",
         Pattern.CASE_INSENSITIVE
     )
-    private val NOT_PLACE = arrayOf(
-        "payment", "exclusive", "trip", "away", "fare", "rating", "verified", "surge",
-        "included", "toll", "bonus", "incentive", "match", "confirm", "accept", "decline",
-        "online", "offline", "per km", "/km", "view all", "bharattaxi", "rapido", "uber", "ola"
+    private val NOT_PLACE_WORD = Pattern.compile(
+        "\\b(?:payment|exclusive|trip|away|fare|rating|verified|surge|included|toll|bonus|incentive|match|confirm|accept|decline|online|offline|per\\s+km|view\\s+all|bharattaxi|rapido|uber|ola|captain|bike|auto|cab|parcel|cash|upi|wallet|otp)\\b|/km",
+        Pattern.CASE_INSENSITIVE
+    )
+    private val PICKUP_HEADER = Pattern.compile(
+        "^(?:pick\\s*-?\\s*up|pickup\\s+location|pickup\\s+point|पिकअप)\\s*:?\\s*(.*)$",
+        Pattern.CASE_INSENSITIVE
+    )
+    private val DROP_HEADER = Pattern.compile(
+        "^(?:drop(?:\\s*-?\\s*(?:off|location|point))?|ड्रॉप)\\s*:?\\s*(.*)$",
+        Pattern.CASE_INSENSITIVE
     )
 
     data class Trip(
@@ -423,7 +430,11 @@ object RideParser {
                 }
             }
             val prevLine = if (i > 0) lines[i - 1] else ""
-            val headerContext = HEADER_NON_FARE.matcher(line).find() || HEADER_NON_FARE.matcher(prevLine).find()
+            val prevTwoHasPrice = i >= 2 && PRICE.matcher(lines[i - 2]).find()
+            val nextLine = if (i + 1 < lines.size) lines[i + 1] else ""
+            val headerContext = HEADER_NON_FARE.matcher(line).find() ||
+                (!prevTwoHasPrice && HEADER_NON_FARE.matcher(prevLine).find() && !PRICE.matcher(prevLine).find()) ||
+                (HEADER_NON_FARE.matcher(nextLine).find() && !PRICE.matcher(nextLine).find())
             if (!NON_TRIP_PROMO.matcher(line).find() &&
                 !headerContext &&
                 !PLUS_START.matcher(line).find()
@@ -444,7 +455,8 @@ object RideParser {
             }
             if (distances.size < 2) {
                 val distMatcher = DIST.matcher(line)
-                if (distMatcher.find()) {
+                val sameAsPrevDistLine = i > 0 && line.equals(lines[i - 1], ignoreCase = true)
+                while (distances.size < 2 && !sameAsPrevDistLine && distMatcher.find()) {
                     val value = distMatcher.group(1)?.toDoubleOrNull()
                     if (value != null) {
                         val km = if ("m".equals(distMatcher.group(2), ignoreCase = true)) value / 1000.0 else value
@@ -469,14 +481,37 @@ object RideParser {
         var dropAddr: String? = null
         if (distLineIndices.size == 2) {
             pickupAddr = extractAddress(lines, distLineIndices[0] + 1, distLineIndices[1], acceptWords)
-            dropAddr = extractAddress(lines, distLineIndices[1] + 1, lines.size, acceptWords)
+            if (pickupAddr != null) {
+                dropAddr = extractAddress(lines, distLineIndices[1] + 1, lines.size, acceptWords, exclude = pickupAddr)
+            }
+        }
+        if (pickupAddr == null || dropAddr == null) {
+            val labeled = extractLabeledPlaces(lines, acceptWords)
+            if (pickupAddr == null) pickupAddr = labeled.first
+            if (dropAddr == null && (pickupAddr == null || !labeled.second.equals(pickupAddr, ignoreCase = true))) {
+                dropAddr = labeled.second
+            }
         }
         if (pickupAddr == null && dropAddr == null) {
-            val guessed = guessPlaces(lines, acceptWords)
+            val searchLines = if (distLineIndices.size == 2 && distLineIndices[1] + 1 < lines.size) {
+                lines.subList(distLineIndices[1] + 1, lines.size)
+            } else {
+                lines
+            }
+            val guessed = guessPlaces(searchLines, acceptWords) ?: if (searchLines !== lines) guessPlaces(lines, acceptWords) else null
             if (guessed != null) {
                 pickupAddr = guessed.first
                 dropAddr = guessed.second
             }
+        } else if (pickupAddr != null && dropAddr == null && distLineIndices.size == 2) {
+            val tail = lines.subList((distLineIndices[1] + 1).coerceAtMost(lines.size), lines.size)
+            val guessedTail = guessPlaces(tail, acceptWords, exclude = pickupAddr)
+            if (guessedTail != null) {
+                dropAddr = guessedTail.first
+            }
+        }
+        if (pickupAddr != null && dropAddr != null && pickupAddr.equals(dropAddr, ignoreCase = true)) {
+            dropAddr = null
         }
 
         return Trip(
@@ -494,38 +529,110 @@ object RideParser {
         )
     }
 
-    private fun extractAddress(lines: List<String>, from: Int, to: Int, acceptWords: Array<String>?): String? {
+    private fun extractAddress(
+        lines: List<String>,
+        from: Int,
+        to: Int,
+        acceptWords: Array<String>?,
+        exclude: String? = null
+    ): String? {
         val sb = StringBuilder()
         var parts = 0
         var skipped = 0
         var idx = from
+        val excludedNorm = exclude?.trim()
         while (idx < to && parts < 3) {
             val line = lines[idx].trim()
+            if (excludedNorm != null && parts == 0 && line.equals(excludedNorm, ignoreCase = true)) {
+                idx++
+                continue
+            }
             if (isAddress(line, acceptWords)) {
                 if (parts > 0) {
                     sb.append(if (line.startsWith("-") || line.startsWith("–") || sb.last() == ',') " " else ", ")
                 }
                 sb.append(line)
                 parts++
-            } else if (parts > 0 || ++skipped > 3) {
+            } else if (parts > 0 || ++skipped > 5) {
                 break
             }
             idx++
         }
         val res = sb.toString()
-        return if (res.isEmpty()) null else if (res.length > 140) res.substring(0, 140) else res
+        if (res.isEmpty()) return null
+        val clipped = if (res.length > 140) res.substring(0, 140) else res
+        return if (excludedNorm != null && clipped.equals(excludedNorm, ignoreCase = true)) null else clipped
     }
 
-    private fun guessPlaces(lines: List<String>, acceptWords: Array<String>?): Pair<String, String>? {
+    private fun extractLabeledPlaces(lines: List<String>, acceptWords: Array<String>?): Pair<String?, String?> {
+        var pickup: String? = null
+        var drop: String? = null
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i].trim()
+            val pm = PICKUP_HEADER.matcher(line)
+            if (pickup == null && pm.matches()) {
+                val inline = pm.group(1)?.trim().orEmpty()
+                pickup = if (inline.isNotEmpty() && isPlaceCandidate(inline, acceptWords, strictSingle = false)) {
+                    inline.take(140)
+                } else {
+                    extractAddress(lines, i + 1, lines.size, acceptWords)
+                }
+                i++
+                continue
+            }
+            val dm = DROP_HEADER.matcher(line)
+            if (drop == null && dm.matches()) {
+                val inline = dm.group(1)?.trim().orEmpty()
+                drop = if (inline.isNotEmpty() && isPlaceCandidate(inline, acceptWords, strictSingle = false)) {
+                    inline.take(140)
+                } else {
+                    extractAddress(lines, i + 1, lines.size, acceptWords)
+                }
+                i++
+                continue
+            }
+            i++
+        }
+        return pickup to drop
+    }
+
+    private fun isPlaceCandidate(line: String, acceptWords: Array<String>?, strictSingle: Boolean): Boolean {
+        if (!isAddress(line, acceptWords)) return false
+        val words = line.split(Regex("\\s+")).size
+        val hasComma = line.indexOf(',') >= 0
+        if (strictSingle) {
+            if (line.length < 10 || (!hasComma && words < 3)) return false
+        } else {
+            if (line.length < 5 || (!hasComma && words < 2 && line.length < 12)) return false
+        }
+        val lower = line.lowercase(Locale.ROOT)
+        if (NOT_PLACE_WORD.matcher(lower).find()) return false
+        if (OutcomeText.isPostAccept(line) || OutcomeText.isPending(line) || OutcomeText.isLost(line) ||
+            isNonTripPromo(line) || isHeaderNonFare(line)
+        ) {
+            return false
+        }
+        return true
+    }
+
+    private fun guessPlaces(
+        lines: List<String>,
+        acceptWords: Array<String>?,
+        exclude: String? = null
+    ): Pair<String, String?>? {
         val found = ArrayList<String>(2)
         for (raw in lines) {
             val line = raw.trim()
-            if (line.length < 10 || !isAddress(line, acceptWords)) continue
-            if (line.indexOf(',') < 0 && line.split(Regex("\\s+")).size < 3) continue
-            val lower = line.lowercase(Locale.ROOT)
-            if (NOT_PLACE.any { lower.contains(it) }) continue
-            found.add(if (line.length > 140) line.substring(0, 140) else line)
+            if (!isPlaceCandidate(line, acceptWords, strictSingle = false)) continue
+            val clipped = if (line.length > 140) line.substring(0, 140) else line
+            if (exclude != null && clipped.equals(exclude, ignoreCase = true)) continue
+            if (found.any { it.equals(clipped, ignoreCase = true) }) continue
+            found.add(clipped)
             if (found.size == 2) return found[0] to found[1]
+        }
+        if (found.size == 1 && isPlaceCandidate(found[0], acceptWords, strictSingle = true)) {
+            return found[0] to null
         }
         return null
     }
@@ -641,14 +748,16 @@ object OutcomeText {
         "reach pickup", "i've arrived", "slide to arrive", "slide to start", "slide to complete",
         "ask for otp", "share otp", "verify otp", "customer otp", "4-digit otp", "4 digit otp",
         "cancel booking", "call rider", "cash collected", "rate customer", "rate rider",
+        "turn right", "turn left", "pickup zone", "please dont cancel", "please don't cancel",
         "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी",
         "ग्राहकाला कॉल", "पिकअप पर जाएं", "राइड शुरू", "यात्रा शुरू", "ग्राहक को कॉल",
-        "ग्राहक स्थान", "रद्द करा",
+        "ग्राहक स्थान", "रद्द करा", "डावीकडे वळा", "उजवीकडे वळा",
         "पिकअप पर पहुंचें", "पिकअपवर पोहोचा", "पहुंच गए", "पोहोचलो",
         "ओटीपी दर्ज करें", "ओटीपी टाका", "बुकिंग रद्द करें", "राइड रद्द करा"
     )
     private val ROUTE_WORDS = arrayOf(
-        "finding the best route", "finding best route", "best route for you"
+        "finding the best route", "finding best route", "best route for you",
+        "सर्वोत्तम मार्ग", "रस्ता शोधत"
     )
 
     fun isLost(text: String?): Boolean {
@@ -696,6 +805,12 @@ object OutcomeText {
         return ROUTE_WORDS.any { lower.contains(it) }
     }
 
+    fun buttonChangeIsProof(app: String, takenKey: String, key: String): Boolean =
+        app != "Ola" && key.isNotEmpty() && takenKey == key
+
+    fun placesAreProof(app: String, ageMs: Long): Boolean =
+        app != "Ola" || ageMs >= 2500L
+
     fun looksLikeOffer(lines: List<String>, acceptWords: Array<String>): Boolean {
         for (raw in lines) {
             if (isPostAccept(raw)) continue
@@ -724,7 +839,7 @@ object TapPolicy {
     const val UBER_TAP_WINDOW_MS = 8_000L
     const val UBER_ONE_WAIT_MS = 0L
     const val UBER_ONE_BACKUPS = 4
-    val UBER_ONE_GAPS_MS = longArrayOf(18L, 50L, 140L, 320L)
+    val UBER_ONE_GAPS_MS = longArrayOf(10L, 26L, 60L, 130L)
     val RAPIDO_SPOTS = arrayOf(
         intArrayOf(0, 0), intArrayOf(-25, 0), intArrayOf(25, 0),
         intArrayOf(-12, -15), intArrayOf(12, 15), intArrayOf(-35, 10),
@@ -845,6 +960,7 @@ object DeclinePick {
                 GLYPHS.any { g -> n.text.trim().equals(g, true) || n.desc.trim().equals(g, true) } -> 2
                 beside && MINUS.any { m -> n.text.trim() == m || n.desc.trim() == m } -> 2
                 combined.isEmpty() && beside && n.clickable -> 3
+                combined.isEmpty() && beside -> 4
                 else -> continue
             }
             if (rank >= 2 && n.w > 120f * density) continue
@@ -1040,5 +1156,114 @@ object PlaceMatch {
             )
         }
         return sb.toString()
+    }
+}
+
+/** Multi-card concurrent offer deduplication keyed by app, fare, distances, and address prefixes. */
+object DuplicateDetector {
+    private val last = HashMap<String, Long>()
+
+    fun key(
+        app: String,
+        fare: Double,
+        pickupKm: Double,
+        tripKm: Double,
+        pickupAddr: String? = null,
+        dropAddr: String? = null
+    ): String {
+        fun head(s: String?) = s.orEmpty().let { if (it.length > 24) it.substring(0, 24) else it }
+        return "$app|${fare.toInt()}|$pickupKm|$tripKm|${head(pickupAddr)}|${head(dropAddr)}"
+    }
+
+    @Synchronized
+    fun isDuplicate(key: String, nowMs: Long, windowSec: Int = 30): Boolean {
+        val it = last.entries.iterator()
+        while (it.hasNext()) {
+            if (nowMs - it.next().value > 600_000L) it.remove()
+        }
+        if (windowSec <= 0) return false
+        val prev = last.put(key, nowMs)
+        return prev != null && (nowMs - prev) < windowSec * 1000L
+    }
+
+    @Synchronized
+    fun clear() {
+        last.clear()
+    }
+}
+
+/** Matches pickup/drop address phrases on post-card screens as secondary booking confirmation proof. */
+object AddressEvidence {
+    fun norm(value: String?): String {
+        if (value == null) return ""
+        val sb = StringBuilder(value.length)
+        var lastSpace = true
+        for (ch in value) {
+            if (ch.isLetterOrDigit()) {
+                sb.append(ch.lowercaseChar())
+                lastSpace = false
+            } else if (!lastSpace) {
+                sb.append(' ')
+                lastSpace = true
+            }
+        }
+        return sb.toString().trimEnd()
+    }
+
+    fun phrases(addr: String?): List<String> {
+        val out = ArrayList<String>(2)
+        if (addr == null) return out
+        val parts = addr.split(',')
+        if (parts.isEmpty()) return out
+        val first = norm(parts[0])
+        if (first.length >= 8) out.add(first)
+        if (parts.size >= 2) {
+            val pair = norm("${parts[0]} ${parts[1]}")
+            if (pair.length >= 14) out.add(pair)
+        }
+        return out
+    }
+
+    fun found(pickupAddr: String?, dropAddr: String?, lines: List<String>?): Boolean {
+        if (lines.isNullOrEmpty()) return false
+        val targets = ArrayList<String>(4).apply {
+            addAll(phrases(pickupAddr))
+            addAll(phrases(dropAddr))
+        }
+        if (targets.isEmpty()) return false
+        for (line in lines) {
+            val n = norm(line)
+            if (n.isEmpty()) continue
+            if (targets.any { n.contains(it) }) return true
+        }
+        return false
+    }
+}
+
+/** Parses and ranks Rapido multi-order sidebar tabs so eligible higher-fare queued orders are selected automatically. */
+object RapidoTabRanker {
+    data class TabCandidate(val index: Int, val key: String, val fare: Double)
+
+    fun tabFare(texts: List<String>): Double {
+        if (texts.isEmpty() || texts.none { it.contains('₹') || it.contains("rs", ignoreCase = true) }) {
+            return -1.0
+        }
+        return RideParser.parse(texts).fare
+    }
+
+    fun pickNext(
+        tabs: List<TabCandidate>,
+        triedAtMs: Map<String, Long>,
+        nowMs: Long,
+        minFareOk: (Double) -> Boolean,
+        cooldownMs: Long = 1_200L
+    ): TabCandidate? {
+        return tabs.asSequence()
+            .filter { it.fare >= 10.0 && minFareOk(it.fare) }
+            .filter {
+                val prev = triedAtMs[it.key] ?: 0L
+                prev <= 0L || nowMs - prev > cooldownMs
+            }
+            .maxByOrNull { it.fare }
     }
 }

@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import androidx.annotation.RequiresApi
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -26,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CardOcrFallback {
     private const val TAG = "CardOcr"
-    private const val MIN_GAP_MS = 250L
+    private const val MIN_GAP_MS = 120L
     @Volatile private var warmedUp = false
 
     enum class PostAcceptStatus { CONFIRMED, LOST, UNKNOWN }
@@ -42,9 +43,6 @@ object CardOcrFallback {
     @Volatile private var lastShotAtMs = 0L
     private val ocrExec = Executors.newSingleThreadExecutor { r ->
         Thread(r, "TurboOcr").apply { isDaemon = true }
-    }
-    private val devaExec = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "TurboOcrDeva").apply { isDaemon = true }
     }
     private val latinClient: TextRecognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -62,9 +60,11 @@ object CardOcrFallback {
             runCatching {
                 val tiny = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
                 val img = InputImage.fromBitmap(tiny, 0)
-                runCatching { Tasks.await(latinClient.process(img), 600L, TimeUnit.MILLISECONDS) }
-                runCatching { Tasks.await(devaClient.process(img), 600L, TimeUnit.MILLISECONDS) }
-                tiny.recycle()
+                val latinTask = latinClient.process(img)
+                val devaTask = devaClient.process(img)
+                runCatching { Tasks.await(latinTask, 600L, TimeUnit.MILLISECONDS) }
+                runCatching { Tasks.await(devaTask, 600L, TimeUnit.MILLISECONDS) }
+                recycleWhenTasksComplete(tiny, latinTask, devaTask)
             }
         }
     }
@@ -98,6 +98,7 @@ object CardOcrFallback {
                     override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                         var hwBitmap: Bitmap? = null
                         var swBitmap: Bitmap? = null
+                        var ocrTasks: Array<Task<*>> = emptyArray()
                         try {
                             val buffer = screenshot.hardwareBuffer
                             val colorSpace = screenshot.colorSpace
@@ -119,14 +120,15 @@ object CardOcrFallback {
                             } else {
                                 swFull
                             }
-                            val match = recognizeFromBitmap(swBitmap, acceptWords, screenHeight, cropTop)
+                            val (match, tasks) = recognizeFromBitmap(swBitmap, acceptWords, screenHeight, cropTop)
+                            ocrTasks = tasks
                             onResult(match)
                         } catch (t: Throwable) {
                             Log.w(TAG, "OCR processing failed: ${t.javaClass.simpleName}")
                             onResult(null)
                         } finally {
-                            runCatching { swBitmap?.recycle() }
-                            runCatching { hwBitmap?.recycle() }
+                            recycleWhenTasksComplete(swBitmap, *ocrTasks)
+                            runCatching { hwBitmap?.let { if (!it.isRecycled) it.recycle() } }
                             busy.set(false)
                         }
                     }
@@ -166,6 +168,7 @@ object CardOcrFallback {
                     override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                         var hwBitmap: Bitmap? = null
                         var swBitmap: Bitmap? = null
+                        var ocrTasks: Array<Task<*>> = emptyArray()
                         try {
                             val buffer = screenshot.hardwareBuffer
                             val colorSpace = screenshot.colorSpace
@@ -179,7 +182,8 @@ object CardOcrFallback {
                                 onResult(PostAcceptStatus.UNKNOWN)
                                 return
                             }
-                            val texts = extractTextLines(swBitmap)
+                            val (texts, tasks) = extractTextLines(swBitmap)
+                            ocrTasks = tasks
                             val status = when {
                                 texts.any { OutcomeText.isLost(it) } -> PostAcceptStatus.LOST
                                 OutcomeText.hasStrongPostAccept(texts) ||
@@ -191,8 +195,8 @@ object CardOcrFallback {
                         } catch (_: Throwable) {
                             onResult(PostAcceptStatus.UNKNOWN)
                         } finally {
-                            runCatching { swBitmap?.recycle() }
-                            runCatching { hwBitmap?.recycle() }
+                            recycleWhenTasksComplete(swBitmap, *ocrTasks)
+                            runCatching { hwBitmap?.let { if (!it.isRecycled) it.recycle() } }
                             busy.set(false)
                         }
                     }
@@ -209,20 +213,24 @@ object CardOcrFallback {
         }
     }
 
-    private fun extractTextLines(bitmap: Bitmap): List<String> {
+    private fun extractTextLines(bitmap: Bitmap): Pair<List<String>, Array<Task<*>>> {
         val image = InputImage.fromBitmap(bitmap, 0)
         val lines = ArrayList<OcrLine>(32)
+        val startedTasks = ArrayList<Task<*>>(2)
+        val latinTask = latinClient.process(image).also(startedTasks::add)
         runCatching {
-            val latinRes = Tasks.await(latinClient.process(image), 900L, TimeUnit.MILLISECONDS)
+            val latinRes = Tasks.await(latinTask, 900L, TimeUnit.MILLISECONDS)
             collectLines(latinRes, lines)
         }
         if (lines.isEmpty()) {
+            val devaTask = devaClient.process(image).also(startedTasks::add)
             runCatching {
-                val devaRes = Tasks.await(devaClient.process(image), 900L, TimeUnit.MILLISECONDS)
+                val devaRes = Tasks.await(devaTask, 900L, TimeUnit.MILLISECONDS)
                 collectLines(devaRes, lines)
             }
         }
-        return lines.sortedWith(compareBy<OcrLine> { it.box.centerY() }.thenBy { it.box.left }).map { it.text }
+        val sorted = lines.sortedWith(compareBy<OcrLine> { it.box.centerY() }.thenBy { it.box.left }).map { it.text }
+        return sorted to startedTasks.toTypedArray()
     }
 
     private fun recognizeFromBitmap(
@@ -230,30 +238,39 @@ object CardOcrFallback {
         acceptWords: Array<String>,
         screenHeight: Int,
         yOffset: Int = 0
-    ): OcrMatch? {
+    ): Pair<OcrMatch?, Array<Task<*>>> {
         val image = InputImage.fromBitmap(bitmap, 0)
-        val devaFuture = devaExec.submit<List<OcrLine>> {
-            val out = ArrayList<OcrLine>(24)
-            runCatching {
-                val devaRes = Tasks.await(devaClient.process(image), 600L, TimeUnit.MILLISECONDS)
-                collectLines(devaRes, out, yOffset)
-            }
-            out
-        }
+        val devaTask = devaClient.process(image)
+        val latinTask = latinClient.process(image)
         val lines = ArrayList<OcrLine>(32)
         runCatching {
-            val latinRes = Tasks.await(latinClient.process(image), 500L, TimeUnit.MILLISECONDS)
+            val latinRes = Tasks.await(latinTask, 500L, TimeUnit.MILLISECONDS)
             collectLines(latinRes, lines, yOffset)
         }
         var match = parseOcrLines(lines, acceptWords, screenHeight)
         if (match == null) {
-            val devaLines = runCatching { devaFuture.get(250L, TimeUnit.MILLISECONDS) }.getOrNull().orEmpty()
-            if (devaLines.isNotEmpty()) {
-                lines.addAll(devaLines)
+            runCatching {
+                val devaRes = Tasks.await(devaTask, 250L, TimeUnit.MILLISECONDS)
+                collectLines(devaRes, lines, yOffset)
+            }
+            if (lines.isNotEmpty()) {
                 match = parseOcrLines(lines, acceptWords, screenHeight)
             }
         }
-        return match
+        return match to arrayOf(latinTask, devaTask)
+    }
+
+    /** Recycle only after all active ML Kit tasks release native pixel buffers. */
+    private fun recycleWhenTasksComplete(bitmap: Bitmap?, vararg tasks: Task<*>) {
+        if (bitmap == null) return
+        val pending = tasks.filter { !it.isComplete }
+        if (pending.isEmpty()) {
+            runCatching { if (!bitmap.isRecycled) bitmap.recycle() }
+            return
+        }
+        Tasks.whenAllComplete(pending).addOnCompleteListener(ocrExec) {
+            runCatching { if (!bitmap.isRecycled) bitmap.recycle() }
+        }
     }
 
     private fun collectLines(result: Text, out: MutableList<OcrLine>, yOffset: Int = 0) {

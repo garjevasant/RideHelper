@@ -26,6 +26,7 @@ data class RegisteredUser(
     val subscriptionStartAt: Long = 0L,
     val renewalAt: Long = 0L,
     val registeredAt: Long = 0L,
+    val lastSeenAt: Long = 0L,
     val appVersion: String = "",
     val forceUpdateVersion: String = "",
     val photoUrl: String = ""
@@ -43,7 +44,7 @@ sealed class LoginOutcome {
 
 object AuthValidator {
     const val SUPERADMIN_EMAIL = "vasantmonu@gmail.com"
-    const val ADMIN_CONTACT = "8622006644"
+    const val ADMIN_CONTACT = "9422737984"
 
     fun normalizeEmail(email: String?): String = email.orEmpty().trim().lowercase(Locale.ROOT)
 
@@ -60,10 +61,7 @@ object AuthValidator {
 
     fun docIdForEmail(email: String): String = normalizeEmail(email).replace("/", "_")
 
-    fun checkDeviceBinding(storedDeviceId: String?, currentDeviceId: String): Boolean {
-        val stored = storedDeviceId.orEmpty().trim()
-        return stored.isEmpty() || stored == currentDeviceId
-    }
+    fun checkDeviceBinding(storedDeviceId: String?, currentDeviceId: String): Boolean = true
 }
 
 data class ProPlan(val days: Int, val priceRs: Int, val label: String)
@@ -247,6 +245,7 @@ object FirebaseUserRepo {
     private const val SPEED_CONFIG_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/config/speed_tuning"
     private const val BOOKINGS_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/bookings"
     private const val TELEMETRY_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/telemetry"
+    private const val RECHARGE_REQUESTS_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/recharge_requests"
     private val bookingIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "RideHelper-booking-sync").apply { isDaemon = true } }
 
     data class Announcement(
@@ -257,7 +256,31 @@ object FirebaseUserRepo {
         val mandatoryUpdate: Boolean = false,
         val minAppVersion: String = ""
     )
-    data class BookingSummary(val id: String, val driverEmail: String, val app: String, val fare: Double, val bookedAt: Long)
+    data class BookingSummary(
+        val id: String,
+        val driverEmail: String,
+        val app: String,
+        val fare: Double,
+        val bookedAt: Long,
+        val pickupAddr: String = "",
+        val dropAddr: String = "",
+        val pickupKm: Double = -1.0,
+        val tripKm: Double = -1.0
+    )
+    data class RechargeRequest(
+        val id: String,
+        val email: String,
+        val username: String,
+        val mobile: String,
+        val vehicleNo: String,
+        val planDays: Int,
+        val planLabel: String,
+        val priceRs: Int,
+        val utr: String,
+        val status: String,
+        val requestedAt: Long,
+        val updatedAt: Long
+    )
 
     fun freshIdToken(onResult: (String?) -> Unit) {
         val user = FirebaseAuth.getInstance().currentUser
@@ -340,10 +363,6 @@ object FirebaseUserRepo {
             }
         }
 
-        if (!AuthValidator.checkDeviceBinding(existing.deviceId, currentDeviceId)) {
-            return LoginOutcome.DeviceLocked(email)
-        }
-
         val bound = existing.copy(
             deviceId = currentDeviceId,
             role = if (superAdmin) "superadmin" else existing.role.ifBlank { "driver" }
@@ -392,7 +411,11 @@ object FirebaseUserRepo {
             active = existingRes.user?.active ?: true,
             subscriptionStartAt = existingRes.user?.subscriptionStartAt ?: 0L,
             renewalAt = existingRes.user?.renewalAt ?: 0L,
-            registeredAt = existingRes.user?.registeredAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
+            registeredAt = existingRes.user?.registeredAt?.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            lastSeenAt = existingRes.user?.lastSeenAt ?: 0L,
+            appVersion = existingRes.user?.appVersion.orEmpty(),
+            forceUpdateVersion = existingRes.user?.forceUpdateVersion.orEmpty(),
+            photoUrl = existingRes.user?.photoUrl.orEmpty()
         )
         val writeErr = writeUser(idToken, user, actingEmail)
         return if (writeErr == null) Result.success(user) else Result.failure(IllegalStateException(writeErr))
@@ -442,7 +465,7 @@ object FirebaseUserRepo {
             .put("subscriptionStartAt", JSONObject().put("integerValue", startAt.toString()))
             .put("renewalAt", JSONObject().put("integerValue", renewalAt.toString()))
             .put("updatedBy", strField(AuthValidator.normalizeEmail(actingEmail)))
-            .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString())))
+            .put("adminUpdatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString())))
     }
 
     fun registerSelf(
@@ -508,7 +531,7 @@ object FirebaseUserRepo {
         val fields = JSONObject()
             .put("forceUpdateVersion", strField(cleanVer))
             .put("updatedBy", strField(AuthValidator.normalizeEmail(actingEmail)))
-            .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+            .put("adminUpdatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
         return patchFields(idToken, AuthValidator.normalizeEmail(targetEmail), fields)
     }
 
@@ -521,11 +544,34 @@ object FirebaseUserRepo {
         return patchFields(idToken, AuthValidator.normalizeEmail(email), fields)
     }
 
+    /** Records app version & active install heartbeat at most once every 6h (or immediately on version change). */
+    fun sendAppHeartbeatIfDue(
+        context: Context,
+        idToken: String,
+        email: String,
+        appVersion: String,
+        remoteVersion: String
+    ): Boolean {
+        val cleanVer = appVersion.trim()
+        if (cleanVer.isBlank() || AuthValidator.isSuperAdmin(email)) return false
+        val sp = context.getSharedPreferences("tf_heartbeat", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val lastAt = sp.getLong("last_hb_at", 0L)
+        val versionChanged = remoteVersion.isNotBlank() && remoteVersion != cleanVer
+        if (!versionChanged && now - lastAt < TimeUnit.HOURS.toMillis(6)) return false
+        val err = updateAppVersion(idToken, email, cleanVer)
+        if (err == null) {
+            sp.edit().putLong("last_hb_at", now).putString("last_hb_ver", cleanVer).apply()
+            return true
+        }
+        return false
+    }
+
     fun setUserActive(idToken: String, actingEmail: String, targetEmail: String, active: Boolean): String? {
         if (!AuthValidator.isSuperAdmin(actingEmail)) return "Only superadmin can block users."
         val fields = JSONObject().put("active", JSONObject().put("booleanValue", active))
             .put("updatedBy", strField(AuthValidator.normalizeEmail(actingEmail)))
-            .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+            .put("adminUpdatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
         return patchFields(idToken, targetEmail, fields)
     }
 
@@ -638,8 +684,18 @@ object FirebaseUserRepo {
         } catch (t: Throwable) { Result.failure(t) } finally { conn.disconnect() }
     }
 
-    /** Upload only app, fare, and confirmation time. Trip addresses are deliberately excluded. */
-    fun publishConfirmedBooking(context: Context, localRideId: Long, app: String, fare: Double, bookedAt: Long) {
+    /** Upload confirmed ride booking details (app, fare, confirmation time, and optional route info) to Firestore. */
+    fun publishConfirmedBooking(
+        context: Context,
+        localRideId: Long,
+        app: String,
+        fare: Double,
+        bookedAt: Long,
+        pickupAddr: String? = null,
+        dropAddr: String? = null,
+        pickupKm: Double = -1.0,
+        tripKm: Double = -1.0
+    ) {
         val email = AuthSession.email(context)
         if (!AuthSession.isLoggedIn(context) || email.isBlank() || AuthValidator.isSuperAdmin(email) || localRideId <= 0L) return
         val appCtx = context.applicationContext
@@ -647,7 +703,14 @@ object FirebaseUserRepo {
         val stable = "$email|${AuthSession.deviceId(appCtx)}|$localRideId"
         val id = MessageDigest.getInstance("SHA-256").digest(stable.toByteArray(StandardCharsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        if (syncPrefs.getBoolean(id, false)) return
+        val safePickup = pickupAddr?.trim()?.take(160).orEmpty()
+        val safeDrop = dropAddr?.trim()?.take(160).orEmpty()
+        val routeSig = "$safePickup|$safeDrop|$pickupKm|$tripKm"
+        val alreadySynced = syncPrefs.getBoolean(id, false)
+        val syncedRouteKey = "route_$id"
+        val hadRouteSynced = syncPrefs.getString(syncedRouteKey, "") == routeSig
+        val hasNewRoute = safePickup.isNotEmpty() || safeDrop.isNotEmpty() || pickupKm >= 0.0 || tripKm >= 0.0
+        if (alreadySynced && (!hasNewRoute || hadRouteSynced)) return
         freshIdToken { token ->
             if (token.isNullOrBlank()) return@freshIdToken
             bookingIo.execute {
@@ -657,7 +720,7 @@ object FirebaseUserRepo {
                 val prev = syncPrefs.getString(lastKey, null)?.split('|')
                 val prevFare = prev?.getOrNull(0)?.toIntOrNull()
                 val prevAt = prev?.getOrNull(1)?.toLongOrNull() ?: 0L
-                if (prevFare == fare.toInt() && prevAt > 0L && kotlin.math.abs(safeBookedAt - prevAt) < 360_000L) {
+                if (!alreadySynced && prevFare == fare.toInt() && prevAt > 0L && kotlin.math.abs(safeBookedAt - prevAt) < 360_000L) {
                     syncPrefs.edit().putBoolean(id, true).apply()
                     return@execute
                 }
@@ -667,10 +730,19 @@ object FirebaseUserRepo {
                     .put("app", strField(safeApp))
                     .put("fare", JSONObject().put("doubleValue", fare))
                     .put("bookedAt", JSONObject().put("integerValue", safeBookedAt.toString()))
+                if (safePickup.isNotEmpty()) fields.put("pickupAddr", strField(safePickup))
+                if (safeDrop.isNotEmpty()) fields.put("dropAddr", strField(safeDrop))
+                if (pickupKm.isFinite() && pickupKm >= 0.0 && pickupKm <= 500.0) {
+                    fields.put("pickupKm", JSONObject().put("doubleValue", pickupKm))
+                }
+                if (tripKm.isFinite() && tripKm >= 0.0 && tripKm <= 2000.0) {
+                    fields.put("tripKm", JSONObject().put("doubleValue", tripKm))
+                }
                 val err = patchDocument(token, "$BOOKINGS_URL/$id", fields)
                 if (err == null) {
                     syncPrefs.edit()
                         .putBoolean(id, true)
+                        .putString(syncedRouteKey, routeSig)
                         .putString(lastKey, "${fare.toInt()}|$safeBookedAt")
                         .apply()
                 }
@@ -684,9 +756,44 @@ object FirebaseUserRepo {
             if (entry.state == "ACCEPTED" && entry.fare > 0.0 && entry.id > 0L &&
                 entry.reason != "Synced from Firebase"
             ) {
-                publishConfirmedBooking(context, entry.id, entry.app, entry.fare, entry.ts)
+                publishConfirmedBooking(
+                    context,
+                    entry.id,
+                    entry.app,
+                    entry.fare,
+                    entry.ts,
+                    entry.pickupAddr,
+                    entry.dropAddr,
+                    entry.pickupKm,
+                    entry.tripKm
+                )
             }
         }
+    }
+
+    private fun parseBookingSummary(doc: JSONObject): BookingSummary? {
+        val f = doc.optJSONObject("fields") ?: JSONObject()
+        fun string(name: String) = f.optJSONObject(name)?.optString("stringValue", "").orEmpty()
+        fun number(name: String, fallback: Double = -1.0): Double {
+            val obj = f.optJSONObject(name) ?: return fallback
+            return obj.optString("doubleValue").toDoubleOrNull()
+                ?: obj.optString("integerValue").toDoubleOrNull()
+                ?: fallback
+        }
+        val bookedAt = f.optJSONObject("bookedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L
+        val fare = number("fare", 0.0)
+        if (bookedAt <= 0L || fare < 0.0) return null
+        return BookingSummary(
+            id = doc.optString("name").substringAfterLast('/'),
+            driverEmail = string("driverEmail"),
+            app = string("app"),
+            fare = fare,
+            bookedAt = bookedAt,
+            pickupAddr = string("pickupAddr"),
+            dropAddr = string("dropAddr"),
+            pickupKm = number("pickupKm"),
+            tripKm = number("tripKm")
+        )
     }
 
     /** Restores this driver's confirmed bookings from Firestore so revenue survives uninstall/clear-data. */
@@ -733,16 +840,7 @@ object FirebaseUserRepo {
                         val arr = org.json.JSONArray(readBody(conn.inputStream))
                         for (i in 0 until arr.length()) {
                             val doc = arr.optJSONObject(i)?.optJSONObject("document") ?: continue
-                            val f = doc.optJSONObject("fields") ?: JSONObject()
-                            fun string(name: String) = f.optJSONObject(name)?.optString("stringValue", "").orEmpty()
-                            val bookedAt = f.optJSONObject("bookedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L
-                            val fareField = f.optJSONObject("fare") ?: JSONObject()
-                            val fare = fareField.optString("doubleValue").toDoubleOrNull()
-                                ?: fareField.optString("integerValue").toDoubleOrNull() ?: 0.0
-                            val id = doc.optString("name").substringAfterLast('/')
-                            if (bookedAt > 0L && fare >= 0.0) {
-                                out.add(BookingSummary(id, string("driverEmail"), string("app"), fare, bookedAt))
-                            }
+                            parseBookingSummary(doc)?.let(out::add)
                         }
                     }
                 } catch (_: Throwable) {
@@ -781,12 +879,7 @@ object FirebaseUserRepo {
                 val docs = json.optJSONArray("documents") ?: org.json.JSONArray()
                 for (i in 0 until docs.length()) {
                     val doc = docs.optJSONObject(i) ?: continue
-                    val f = doc.optJSONObject("fields") ?: JSONObject()
-                    fun string(name: String) = f.optJSONObject(name)?.optString("stringValue", "").orEmpty()
-                    val bookedAt = f.optJSONObject("bookedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L
-                    val fareField = f.optJSONObject("fare") ?: JSONObject()
-                    val fare = fareField.optString("doubleValue").toDoubleOrNull() ?: fareField.optString("integerValue").toDoubleOrNull() ?: 0.0
-                    all.add(BookingSummary(doc.optString("name").substringAfterLast('/'), string("driverEmail"), string("app"), fare, bookedAt))
+                    parseBookingSummary(doc)?.let(all::add)
                 }
                 pageToken = json.optString("nextPageToken", "").trim()
                 if (pageToken.isBlank()) break
@@ -807,6 +900,140 @@ object FirebaseUserRepo {
             if (code in 200..299 || code == 404) null else parseFirestoreError(code, readBody(conn.errorStream))
         } catch (t: Throwable) { "Network error: ${t.message ?: t.javaClass.simpleName}" }
         finally { conn.disconnect() }
+    }
+
+    fun submitRechargeRequest(
+        idToken: String,
+        emailRaw: String,
+        usernameRaw: String,
+        mobileRaw: String,
+        vehicleNoRaw: String,
+        plan: ProPlan,
+        utrRaw: String
+    ): Result<RechargeRequest> {
+        val email = AuthValidator.normalizeEmail(emailRaw)
+        if (email.isBlank()) return Result.failure(IllegalArgumentException("Email is missing."))
+        val docId = AuthValidator.docIdForEmail(email)
+        val now = System.currentTimeMillis()
+        val username = usernameRaw.trim().ifBlank { email.substringBefore('@') }.take(80)
+        val mobile = AuthValidator.normalizeMobile10(mobileRaw).ifBlank { mobileRaw.trim() }.take(20)
+        val vehicleNo = vehicleNoRaw.trim().uppercase(Locale.ROOT).take(24)
+        val utr = utrRaw.trim().take(40)
+        val fields = JSONObject()
+            .put("email", strField(email))
+            .put("username", strField(username))
+            .put("mobile", strField(mobile))
+            .put("vehicleNo", strField(vehicleNo))
+            .put("planDays", JSONObject().put("integerValue", plan.days.toString()))
+            .put("planLabel", strField(plan.label.take(40)))
+            .put("priceRs", JSONObject().put("integerValue", plan.priceRs.toString()))
+            .put("utr", strField(utr))
+            .put("status", strField("PENDING"))
+            .put("requestedAt", JSONObject().put("integerValue", now.toString()))
+            .put("updatedAt", JSONObject().put("integerValue", now.toString()))
+        val err = patchDocument(token = idToken, endpoint = "$RECHARGE_REQUESTS_URL/$docId", fields = fields)
+        return if (err == null) {
+            Result.success(
+                RechargeRequest(
+                    id = docId,
+                    email = email,
+                    username = username,
+                    mobile = mobile,
+                    vehicleNo = vehicleNo,
+                    planDays = plan.days,
+                    planLabel = plan.label,
+                    priceRs = plan.priceRs,
+                    utr = utr,
+                    status = "PENDING",
+                    requestedAt = now,
+                    updatedAt = now
+                )
+            )
+        } else {
+            Result.failure(IllegalStateException(err))
+        }
+    }
+
+    fun fetchMyRechargeRequest(idToken: String, emailRaw: String): Result<RechargeRequest?> {
+        val email = AuthValidator.normalizeEmail(emailRaw)
+        if (email.isBlank()) return Result.success(null)
+        val docId = AuthValidator.docIdForEmail(email)
+        val conn = (URL("$RECHARGE_REQUESTS_URL/$docId").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 8_000; readTimeout = 8_000
+            setRequestProperty("Authorization", "Bearer $idToken")
+        }
+        return try {
+            val code = conn.responseCode
+            val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
+            when (code) {
+                200 -> Result.success(parseRechargeRequestDoc(JSONObject(body)))
+                404 -> Result.success(null)
+                else -> Result.failure(IllegalStateException(parseFirestoreError(code, body)))
+            }
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun listPendingRechargeRequests(idToken: String, actingEmail: String): Result<List<RechargeRequest>> {
+        if (!AuthValidator.isSuperAdmin(actingEmail)) return Result.failure(IllegalAccessException("Only superadmin can view requests."))
+        val conn = (URL("$RECHARGE_REQUESTS_URL?pageSize=200").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 10_000; readTimeout = 10_000
+            setRequestProperty("Authorization", "Bearer $idToken")
+        }
+        return try {
+            val code = conn.responseCode
+            val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
+            if (code !in 200..299) {
+                Result.failure(IllegalStateException(parseFirestoreError(code, body)))
+            } else {
+                val docs = JSONObject(body).optJSONArray("documents") ?: JSONArray()
+                val list = (0 until docs.length()).mapNotNull { i ->
+                    val doc = docs.optJSONObject(i) ?: return@mapNotNull null
+                    runCatching { parseRechargeRequestDoc(doc) }.getOrNull()
+                }.filter { it.status.equals("PENDING", ignoreCase = true) }
+                    .sortedByDescending { it.requestedAt }
+                Result.success(list)
+            }
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun resolveRechargeRequest(idToken: String, actingEmail: String, requestId: String, status: String): String? {
+        if (!AuthValidator.isSuperAdmin(actingEmail)) return "Only superadmin can update requests."
+        val safeId = requestId.trim()
+        if (safeId.isBlank()) return "Invalid request ID."
+        val fields = JSONObject()
+            .put("status", strField(status))
+            .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+        val mask = "updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt"
+        return patchDocument(idToken, "$RECHARGE_REQUESTS_URL/$safeId?$mask", fields)
+    }
+
+    private fun parseRechargeRequestDoc(doc: JSONObject): RechargeRequest {
+        val f = doc.optJSONObject("fields") ?: JSONObject()
+        fun str(key: String) = f.optJSONObject(key)?.optString("stringValue", "").orEmpty()
+        fun lng(key: String) = f.optJSONObject(key)?.optString("integerValue")?.toLongOrNull() ?: 0L
+        val id = doc.optString("name").substringAfterLast('/')
+        return RechargeRequest(
+            id = id,
+            email = str("email").ifBlank { id },
+            username = str("username"),
+            mobile = str("mobile"),
+            vehicleNo = str("vehicleNo"),
+            planDays = lng("planDays").toInt().coerceAtLeast(1),
+            planLabel = str("planLabel"),
+            priceRs = lng("priceRs").toInt().coerceAtLeast(0),
+            utr = str("utr"),
+            status = str("status").ifBlank { "PENDING" },
+            requestedAt = lng("requestedAt"),
+            updatedAt = lng("updatedAt")
+        )
     }
 
     private fun bindFirstDevice(token: String, email: String, deviceId: String): String? {
@@ -864,6 +1091,13 @@ object FirebaseUserRepo {
 
     private fun writeUser(idToken: String, user: RegisteredUser, actorEmail: String): String? {
         val docId = AuthValidator.docIdForEmail(user.email)
+        val preservedHeartbeatAt = if (AuthValidator.isSuperAdmin(actorEmail) && user.lastSeenAt > 0L) {
+            user.lastSeenAt
+        } else if (AuthValidator.isSuperAdmin(actorEmail)) {
+            0L
+        } else {
+            System.currentTimeMillis()
+        }
         val fields = JSONObject()
             .put("email", strField(AuthValidator.normalizeEmail(user.email)))
             .put("username", strField(user.username.trim()))
@@ -877,7 +1111,10 @@ object FirebaseUserRepo {
             .put("registeredAt", JSONObject().put("integerValue", user.registeredAt.toString()))
             .put("appVersion", strField(user.appVersion.trim()))
             .put("updatedBy", strField(AuthValidator.normalizeEmail(actorEmail)))
-            .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+            .put("updatedAt", JSONObject().put("integerValue", preservedHeartbeatAt.toString()))
+        if (AuthValidator.isSuperAdmin(actorEmail)) {
+            fields.put("adminUpdatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+        }
         // Self-registration rules allow only the profile fields above. The
         // force-update flag is an admin-only patch and must not be sent as an
         // empty field during registration.
@@ -933,6 +1170,7 @@ object FirebaseUserRepo {
             subscriptionStartAt = long("subscriptionStartAt"),
             renewalAt = long("renewalAt"),
             registeredAt = long("registeredAt").takeIf { it > 0L } ?: long("updatedAt"),
+            lastSeenAt = long("updatedAt"),
             appVersion = str("appVersion"),
             forceUpdateVersion = str("forceUpdateVersion"),
             photoUrl = str("photoUrl")

@@ -1,6 +1,7 @@
 package com.vasant.cab
 
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -108,6 +109,65 @@ class TurboRuntimeTest {
         assertTrue(TurboRuntime.tryClaimClick(10_000L))
         assertFalse(TurboRuntime.tryClaimClick(10_001L))
         assertTrue(TurboRuntime.tryClaimClick(13_001L))
+    }
+
+    @Test
+    fun staleBatteryAlertOverrideIsIgnoredButAccessibilityWatchdogOverrideIsKept() {
+        assertEquals(
+            null,
+            resolveAlertIssue(null, AccessibilityAlertManager.MandatoryIssue.BATTERY)
+        )
+        assertEquals(
+            AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY,
+            resolveAlertIssue(null, AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY)
+        )
+        assertEquals(
+            AccessibilityAlertManager.MandatoryIssue.BATTERY,
+            resolveAlertIssue(
+                AccessibilityAlertManager.MandatoryIssue.BATTERY,
+                AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY
+            )
+        )
+    }
+
+    @Test
+    fun accessibilityAlertSnoozePersistsForSameIssueUntilExpiry() {
+        val until = 1_000_000L
+        assertTrue(
+            isAlertSnoozed(
+                issue = AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY,
+                snoozedIssue = AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY,
+                snoozedUntilMs = until,
+                nowMs = 500_000L,
+                forceNow = false
+            )
+        )
+        assertFalse(
+            isAlertSnoozed(
+                issue = AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY,
+                snoozedIssue = AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY,
+                snoozedUntilMs = until,
+                nowMs = 1_000_001L,
+                forceNow = false
+            )
+        )
+        assertFalse(
+            isAlertSnoozed(
+                issue = AccessibilityAlertManager.MandatoryIssue.OVERLAY,
+                snoozedIssue = AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY,
+                snoozedUntilMs = until,
+                nowMs = 500_000L,
+                forceNow = false
+            )
+        )
+    }
+
+    @Test
+    fun settingsAndInstallerPackagesSuppressRedOverlayAlert() {
+        assertTrue(TripAccessibilityService.isSettingsOrInstallerApp("com.android.settings"))
+        assertTrue(TripAccessibilityService.isSettingsOrInstallerApp("com.vivo.permissionmanager"))
+        assertTrue(TripAccessibilityService.isSettingsOrInstallerApp("com.miui.securitycenter"))
+        assertFalse(TripAccessibilityService.isSettingsOrInstallerApp("com.olacabs.oladriver"))
     }
 
     @Test
@@ -309,8 +369,8 @@ class TurboRuntimeTest {
 
     @Test
     fun rideRetryIntervalsStartWithinFortyMilliseconds() {
-        org.junit.Assert.assertEquals(40L, TapPolicy.gapFor("Uber"))
-        org.junit.Assert.assertEquals(40L, TapPolicy.gapFor("Rapido"))
+        org.junit.Assert.assertEquals(15L, TapPolicy.gapFor("Uber"))
+        org.junit.Assert.assertEquals(15L, TapPolicy.gapFor("Rapido"))
         assertFalse(OlaCountdown.oneTapBackupDue(0, 39_000_000L, 0L))
         assertTrue(OlaCountdown.oneTapBackupDue(0, 40_000_000L, 0L))
     }
@@ -351,7 +411,7 @@ class TurboRuntimeTest {
     }
 
     @Test
-    fun authValidatorEnforcesSuperAdminMobileAndSingleDeviceLock() {
+    fun authValidatorEnforcesSuperAdminMobileAndUnlimitedDevices() {
         assertTrue(AuthValidator.isSuperAdmin("VasantMonu@gmail.com "))
         assertFalse(AuthValidator.isSuperAdmin("driver@gmail.com"))
         org.junit.Assert.assertEquals("8622006644", AuthValidator.normalizeMobile10("+91 86220-06644"))
@@ -359,7 +419,7 @@ class TurboRuntimeTest {
         assertFalse(AuthValidator.isValidMobile10("12345"))
         assertTrue(AuthValidator.checkDeviceBinding("", "dev-a"))
         assertTrue(AuthValidator.checkDeviceBinding("dev-a", "dev-a"))
-        assertFalse(AuthValidator.checkDeviceBinding("dev-a", "dev-b"))
+        assertTrue(AuthValidator.checkDeviceBinding("dev-a", "dev-b"))
     }
 
     @Test
@@ -443,18 +503,233 @@ class TurboRuntimeTest {
             uberBackup1Ms = 2L
         )
         TapPolicy.applyRemote(extreme)
-        org.junit.Assert.assertEquals(15L, TapPolicy.gapFor("Uber"))
+        org.junit.Assert.assertEquals(10L, TapPolicy.gapFor("Uber"))
         org.junit.Assert.assertEquals(120, TapPolicy.holdFor("Uber"))
         org.junit.Assert.assertEquals(30, TapPolicy.maxTaps("Uber"))
-        org.junit.Assert.assertEquals(10L, TapPolicy.UBER_ONE_GAPS_MS[0])
+        org.junit.Assert.assertEquals(6L, TapPolicy.UBER_ONE_GAPS_MS[0])
 
         TapPolicy.resetDefaults()
-        org.junit.Assert.assertEquals(40L, TapPolicy.gapFor("Uber"))
-        org.junit.Assert.assertEquals(25, TapPolicy.holdFor("Uber"))
-        org.junit.Assert.assertEquals(20, TapPolicy.maxTaps("Uber"))
-        org.junit.Assert.assertEquals(18L, TapPolicy.UBER_ONE_GAPS_MS[0])
+        org.junit.Assert.assertEquals(15L, TapPolicy.gapFor("Uber"))
+        org.junit.Assert.assertEquals(14, TapPolicy.holdFor("Uber"))
+        org.junit.Assert.assertEquals(24, TapPolicy.maxTaps("Uber"))
+        org.junit.Assert.assertEquals(10L, TapPolicy.UBER_ONE_GAPS_MS[0])
 
         org.junit.Assert.assertEquals(DeviceTuning.ROM_HYPEROS, DeviceTuning.detectRom("Xiaomi", "Redmi", "OS1.0", ""))
         org.junit.Assert.assertEquals(DeviceTuning.ROM_SAMSUNG, DeviceTuning.detectRom("samsung", "samsung", "", ""))
+
+        assertTrue(HelperProto.settingAllowed("mobile_data_always_active", "1"))
+        assertTrue(HelperProto.settingAllowed("wifi_scan_throttle_enabled", "0"))
+        assertTrue(HelperProto.settingAllowed("cached_apps_freezer", "disabled"))
+        assertFalse(HelperProto.settingAllowed("cached_apps_freezer", "rm -rf"))
+        assertFalse(HelperProto.settingAllowed("private_dns_mode", "hostname"))
+        assertFalse(HelperProto.settingAllowed("private_dns_specifier", "one.one.one.one"))
+        assertTrue(HelperProto.systemSettingAllowed("peak_refresh_rate", "120.0"))
+        assertFalse(HelperProto.systemSettingAllowed("peak_refresh_rate", "abc"))
+
+        DuplicateDetector.clear()
+        val dk = DuplicateDetector.key("Uber", 250.0, 1.2, 5.0, "Kharadi, Pune", "Airport")
+        assertFalse(DuplicateDetector.isDuplicate(dk, 1000L, 30))
+        assertTrue(DuplicateDetector.isDuplicate(dk, 5000L, 30))
+        assertTrue(AddressEvidence.found("Kharadi Bypass, Pune", null, listOf("Pickup at Kharadi Bypass")))
+    }
+
+    @Test
+    fun appUpdaterRecognizesNew101TrackOverLegacy4x() {
+        assertTrue(com.vasant.cab.update.AppUpdater.isNewerVersion("1.0.1", "4.2.0.78"))
+        assertTrue(com.vasant.cab.update.AppUpdater.isNewerVersion("Ver. 1.0.1", "4.2.0.78"))
+        assertTrue(com.vasant.cab.update.AppUpdater.isNewerVersion("1.0.2", "1.0.1"))
+        assertFalse(com.vasant.cab.update.AppUpdater.isNewerVersion("1.0.1", "1.0.1"))
+        assertFalse(com.vasant.cab.update.AppUpdater.isNewerVersion("1.0.1", "1.0.2"))
+        assertFalse(com.vasant.cab.update.AppUpdater.isNewerVersion("4.2.0.78", "1.0.1"))
+        assertTrue(com.vasant.cab.update.AppUpdater.isNewerVersion("4.2.0.79", "4.2.0.78"))
+        assertFalse(com.vasant.cab.update.AppUpdater.isNewerVersion("4.2.0.78", "4.2.0.78"))
+    }
+
+    @Test
+    fun installStateClassifiesActiveIdleAndUninstalledDrivers() {
+        val now = 1_800_000_000_000L
+        val activeUser = RegisteredUser(email = "a@test.com", username = "A", mobile = "9999999999", appVersion = "1.0.1", lastSeenAt = now - 3_600_000L)
+        val idleUser = RegisteredUser(email = "b@test.com", username = "B", mobile = "9999999998", appVersion = "1.0.1", lastSeenAt = now - 3L * 86_400_000L)
+        val goneUser = RegisteredUser(email = "c@test.com", username = "C", mobile = "9999999997", appVersion = "1.0.1", lastSeenAt = now - 7L * 86_400_000L)
+        val oldUser = RegisteredUser(email = "d@test.com", username = "D", mobile = "9999999996", appVersion = "", lastSeenAt = now)
+        org.junit.Assert.assertEquals(AppInstallState.ACTIVE, activeUser.installState(now))
+        org.junit.Assert.assertEquals(AppInstallState.IDLE, idleUser.installState(now))
+        org.junit.Assert.assertEquals(AppInstallState.LIKELY_UNINSTALLED, goneUser.installState(now))
+        org.junit.Assert.assertEquals(AppInstallState.UNKNOWN, oldUser.installState(now))
+    }
+
+    @Test
+    fun pendingAcceptanceRetainsRideIdAndWindowAcrossDelayedConfirm() {
+        TurboRuntime.clearPendingAcceptance()
+        TurboRuntime.armPendingAcceptance(
+            packageName = TurboRuntime.UBER,
+            fare = 340.0,
+            pickupKm = 1.4,
+            farePerKm = 24.0,
+            clickMs = 85L,
+            now = 10_000L,
+            rideId = 77L
+        )
+        assertTrue(TurboRuntime.hasPendingAcceptance(TurboRuntime.UBER, now = 130_000L))
+        val peeked = TurboRuntime.peekPendingAcceptance(TurboRuntime.UBER, now = 130_000L)
+        org.junit.Assert.assertNotNull(peeked)
+        org.junit.Assert.assertEquals(340.0, peeked!!.first, 0.01)
+        org.junit.Assert.assertEquals(1.4, peeked.second, 0.01)
+        org.junit.Assert.assertEquals(85L, peeked.third.first)
+        org.junit.Assert.assertEquals(77L, peeked.third.second)
+
+        assertFalse(TurboRuntime.hasPendingAcceptance(TurboRuntime.UBER, now = 200_000L))
+        org.junit.Assert.assertNull(TurboRuntime.peekPendingAcceptance(TurboRuntime.UBER, now = 200_000L))
+    }
+
+    @Test
+    fun rideParserExtractsRapidoTopBadgeAndLabeledAddresses() {
+        val singleLineDistTrip = RideParser.parse(
+            listOf(
+                "Rapido",
+                "₹185",
+                "0.9 km · 6.4 km",
+                "Pickup",
+                "Solapur Road, Hadapsar",
+                "Drop",
+                "Viman Nagar",
+                "Accept"
+            ),
+            TurboRuntime.effectiveKeywordsFor(TurboRuntime.RAPIDO)
+        )
+        org.junit.Assert.assertEquals(185.0, singleLineDistTrip.fare, 0.01)
+        org.junit.Assert.assertEquals(0.9, singleLineDistTrip.pickupKm, 0.01)
+        org.junit.Assert.assertEquals(6.4, singleLineDistTrip.tripKm, 0.01)
+        org.junit.Assert.assertEquals("Solapur Road, Hadapsar", singleLineDistTrip.pickupAddr)
+        org.junit.Assert.assertEquals("Viman Nagar", singleLineDistTrip.dropAddr)
+
+        val headerBadgesTrip = RideParser.parse(
+            listOf(
+                "₹145",
+                "0.8 km",
+                "5.4 km",
+                "Kharadi Bypass, Pune",
+                "Magarpatta City",
+                "Accept"
+            ),
+            TurboRuntime.effectiveKeywordsFor(TurboRuntime.RAPIDO)
+        )
+        org.junit.Assert.assertEquals("Kharadi Bypass, Pune", headerBadgesTrip.pickupAddr)
+        org.junit.Assert.assertEquals("Magarpatta City", headerBadgesTrip.dropAddr)
+    }
+
+    @Test
+    fun pendingAcceptanceRetainsPickupAndDropAddresses() {
+        TurboRuntime.clearPendingAcceptance()
+        TurboRuntime.armPendingAcceptance(
+            packageName = TurboRuntime.RAPIDO,
+            fare = 160.0,
+            pickupKm = 0.7,
+            farePerKm = 22.0,
+            clickMs = 19L,
+            now = 5_000L,
+            rideId = 91L,
+            pickupAddr = "Kharadi, Pune",
+            dropAddr = "Baner, Pune"
+        )
+        val addrs = TurboRuntime.peekPendingAddresses(TurboRuntime.RAPIDO, now = 50_000L)
+        org.junit.Assert.assertNotNull(addrs)
+        org.junit.Assert.assertEquals("Kharadi, Pune", addrs!!.first)
+        org.junit.Assert.assertEquals("Baner, Pune", addrs.second)
+    }
+
+    @Test
+    fun adminBookingsCsvIncludesPickupDropAndDistances() {
+        val booking = FirebaseUserRepo.BookingSummary(
+            id = "abc123",
+            driverEmail = "driver@test.com",
+            app = "Rapido",
+            fare = 185.0,
+            bookedAt = 1_800_000_000_000L,
+            pickupAddr = "Kharadi Bypass, Pune",
+            dropAddr = "Viman Nagar, Pune",
+            pickupKm = 0.8,
+            tripKm = 5.4
+        )
+        val csv = AdminExport.bookingsCsv(listOf(booking)) { "Ramesh" }
+        val expectedHeader = AdminFormat.csv("Date", "Time", "Driver", "Email", "App", "Fare", "Pickup", "Drop", "Pickup Km", "Trip Km")
+        assertTrue(csv.contains(expectedHeader))
+        assertTrue(csv.contains("Kharadi Bypass, Pune"))
+        assertTrue(csv.contains("Viman Nagar, Pune"))
+        assertTrue(csv.contains("0.8"))
+        assertTrue(csv.contains("5.4"))
+    }
+
+    @Test
+    fun rapidoTabRankerHandlesFourQueuedOrdersByHighestEligibleFare() {
+        val t1 = RapidoTabRanker.tabFare(listOf("₹39"))
+        val t2 = RapidoTabRanker.tabFare(listOf("₹51", "+₹8"))
+        val t3 = RapidoTabRanker.tabFare(listOf("₹220"))
+        val t4 = RapidoTabRanker.tabFare(listOf("₹250", "+₹10"))
+        org.junit.Assert.assertEquals(39.0, t1, 0.01)
+        org.junit.Assert.assertEquals(59.0, t2, 0.01)
+        org.junit.Assert.assertEquals(220.0, t3, 0.01)
+        org.junit.Assert.assertEquals(260.0, t4, 0.01)
+
+        val tabs = listOf(
+            RapidoTabRanker.TabCandidate(0, "264:39", t1),
+            RapidoTabRanker.TabCandidate(1, "520:59", t2),
+            RapidoTabRanker.TabCandidate(2, "776:220", t3),
+            RapidoTabRanker.TabCandidate(3, "1032:260", t4)
+        )
+        TurboRuntime.minFare = 200.0
+        val tried = HashMap<String, Long>()
+        val firstPick = RapidoTabRanker.pickNext(tabs, tried, 10_000L, { TurboRuntime.meetsMinFare(TurboRuntime.RAPIDO, it) })
+        org.junit.Assert.assertNotNull(firstPick)
+        org.junit.Assert.assertEquals(260.0, firstPick!!.fare, 0.01)
+
+        tried[firstPick.key] = 10_000L
+        val secondPick = RapidoTabRanker.pickNext(tabs, tried, 10_300L, { TurboRuntime.meetsMinFare(TurboRuntime.RAPIDO, it) })
+        org.junit.Assert.assertNotNull(secondPick)
+        org.junit.Assert.assertEquals(220.0, secondPick!!.fare, 0.01)
+
+        tried[secondPick.key] = 10_300L
+        val thirdPick = RapidoTabRanker.pickNext(tabs, tried, 10_500L, { TurboRuntime.meetsMinFare(TurboRuntime.RAPIDO, it) })
+        org.junit.Assert.assertNull(thirdPick)
+    }
+
+    @Test
+    fun rideParserPreventsDuplicateDropAddressConsecutiveDistanceAndPromoHeader() {
+        val dupTrip = RideParser.parse(
+            listOf(
+                "₹1,111",
+                "आज की कमाई",
+                "₹260",
+                "56.0 km",
+                "56.0 km",
+                "Unnamed Road, bhawad, 412207",
+                "Unnamed Road, bhawad, 412207",
+                "Match"
+            ),
+            TurboRuntime.effectiveKeywordsFor(TurboRuntime.UBER)
+        )
+        org.junit.Assert.assertEquals(260.0, dupTrip.fare, 0.01)
+        org.junit.Assert.assertEquals(56.0, dupTrip.pickupKm, 0.01)
+        org.junit.Assert.assertEquals(-1.0, dupTrip.tripKm, 0.01)
+        org.junit.Assert.assertEquals("Unnamed Road, bhawad, 412207", dupTrip.pickupAddr)
+        org.junit.Assert.assertNull(dupTrip.dropAddr)
+    }
+
+    @Test
+    fun shouldAcceptHonorsOptionalMaxFareBoundsWithoutBreakingUnlimitedDefault() {
+        TurboRuntime.enabled = true
+        TurboRuntime.pause = false
+        TurboRuntime.proUntilAt = Long.MAX_VALUE
+        TurboRuntime.targetUber = true
+        TurboRuntime.minFare = 200.0
+        TurboRuntime.maxFare = 0.0
+        assertTrue(TurboRuntime.shouldAccept(TurboRuntime.UBER, 1500.0, 1.0, false, false, false))
+
+        TurboRuntime.maxFare = 800.0
+        assertTrue(TurboRuntime.shouldAccept(TurboRuntime.UBER, 800.0, 1.0, false, false, false))
+        assertFalse(TurboRuntime.shouldAccept(TurboRuntime.UBER, 801.0, 1.0, false, false, false))
+        assertTrue(TurboRuntime.fareSkipReason(TurboRuntime.UBER, 801.0).contains("Above maximum fare"))
+
+        TurboRuntime.maxFare = 0.0
     }
 }

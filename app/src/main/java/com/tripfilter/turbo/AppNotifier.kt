@@ -62,7 +62,13 @@ object AppNotifier {
         return clean
     }
 
-    fun showHeadsUpNotification(context: Context, notificationId: Int, title: String, body: String) {
+    fun showHeadsUpNotification(
+        context: Context,
+        notificationId: Int,
+        title: String,
+        body: String,
+        forceMandatoryUpdate: Boolean = false
+    ) {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -81,6 +87,7 @@ object AppNotifier {
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (forceMandatoryUpdate) putExtra("force_mandatory_update", true)
         }
         val pi = PendingIntent.getActivity(
             context,
@@ -95,11 +102,50 @@ object AppNotifier {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
+            .setAutoCancel(!forceMandatoryUpdate)
+            .setOngoing(forceMandatoryUpdate)
             .setContentIntent(pi)
         if (largeIcon != null) {
             builder.setLargeIcon(largeIcon)
         }
         nm.notify(notificationId, builder.build())
+    }
+
+    /**
+     * Fires a high-priority heads-up notification whenever a user's Pro plan is newly activated
+     * or extended, deduplicated by exact expiry timestamp per account.
+     * Returns `true` if this was a brand-new activation/extension notification.
+     */
+    fun notifyPlanActivatedIfNew(
+        context: Context,
+        user: RegisteredUser,
+        previousRenewalAt: Long,
+        wasProBefore: Boolean
+    ): Boolean {
+        val now = TrustedClock.nowMs(context)
+        if (user.renewalAt <= now) return false
+        val email = AuthValidator.normalizeEmail(user.email)
+        if (email.isBlank() || AuthValidator.isSuperAdmin(email)) return false
+        val prefs = context.getSharedPreferences("pro_reminders", Context.MODE_PRIVATE)
+        val key = "last_notified_renewal_$email"
+        val lastNotified = prefs.getLong(key, 0L)
+        val activatedOrExtended = (!wasProBefore && user.renewalAt > now) ||
+            (previousRenewalAt > 0L && user.renewalAt > previousRenewalAt)
+        if (!activatedOrExtended || lastNotified == user.renewalAt) {
+            if (lastNotified == 0L && user.renewalAt > now) {
+                prefs.edit().putLong(key, user.renewalAt).apply()
+            }
+            return false
+        }
+        prefs.edit().putLong(key, user.renewalAt).apply()
+        val localized = LocaleHelper.wrapContext(context)
+        val dateText = android.text.format.DateFormat.format("dd MMM yyyy", user.renewalAt).toString()
+        val title = localized.getString(
+            if (wasProBefore && previousRenewalAt > now) R.string.notif_pro_extended_title
+            else R.string.notif_pro_activated_title
+        )
+        val body = localized.getString(R.string.notif_pro_activated_body_fmt, dateText)
+        showHeadsUpNotification(context, 2004, title, body)
+        return true
     }
 }

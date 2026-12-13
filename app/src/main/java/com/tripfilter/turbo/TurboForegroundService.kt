@@ -24,24 +24,34 @@ import androidx.core.content.ContextCompat
 open class TurboForegroundService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastAccountValidationAt = 0L
+    private var lastMandatoryPushCheckAt = 0L
+    private var lastMandatoryLaunchAt = 0L
     @Volatile private var pausedForUpi = false
+    @Volatile private var activeUpiPkg = ""
+    @Volatile private var lastUpiSeenAtMs = 0L
     @Volatile private var lastKnownForegroundPkg = ""
     private var serviceStartedAt = 0L
     private var helperHealTick = 0
     private val expiryHandler = Handler(Looper.getMainLooper())
     private val upiCheckRunnable = object : Runnable {
         override fun run() {
-            if (TurboRuntime.enabled) {
+            if (TurboRuntime.enabled || pausedForUpi) {
                 runCatching { checkForegroundUpiState() }
+            }
+            if (TurboRuntime.enabled) {
                 runCatching { checkAccessibilityWatchdog() }
             } else {
                 AccessibilityAlertManager.dismiss(this@TurboForegroundService)
+                if (!pausedForUpi) {
+                    stopSelf()
+                    return
+                }
             }
             helperHealTick++
             if (helperHealTick % 10 == 0 && Helper.paired() && !Helper.stopped() && !HelperTap.available() && Helper.wifi()) {
                 runCatching { Helper.kick(this@TurboForegroundService, "lost") }
             }
-            expiryHandler.postDelayed(this, 1_500L)
+            expiryHandler.postDelayed(this, if (pausedForUpi) 500L else 1_500L)
         }
     }
     private val expiryCheck = object : Runnable {
@@ -58,7 +68,85 @@ open class TurboForegroundService : Service() {
                 lastAccountValidationAt = now
                 validateAccountInBackground()
             }
+            if (!AuthSession.isSuperAdmin(this@TurboForegroundService) && !pausedForUpi &&
+                SystemClock.elapsedRealtime() - lastMandatoryPushCheckAt >= 45_000L
+            ) {
+                lastMandatoryPushCheckAt = SystemClock.elapsedRealtime()
+                checkMandatoryUpdateInBackground()
+            }
             expiryHandler.postDelayed(this, 30_000L)
+        }
+    }
+
+    private fun checkMandatoryUpdateInBackground() {
+        val email = AuthSession.email(this)
+        if (email.isBlank() || AuthSession.isSuperAdmin(this)) return
+        FirebaseUserRepo.freshIdToken { token ->
+            if (token.isNullOrBlank()) return@freshIdToken
+            Thread({
+                val localVer = com.vasant.cab.update.AppUpdater.currentVersionName(this)
+                val ann = FirebaseUserRepo.fetchAnnouncement(token).getOrNull()
+                val needsGlobal = ann != null && ann.active && ann.mandatoryUpdate &&
+                    (ann.minAppVersion.isBlank() || com.vasant.cab.update.AppUpdater.isNewerVersion(ann.minAppVersion, localVer))
+                var needsUser = false
+                if (!needsGlobal) {
+                    val outcome = FirebaseUserRepo.verifyAndBindLogin(
+                        token, email, AuthSession.username(this), AuthSession.mobile(this), AuthSession.deviceId(this)
+                    )
+                    if (outcome is LoginOutcome.Success) {
+                        val prevRenewal = AuthSession.renewalAt(this)
+                        val hadPro = AuthSession.hasPro(this)
+                        AuthSession.save(this, outcome.user)
+                        TurboRuntime.proUntilAt = outcome.user.renewalAt
+                        AppNotifier.notifyPlanActivatedIfNew(this, outcome.user, prevRenewal, hadPro)
+                        FirebaseUserRepo.sendAppHeartbeatIfDue(
+                            this,
+                            token,
+                            outcome.user.email,
+                            localVer,
+                            outcome.user.appVersion
+                        )
+                        val forcedVer = outcome.user.forceUpdateVersion.trim()
+                        if (forcedVer.isNotBlank() && com.vasant.cab.update.AppUpdater.isNewerVersion(forcedVer, localVer)) {
+                            needsUser = true
+                        }
+                    }
+                }
+                if ((needsGlobal || needsUser) && !pausedForUpi) {
+                    val msg = ann?.message?.takeIf { needsGlobal && it.isNotBlank() }
+                        ?: getString(R.string.update_available_msg_fmt, ann?.minAppVersion?.ifBlank { localVer } ?: localVer)
+                    AppNotifier.showHeadsUpNotification(
+                        this,
+                        2003,
+                        getString(R.string.dialog_mandatory_update_title),
+                        msg,
+                        forceMandatoryUpdate = true
+                    )
+                    val elapsed = SystemClock.elapsedRealtime()
+                    if (!FloatingOverlayController.isAppVisible() &&
+                        (Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(this)) &&
+                        elapsed - lastMandatoryLaunchAt >= 60_000L
+                    ) {
+                        lastMandatoryLaunchAt = elapsed
+                        expiryHandler.post {
+                            if (!pausedForUpi && !FloatingOverlayController.isAppVisible()) {
+                                runCatching {
+                                    startActivity(
+                                        Intent(this@TurboForegroundService, MainActivity::class.java).apply {
+                                            addFlags(
+                                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                            )
+                                            putExtra("force_mandatory_update", true)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }, "RideHelper-update-push-check").start()
         }
     }
 
@@ -73,8 +161,19 @@ open class TurboForegroundService : Service() {
                 )
                 when (outcome) {
                     is LoginOutcome.Success -> {
+                        val prevRenewal = AuthSession.renewalAt(this)
+                        val hadPro = AuthSession.hasPro(this)
                         AuthSession.save(this, outcome.user)
                         TurboRuntime.proUntilAt = outcome.user.renewalAt
+                        AppNotifier.notifyPlanActivatedIfNew(this, outcome.user, prevRenewal, hadPro)
+                        val localVer = com.vasant.cab.update.AppUpdater.currentVersionName(this)
+                        FirebaseUserRepo.sendAppHeartbeatIfDue(
+                            this,
+                            token,
+                            outcome.user.email,
+                            localVer,
+                            outcome.user.appVersion
+                        )
                         if (!AuthSession.hasPro(this)) revokeAccount()
                     }
                     is LoginOutcome.Unregistered, is LoginOutcome.NeedsRegistration,
@@ -145,16 +244,31 @@ open class TurboForegroundService : Service() {
             }
             ACTION_UPI_PAUSED -> {
                 pausedForUpi = true
+                activeUpiPkg = intent.getStringExtra(EXTRA_UPI_PKG).orEmpty()
+                lastUpiSeenAtMs = System.currentTimeMillis()
+                if (activeUpiPkg.isNotBlank()) lastKnownForegroundPkg = activeUpiPkg
                 setAccessibilityEnabledViaSecure(false)
                 getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification())
+                expiryHandler.removeCallbacks(upiCheckRunnable)
+                expiryHandler.postDelayed(upiCheckRunnable, 500L)
                 return START_STICKY
             }
             ACTION_RESUME_ACCESSIBILITY -> {
                 pausedForUpi = false
+                activeUpiPkg = ""
                 resumeAccessibilityCompat()
-                getSystemService(NotificationManager::class.java).notify(7, notification())
+                if (TurboRuntime.enabled) {
+                    getSystemService(NotificationManager::class.java).notify(7, notification())
+                } else {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 return START_STICKY
             }
+        }
+        if (!TurboRuntime.enabled) {
+            stopSelf()
+            return START_NOT_STICKY
         }
         refreshEnhanced(this)
         return START_STICKY
@@ -163,37 +277,60 @@ open class TurboForegroundService : Service() {
     private fun checkForegroundUpiState() {
         val usm = getSystemService(UsageStatsManager::class.java) ?: return
         val now = System.currentTimeMillis()
-        val events = runCatching { usm.queryEvents(now - 10_000L, now) }.getOrNull() ?: return
+        val events = runCatching { usm.queryEvents(now - 60_000L, now) }.getOrNull() ?: return
         val ev = UsageEvents.Event()
         var latestPkg = lastKnownForegroundPkg
         var latestTs = 0L
+        var upiClosedAfterSeen = false
+        var newestSensitiveTs = lastUpiSeenAtMs
         @Suppress("DEPRECATION")
         while (events.hasNextEvent()) {
             events.getNextEvent(ev)
+            val pkg = ev.packageName.orEmpty()
+            if (pkg.isBlank() || pkg == "com.android.systemui") continue
             val isForegroundEv = ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
                 ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+            val isBackgroundEv = ev.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+                ev.eventType == UsageEvents.Event.ACTIVITY_STOPPED ||
+                ev.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND
             if (isForegroundEv && ev.timeStamp >= latestTs) {
-                val pkg = ev.packageName.orEmpty()
-                if (pkg.isNotBlank() && pkg != "com.android.systemui") {
-                    latestTs = ev.timeStamp
-                    latestPkg = pkg
+                latestTs = ev.timeStamp
+                latestPkg = pkg
+                if (TripAccessibilityService.isSensitivePaymentOrBankingApp(pkg)) {
+                    activeUpiPkg = pkg
+                    newestSensitiveTs = maxOf(newestSensitiveTs, ev.timeStamp)
+                    upiClosedAfterSeen = false
+                } else {
+                    upiClosedAfterSeen = true
                 }
+            } else if (isBackgroundEv &&
+                (pkg == activeUpiPkg || TripAccessibilityService.isSensitivePaymentOrBankingApp(pkg)) &&
+                (ev.eventType == UsageEvents.Event.ACTIVITY_STOPPED || ev.timeStamp - newestSensitiveTs >= 350L)
+            ) {
+                upiClosedAfterSeen = true
             }
         }
-        if (latestPkg.isBlank()) return
-        lastKnownForegroundPkg = latestPkg
+        if (latestPkg.isBlank() && !upiClosedAfterSeen) return
+        if (latestPkg.isNotBlank()) lastKnownForegroundPkg = latestPkg
 
-        val inUpi = TripAccessibilityService.isSensitivePaymentOrBankingApp(latestPkg)
+        val inUpi = !upiClosedAfterSeen && TripAccessibilityService.isSensitivePaymentOrBankingApp(latestPkg)
         if (inUpi && !pausedForUpi) {
             pausedForUpi = true
+            activeUpiPkg = latestPkg
+            lastUpiSeenAtMs = maxOf(newestSensitiveTs, now)
             TurboRuntime.lastError = "Accessibility paused for UPI safety"
             setAccessibilityEnabledViaSecure(false)
             getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification())
         } else if (!inUpi && pausedForUpi) {
             if (setAccessibilityEnabledViaSecure(true)) {
                 pausedForUpi = false
+                activeUpiPkg = ""
                 TurboRuntime.lastError = ""
-                getSystemService(NotificationManager::class.java).notify(7, notification())
+                if (TurboRuntime.enabled) {
+                    getSystemService(NotificationManager::class.java).notify(7, notification())
+                } else {
+                    stopSelf()
+                }
             }
         } else if (!inUpi && !pausedForUpi && TurboRuntime.enabled && !isAccessibilityEnabledInSettings()) {
             if (setAccessibilityEnabledViaSecure(true)) {
@@ -207,27 +344,42 @@ open class TurboForegroundService : Service() {
     }
 
     private fun checkAccessibilityWatchdog() {
-        if (!TurboRuntime.enabled || pausedForUpi || TripAccessibilityService.isSensitivePaymentOrBankingApp(lastKnownForegroundPkg)) {
+        if (!TurboRuntime.enabled || TurboRuntime.pause || pausedForUpi ||
+            TripAccessibilityService.isSensitivePaymentOrBankingApp(lastKnownForegroundPkg)
+        ) {
             AccessibilityAlertManager.dismiss(this)
             return
         }
-        val enabledInSettings = isAccessibilityEnabledInSettings()
-        val bound = TripAccessibilityService.isRunning()
-        if (!enabledInSettings || (!bound && System.currentTimeMillis() - serviceStartedAt > 4_000L)) {
-            if (!enabledInSettings && setAccessibilityEnabledViaSecure(true)) {
-                if (TurboRuntime.lastError.contains("Accessibility", ignoreCase = true)) {
-                    TurboRuntime.lastError = ""
-                }
+        if (Helper.isPairingActive() || TripAccessibilityService.isSettingsOrInstallerApp(lastKnownForegroundPkg)) {
+            AccessibilityAlertManager.hideOverlayOnly(this)
+            return
+        }
+        val missing = AccessibilityAlertManager.firstMissingMandatory(this)
+        if (missing == AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY && setAccessibilityEnabledViaSecure(true)) {
+            if (TurboRuntime.lastError.contains("Accessibility", ignoreCase = true)) {
+                TurboRuntime.lastError = ""
+            }
+            val nextMissing = AccessibilityAlertManager.firstMissingMandatory(this)
+            if (nextMissing == null) {
                 AccessibilityAlertManager.dismiss(this)
                 getSystemService(NotificationManager::class.java).notify(7, notification())
                 return
             }
-            if (!isAccessibilityEnabledInSettings()) {
-                TurboRuntime.lastError = "Accessibility service is off"
-                AccessibilityAlertManager.showAlert(this)
-            }
+            AccessibilityAlertManager.showAlert(this, issueOverride = nextMissing)
+            return
+        }
+        if (missing != null) {
+            val (title, _, _) = AccessibilityAlertManager.issueCopy(this, missing)
+            TurboRuntime.lastError = title
+            AccessibilityAlertManager.showAlert(this, issueOverride = missing)
         } else {
-            AccessibilityAlertManager.dismiss(this)
+            val bound = TripAccessibilityService.isRunning()
+            if (!bound && System.currentTimeMillis() - serviceStartedAt > 4_000L) {
+                TurboRuntime.lastError = "Accessibility service is off"
+                AccessibilityAlertManager.showAlert(this, issueOverride = AccessibilityAlertManager.MandatoryIssue.ACCESSIBILITY)
+            } else {
+                AccessibilityAlertManager.dismiss(this)
+            }
         }
     }
 
@@ -314,7 +466,7 @@ open class TurboForegroundService : Service() {
         return NotificationCompat.Builder(this, "helper_bg")
             .setSmallIcon(R.drawable.ic_stat_helper)
             .setContentTitle("RideHelper paused for UPI")
-            .setContentText("Accessibility turned off for safe payment. Tap Resume after paying.")
+            .setContentText("Accessibility paused safely. Auto-resumes when UPI app closes.")
             .setOngoing(true)
             .addAction(0, "Resume Helper", resumePending)
             .setContentIntent(resumePending)
@@ -363,17 +515,21 @@ open class TurboForegroundService : Service() {
         const val ACTION_STOP = "com.tripfilter.turbo.STOP"
         const val ACTION_UPI_PAUSED = "com.tripfilter.turbo.UPI_PAUSED"
         const val ACTION_RESUME_ACCESSIBILITY = "com.tripfilter.turbo.RESUME_ACCESSIBILITY"
+        const val EXTRA_UPI_PKG = "upi_pkg"
         @Volatile private var instance: TurboForegroundService? = null
 
         fun isPausedForUpi(): Boolean = instance?.pausedForUpi == true
 
-        fun notifyUpiPaused(context: Context) {
-            runCatching {
+        fun notifyUpiPaused(context: Context, upiPkg: String = ""): Boolean {
+            return runCatching {
                 ContextCompat.startForegroundService(
                     context,
-                    Intent(context, com.core.helper.BackgroundKeepService::class.java).setAction(ACTION_UPI_PAUSED)
+                    Intent(context, com.core.helper.BackgroundKeepService::class.java)
+                        .setAction(ACTION_UPI_PAUSED)
+                        .putExtra(EXTRA_UPI_PKG, upiPkg)
                 )
-            }
+                true
+            }.getOrDefault(false)
         }
 
         fun clearForTap(x: Int, y: Int) {

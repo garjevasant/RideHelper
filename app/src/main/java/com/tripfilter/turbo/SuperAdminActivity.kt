@@ -37,15 +37,24 @@ import java.util.concurrent.TimeUnit
 /** Filters shown as chips on the Drivers tab. */
 internal enum class UserFilter(val label: String) {
     ALL("All"), ACTIVE("Active Pro"), EXPIRING("Expiring"),
-    EXPIRED("Expired"), PENDING("No plan"), BLOCKED("Blocked");
+    EXPIRED("Expired"), PENDING("No plan"), BLOCKED("Blocked"),
+    INSTALLED("Installed"), UNINSTALLED("Uninstalled (5d+)");
 
-    fun matches(state: UserState): Boolean = when (this) {
+    fun matches(user: RegisteredUser, now: Long): Boolean = when (this) {
         ALL -> true
-        ACTIVE -> state == UserState.PRO || state == UserState.EXPIRING
-        EXPIRING -> state == UserState.EXPIRING
-        EXPIRED -> state == UserState.EXPIRED
-        PENDING -> state == UserState.PENDING
-        BLOCKED -> state == UserState.BLOCKED
+        ACTIVE -> {
+            val st = user.state(now)
+            st == UserState.PRO || st == UserState.EXPIRING
+        }
+        EXPIRING -> user.state(now) == UserState.EXPIRING
+        EXPIRED -> user.state(now) == UserState.EXPIRED
+        PENDING -> user.state(now) == UserState.PENDING
+        BLOCKED -> user.state(now) == UserState.BLOCKED
+        INSTALLED -> {
+            val ins = user.installState(now)
+            ins == AppInstallState.ACTIVE || ins == AppInstallState.IDLE
+        }
+        UNINSTALLED -> user.installState(now) == AppInstallState.LIKELY_UNINSTALLED
     }
 }
 
@@ -72,6 +81,11 @@ class SuperAdminActivity : AppCompatActivity() {
     private var snapshot: DashboardSnapshot? = null
     private var usersLoadedAt = 0L
     private var bookingsLoadedAt = 0L
+    private var lastAdminUpdateCheckAtMs = 0L
+    private var pendingRechargeRequests: List<FirebaseUserRepo.RechargeRequest> = emptyList()
+    private val snoozedRechargeKeys = HashSet<String>()
+    private val alertedRechargeKeys = HashSet<String>()
+    private var activeRechargeDialog: android.app.Dialog? = null
 
     // ── UI state ────────────────────────────────────────────
     private var selectedTab = R.id.admin_nav_dashboard
@@ -92,7 +106,15 @@ class SuperAdminActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return
             refreshUsers()
             refreshBookings()
+            refreshRechargeRequests()
             mainHandler.postDelayed(this, AUTO_REFRESH_MS)
+        }
+    }
+    private val rechargePoll = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            refreshRechargeRequests()
+            mainHandler.postDelayed(this, RECHARGE_POLL_MS)
         }
     }
 
@@ -118,6 +140,7 @@ class SuperAdminActivity : AppCompatActivity() {
 
         setupLists()
         bindActions()
+        VoiceAnnouncer.get(this)
         renderBookingChips()
         renderRevenueChips()
         renderTemplateChips()
@@ -142,18 +165,28 @@ class SuperAdminActivity : AppCompatActivity() {
         super.onResume()
         if (!::b.isInitialized) return
         val age = System.currentTimeMillis() - maxOf(usersLoadedAt, bookingsLoadedAt)
-        if (age > STALE_MS) refreshAll()
+        if (age > STALE_MS) refreshAll() else refreshRechargeRequests()
+        if (!com.vasant.cab.update.AppUpdater.isMandatoryShowing() &&
+            System.currentTimeMillis() - lastAdminUpdateCheckAtMs >= 120_000L
+        ) {
+            checkAdminAppUpdate(autoPrompt = true)
+        }
         mainHandler.removeCallbacks(autoRefresh)
         mainHandler.postDelayed(autoRefresh, AUTO_REFRESH_MS)
+        mainHandler.removeCallbacks(rechargePoll)
+        mainHandler.postDelayed(rechargePoll, RECHARGE_POLL_MS)
     }
 
     override fun onPause() {
         mainHandler.removeCallbacks(autoRefresh)
+        mainHandler.removeCallbacks(rechargePoll)
         super.onPause()
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(autoRefresh)
+        mainHandler.removeCallbacks(rechargePoll)
+        activeRechargeDialog?.dismiss()
         io.shutdown()
         super.onDestroy()
     }
@@ -197,6 +230,7 @@ class SuperAdminActivity : AppCompatActivity() {
         }
         b.adminRefreshAll.setOnClickListener {
             b.adminRefreshAll.animate().rotationBy(360f).setDuration(550L).start()
+            snoozedRechargeKeys.clear()
             refreshAll(userTriggered = true)
         }
         b.adminGoUsers.setOnClickListener { showTab(R.id.admin_nav_users) }
@@ -245,6 +279,7 @@ class SuperAdminActivity : AppCompatActivity() {
             b.adminMessageCounter.text = "${b.adminMessageInput.text?.length ?: 0}/$MESSAGE_LIMIT"
         })
         b.adminSendMessage.setOnClickListener { saveMessage(true) }
+        b.adminPushMandatoryUpdateButton.setOnClickListener { pushMandatoryUpdateNow() }
         b.adminRemovePublishedMessage.setOnClickListener { saveMessage(false) }
     }
 
@@ -327,6 +362,217 @@ class SuperAdminActivity : AppCompatActivity() {
     private fun refreshAll(userTriggered: Boolean = false) {
         refreshUsers()
         refreshBookings(userTriggered)
+        refreshRechargeRequests()
+    }
+
+    private fun refreshRechargeRequests() {
+        authed(onError = {}) { token ->
+            val result = FirebaseUserRepo.listPendingRechargeRequests(token, AuthSession.email(this))
+            runUi {
+                result.onSuccess { list ->
+                    pendingRechargeRequests = list
+                    maybeShowNextRechargePopup()
+                }
+            }
+        }
+    }
+
+    private fun maybeShowNextRechargePopup() {
+        if (usersLoadedAt == 0L || isFinishing || isDestroyed || activeRechargeDialog?.isShowing == true) return
+        val next = pendingRechargeRequests.firstOrNull { req ->
+            "${req.id}@${req.requestedAt}" !in snoozedRechargeKeys
+        } ?: return
+        showRechargeRequestPopup(next, pendingRechargeRequests.size)
+    }
+
+    private fun showRechargeRequestPopup(req: FirebaseUserRepo.RechargeRequest, totalPending: Int) {
+        val now = System.currentTimeMillis()
+        val matchedUser = users.firstOrNull { it.email.equals(req.email, ignoreCase = true) }
+        val userState = matchedUser?.state(now)
+        val currentState = userState?.label ?: "Registered Driver"
+        val currentExpiry = matchedUser?.renewalAt?.takeIf { it > 0L }?.let {
+            "${AdminFormat.date(it)}, ${AdminFormat.time(it)}"
+        } ?: "Not activated"
+        val baseStart = if (matchedUser != null && matchedUser.renewalAt > now) matchedUser.renewalAt else now
+        val newExpiry = ProPlans.expiryFrom(baseStart, req.planDays)
+        val planLabel = req.planLabel.ifBlank { "${req.planDays} Days" }
+        val driverName = req.username.ifBlank { "Driver" }
+        val reqKey = "${req.id}@${req.requestedAt}"
+
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.setContentView(R.layout.dialog_admin_recharge_request)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        dlg.setCancelable(true)
+
+        val halo = dlg.findViewById<View>(R.id.admReqHalo)
+        val queueBadge = dlg.findViewById<TextView>(R.id.admReqQueueBadge)
+        val amountTv = dlg.findViewById<TextView>(R.id.admReqAmount)
+        val planMetaTv = dlg.findViewById<TextView>(R.id.admReqPlanMeta)
+        val reqAtTv = dlg.findViewById<TextView>(R.id.admReqRequestedAt)
+        val avatarTv = dlg.findViewById<TextView>(R.id.admReqAvatar)
+        val nameTv = dlg.findViewById<TextView>(R.id.admReqDriverName)
+        val emailTv = dlg.findViewById<TextView>(R.id.admReqEmail)
+        val statePill = dlg.findViewById<TextView>(R.id.admReqStatePill)
+        val phoneVehicleTv = dlg.findViewById<TextView>(R.id.admReqPhoneVehicle)
+        val validityPreviewTv = dlg.findViewById<TextView>(R.id.admReqValidityPreview)
+        val activateBtn = dlg.findViewById<com.google.android.material.button.MaterialButton>(R.id.admReqActivateButton)
+        val laterBtn = dlg.findViewById<com.google.android.material.button.MaterialButton>(R.id.admReqLaterButton)
+        val rejectBtn = dlg.findViewById<com.google.android.material.button.MaterialButton>(R.id.admReqRejectButton)
+
+        queueBadge.text = if (totalPending > 1) {
+            "🔔 RECHARGE REQUEST  ·  1 OF $totalPending"
+        } else {
+            "🔔 NEW RECHARGE REQUEST"
+        }
+        amountTv.text = "₹${req.priceRs}"
+        planMetaTv.text = "$planLabel Pro Plan"
+        if (req.requestedAt > 0L) {
+            reqAtTv.visibility = View.VISIBLE
+            reqAtTv.text = "Requested: ${AdminFormat.date(req.requestedAt)}, ${AdminFormat.time(req.requestedAt)}"
+        } else {
+            reqAtTv.visibility = View.GONE
+        }
+
+        avatarTv.text = driverName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "D"
+        nameTv.text = driverName
+        emailTv.text = req.email
+        statePill.text = currentState
+        statePill.setTextColor(
+            Color.parseColor(
+                when (userState) {
+                    UserState.PRO -> "#5CF29B"
+                    UserState.EXPIRING -> "#FDE047"
+                    UserState.EXPIRED, UserState.BLOCKED -> "#FCA5A5"
+                    else -> "#93C5FD"
+                }
+            )
+        )
+
+        val mobileText = req.mobile.ifBlank { "—" }
+        val vehicleText = req.vehicleNo.ifBlank { "—" }
+        phoneVehicleTv.text = "📱 $mobileText   ·   🚖 $vehicleText"
+        validityPreviewTv.text = "Current: $currentExpiry\nAfter activation: Valid till ${AdminFormat.date(newExpiry)}, ${AdminFormat.time(newExpiry)}"
+        activateBtn.text = "✓  Activate $planLabel  (₹${req.priceRs})"
+
+        val pulse = android.animation.AnimatorSet().apply {
+            val sx = android.animation.ObjectAnimator.ofFloat(halo, View.SCALE_X, 1f, 1.09f, 1f).apply {
+                duration = 1250L
+                repeatCount = android.animation.ValueAnimator.INFINITE
+            }
+            val sy = android.animation.ObjectAnimator.ofFloat(halo, View.SCALE_Y, 1f, 1.09f, 1f).apply {
+                duration = 1250L
+                repeatCount = android.animation.ValueAnimator.INFINITE
+            }
+            val bx = android.animation.ObjectAnimator.ofFloat(activateBtn, View.SCALE_X, 1f, 1.028f, 1f).apply {
+                duration = 1250L
+                repeatCount = android.animation.ValueAnimator.INFINITE
+            }
+            val by = android.animation.ObjectAnimator.ofFloat(activateBtn, View.SCALE_Y, 1f, 1.028f, 1f).apply {
+                duration = 1250L
+                repeatCount = android.animation.ValueAnimator.INFINITE
+            }
+            playTogether(sx, sy, bx, by)
+            start()
+        }
+
+        activateBtn.setOnClickListener {
+            dlg.dismiss()
+            activatePlanFromRequest(req)
+        }
+        laterBtn.setOnClickListener {
+            snoozedRechargeKeys.add(reqKey)
+            dlg.dismiss()
+        }
+        rejectBtn.setOnClickListener {
+            dlg.dismiss()
+            rejectRechargeRequest(req)
+        }
+        dlg.setOnDismissListener {
+            pulse.cancel()
+            if (activeRechargeDialog === dlg) {
+                activeRechargeDialog = null
+            }
+        }
+        activeRechargeDialog = dlg
+        dlg.show()
+        dlg.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.93).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        if (alertedRechargeKeys.add(reqKey)) {
+            triggerRechargeAlertFeedback(driverName, req.priceRs, planLabel)
+        }
+    }
+
+    private fun triggerRechargeAlertFeedback(driverName: String, amountRs: Int, planLabel: String) {
+        runCatching {
+            val pattern = longArrayOf(0L, 220L, 110L, 220L, 110L, 320L)
+            val amplitudes = intArrayOf(0, 220, 0, 255, 0, 255)
+            val vibrator: android.os.Vibrator? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            }
+            if (vibrator?.hasVibrator() == true) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    vibrator.vibrate(android.os.VibrationEffect.createWaveform(pattern, amplitudes, -1))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(pattern, -1)
+                }
+            }
+        }
+        runCatching {
+            VoiceAnnouncer.get(this).announceRechargeRequest(driverName, amountRs, planLabel)
+        }
+    }
+
+    private fun activatePlanFromRequest(req: FirebaseUserRepo.RechargeRequest) {
+        val now = System.currentTimeMillis()
+        val matchedUser = users.firstOrNull { it.email.equals(req.email, ignoreCase = true) }
+        val start = now
+        val base = if (matchedUser != null && matchedUser.renewalAt > now) matchedUser.renewalAt else start
+        val expiry = ProPlans.expiryFrom(base, req.planDays)
+        val planLabel = req.planLabel.ifBlank { "${req.planDays} Days" }
+        beginLoad()
+        authed(onError = { endLoad() }) { token ->
+            val adminEmail = AuthSession.email(this)
+            val subErr = FirebaseUserRepo.setSubscription(token, adminEmail, req.email, start, expiry)
+            val reqErr = if (subErr == null) {
+                FirebaseUserRepo.resolveRechargeRequest(token, adminEmail, req.id, "APPROVED")
+            } else null
+            runUi {
+                endLoad()
+                if (subErr != null) {
+                    toast(subErr)
+                } else if (reqErr != null) {
+                    toast("Plan activated, but request status update failed: $reqErr")
+                } else {
+                    toast("✅ $planLabel (₹${req.priceRs}) activated for ${req.username.ifBlank { req.email }}")
+                }
+                pendingRechargeRequests = pendingRechargeRequests.filterNot { it.id == req.id }
+                refreshAll()
+            }
+        }
+    }
+
+    private fun rejectRechargeRequest(req: FirebaseUserRepo.RechargeRequest) {
+        beginLoad()
+        authed(onError = { endLoad() }) { token ->
+            val err = FirebaseUserRepo.resolveRechargeRequest(token, AuthSession.email(this), req.id, "REJECTED")
+            runUi {
+                endLoad()
+                if (err != null) {
+                    toast(err)
+                } else {
+                    toast("Request rejected for ${req.username.ifBlank { req.email }}")
+                }
+                pendingRechargeRequests = pendingRechargeRequests.filterNot { it.id == req.id }
+                maybeShowNextRechargePopup()
+            }
+        }
     }
 
     private fun refreshUsers() {
@@ -340,6 +586,7 @@ class SuperAdminActivity : AppCompatActivity() {
                     usersLoadedAt = System.currentTimeMillis()
                     renderUserFilterChips()
                     renderEverything()
+                    maybeShowNextRechargePopup()
                 }.onFailure { toast("Could not load users: ${it.message}") }
             }
         }
@@ -514,10 +761,16 @@ class SuperAdminActivity : AppCompatActivity() {
     private fun renderRecent(s: DashboardSnapshot, now: Long) {
         val resolver = AdminAnalytics.nameResolver(users)
         val rows = s.recentBookings.mapIndexed { i, r ->
+            val route = listOf(r.pickupAddr.trim(), r.dropAddr.trim()).filter { it.isNotEmpty() }.joinToString(" → ")
+            val sub = buildString {
+                append(resolver(r.driverEmail))
+                if (r.bookedAt > 0L) append(" · ").append(AdminFormat.time(r.bookedAt))
+                if (route.isNotEmpty()) append("\n").append(route)
+            }
             AdminRowModel(
                 key = "$i-${r.bookedAt}", rank = "🚖",
                 title = "${AdminFormat.money(r.fare)} · ${AdminAnalytics.canonicalApp(r.app)}",
-                subtitle = resolver(r.driverEmail) + if (r.bookedAt > 0L) " · ${AdminFormat.time(r.bookedAt)}" else "",
+                subtitle = sub,
                 value = if (r.bookedAt > 0L) AdminFormat.dayLabel(AdminTime.dayStart(r.bookedAt), now).substringBefore(',') else "—",
                 valueColor = color(R.color.adm_text_dim)
             )
@@ -533,11 +786,10 @@ class SuperAdminActivity : AppCompatActivity() {
     // ════════════════════════════════════════════════════════
     private fun renderUserFilterChips() {
         val now = System.currentTimeMillis()
-        val counts = users.groupingBy { it.state(now) }.eachCount()
         b.adminUserFilterGroup.removeAllViews()
         UserFilter.values().forEach { filter ->
             val n = if (filter == UserFilter.ALL) users.size
-            else counts.filter { (state, _) -> filter.matches(state) }.values.sum()
+            else users.count { filter.matches(it, now) }
             b.adminUserFilterGroup.addView(filterChip("${filter.label} · $n", filter == userFilter) {
                 userFilter = filter
                 renderUserFilterChips()
@@ -552,7 +804,7 @@ class SuperAdminActivity : AppCompatActivity() {
         val query = b.adminUserSearch.text?.toString().orEmpty().trim()
         val digits = query.filter(Char::isDigit)
         val filtered = users.filter { user ->
-            userFilter.matches(user.state(now)) && (query.isBlank() ||
+            userFilter.matches(user, now) && (query.isBlank() ||
                 user.username.contains(query, true) || user.email.contains(query, true) ||
                 user.mobile.contains(query, true) || user.vehicleNo.contains(query, true) ||
                 (digits.isNotBlank() && user.mobile.filter(Char::isDigit).contains(digits)))
@@ -586,34 +838,83 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     private fun confirmSendMandatoryUpdate(user: RegisteredUser) {
-        val latestVer = appVersionLabel().removePrefix("v")
+        val adminLocalVer = appVersionLabel().removePrefix("v").removePrefix("V")
         val currentVer = user.appVersion.trim().ifBlank { "unknown" }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Send Mandatory Update")
-            .setMessage("Send a mandatory update popup to ${user.username.ifBlank { user.email }} (current: $currentVer) to install v$latestVer?")
-            .setPositiveButton("Send Update") { _, _ ->
-                b.adminLoading.visibility = View.VISIBLE
-                FirebaseUserRepo.freshIdToken { token ->
-                    if (token.isNullOrBlank()) {
-                        runUi { b.adminLoading.visibility = View.INVISIBLE; toast("Session expired.") }
-                        return@freshIdToken
-                    }
-                    io.execute {
-                        val err = FirebaseUserRepo.sendMandatoryUpdate(token, AuthSession.email(this), user.email, latestVer)
-                        runUi {
-                            b.adminLoading.visibility = View.INVISIBLE
-                            if (err == null) {
-                                toast("Mandatory update sent to ${user.username.ifBlank { user.email }}")
-                                refreshUsers()
-                            } else {
-                                toast(err)
+        b.adminLoading.visibility = View.VISIBLE
+        com.vasant.cab.update.AppUpdater.checkLatest(this) { updRes ->
+            if (isFinishing || isDestroyed) return@checkLatest
+            b.adminLoading.visibility = View.INVISIBLE
+            val remoteVer = updRes.getOrNull()?.versionName?.trim().orEmpty()
+            val targetVer = when {
+                remoteVer.isNotBlank() && com.vasant.cab.update.AppUpdater.isNewerVersion(remoteVer, adminLocalVer) -> remoteVer
+                remoteVer.isNotBlank() -> remoteVer
+                else -> adminLocalVer
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Send Mandatory Update")
+                .setMessage(
+                    "Push a mandatory unskippable update popup directly to ${user.username.ifBlank { user.email }} " +
+                        "(current: $currentVer) to install Ver. $targetVer?"
+                )
+                .setPositiveButton("Push Update") { _, _ ->
+                    b.adminLoading.visibility = View.VISIBLE
+                    FirebaseUserRepo.freshIdToken { token ->
+                        if (token.isNullOrBlank()) {
+                            runUi { b.adminLoading.visibility = View.INVISIBLE; toast("Session expired.") }
+                            return@freshIdToken
+                        }
+                        io.execute {
+                            val err = FirebaseUserRepo.sendMandatoryUpdate(token, AuthSession.email(this), user.email, targetVer)
+                            runUi {
+                                b.adminLoading.visibility = View.INVISIBLE
+                                if (err == null) {
+                                    toast("Mandatory update pushed to ${user.username.ifBlank { user.email }}")
+                                    refreshUsers()
+                                } else {
+                                    toast(err)
+                                }
                             }
                         }
                     }
                 }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private fun pushMandatoryUpdateNow() {
+        val adminLocalVer = appVersionLabel().removePrefix("v").removePrefix("V")
+        beginLoad()
+        com.vasant.cab.update.AppUpdater.checkLatest(this) { updRes ->
+            if (isFinishing || isDestroyed) return@checkLatest
+            endLoad()
+            val remoteVer = updRes.getOrNull()?.versionName?.trim().orEmpty()
+            val targetVer = when {
+                remoteVer.isNotBlank() && com.vasant.cab.update.AppUpdater.isNewerVersion(remoteVer, adminLocalVer) -> remoteVer
+                remoteVer.isNotBlank() -> remoteVer
+                else -> adminLocalVer
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            val customMsg = b.adminMessageInput.text?.toString().orEmpty().trim()
+                .ifBlank { "Mandatory update Ver. $targetVer is required. Install now to continue using Ride Helper." }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Push Mandatory Update?")
+                .setMessage(
+                    "All drivers below Ver. $targetVer will immediately receive an unskippable mandatory update popup " +
+                        "that stays on screen until they install the update."
+                )
+                .setPositiveButton("Push Now") { _, _ ->
+                    beginLoad()
+                    publishAnnouncementMessage(
+                        active = true,
+                        message = customMsg,
+                        alert = true,
+                        mandatory = true,
+                        minVer = targetVer
+                    )
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
     }
 
     private fun showManageSheet(user: RegisteredUser) {
@@ -746,9 +1047,10 @@ class SuperAdminActivity : AppCompatActivity() {
 
         f.formTitle.text = if (isNew) "Add driver" else "Edit driver"
         f.formSubtitle.text = if (isNew) "Creates the account and starts a Pro plan right away."
-        else "Update contact details or reset the device lock."
+        else "Update driver contact details (unlimited devices enabled)."
         f.formSave.text = if (isNew) "Create driver" else "Save changes"
         f.formNewUserGroup.visibility = if (isNew) View.VISIBLE else View.GONE
+        f.formResetDevice.visibility = View.GONE
         if (user != null) {
             f.formNameInput.setText(user.username)
             f.formEmailInput.setText(user.email)
@@ -847,7 +1149,8 @@ class SuperAdminActivity : AppCompatActivity() {
         return bookings.filter { bookingPeriod.contains(it.bookedAt, now) }
             .filter {
                 query.isBlank() || resolver(it.driverEmail).contains(query, true) ||
-                    it.driverEmail.contains(query, true) || it.app.contains(query, true)
+                    it.driverEmail.contains(query, true) || it.app.contains(query, true) ||
+                    it.pickupAddr.contains(query, true) || it.dropAddr.contains(query, true)
             }
     }
 
@@ -1212,25 +1515,25 @@ class SuperAdminActivity : AppCompatActivity() {
 
         addPlatformCard("Uber", "U", color(R.color.adm_green), listOf(
             listOf(
-                ms("uberGap", "Retry gap", current.uberGapMs, "15–500 ms"),
-                ms("uberHold", "Tap hold", current.uberHoldMs.toLong(), "10–120 ms"),
+                ms("uberGap", "Retry gap", current.uberGapMs, "10–500 ms"),
+                ms("uberHold", "Tap hold", current.uberHoldMs.toLong(), "8–120 ms"),
                 taps("uberMax", current.uberMaxTaps, "1–30 taps")
             ),
-            listOf(ms("uberBackup", "First backup delay", current.uberBackup1Ms, "10–250 ms"))
+            listOf(ms("uberBackup", "First backup delay", current.uberBackup1Ms, "6–250 ms"))
         ))
         addPlatformCard("Ola", "O", color(R.color.adm_amber), listOf(listOf(
-            ms("olaGap", "Retry gap", current.olaGapMs, "40–600 ms"),
-            ms("olaHold", "Tap hold", current.olaHoldMs.toLong(), "10–120 ms"),
+            ms("olaGap", "Retry gap", current.olaGapMs, "15–600 ms"),
+            ms("olaHold", "Tap hold", current.olaHoldMs.toLong(), "8–120 ms"),
             taps("olaMax", current.olaMaxTaps, "1–20 taps")
         )))
         addPlatformCard("Rapido", "R", color(R.color.adm_purple), listOf(listOf(
-            ms("rapidoGap", "Retry gap", current.rapidoGapMs, "15–500 ms"),
-            ms("rapidoHold", "Tap hold", current.rapidoHoldMs.toLong(), "10–120 ms"),
+            ms("rapidoGap", "Retry gap", current.rapidoGapMs, "10–500 ms"),
+            ms("rapidoHold", "Tap hold", current.rapidoHoldMs.toLong(), "8–120 ms"),
             taps("rapidoMax", current.rapidoMaxTaps, "1–30 taps")
         )))
         addPlatformCard("Bharat Taxi", "B", color(R.color.adm_blue), listOf(listOf(
-            ms("btGap", "Retry gap", current.btGapMs, "40–600 ms"),
-            ms("btHold", "Tap hold", current.btHoldMs.toLong(), "10–120 ms"),
+            ms("btGap", "Retry gap", current.btGapMs, "15–600 ms"),
+            ms("btHold", "Tap hold", current.btHoldMs.toLong(), "8–120 ms"),
             taps("btMax", current.btMaxTaps, "1–20 taps")
         )))
         content.addView(TextView(this).apply {
@@ -1448,6 +1751,7 @@ class SuperAdminActivity : AppCompatActivity() {
     //  App update
     // ════════════════════════════════════════════════════════
     private fun checkAdminAppUpdate(autoPrompt: Boolean) {
+        lastAdminUpdateCheckAtMs = System.currentTimeMillis()
         val current = com.vasant.cab.update.AppUpdater.currentVersionName(this)
         if (!autoPrompt) {
             b.adminCheckUpdateButton.isEnabled = false
@@ -1466,8 +1770,9 @@ class SuperAdminActivity : AppCompatActivity() {
                     b.adminUpdateStatusPill.setTextColor(color(R.color.adm_amber))
                     b.adminUpdateMessage.text = "Update ${info.tagName} is available."
                     b.adminCheckUpdateButton.text = "Download & install (${info.tagName})"
-                    if (!autoPrompt || !com.vasant.cab.update.AppUpdater.isSkipped(this, info.tagName)) {
-                        com.vasant.cab.update.AppUpdater.showUpdateDialog(this, info)
+                    com.vasant.cab.update.AppUpdater.clearSkipped(this)
+                    if (!com.vasant.cab.update.AppUpdater.isMandatoryShowing()) {
+                        com.vasant.cab.update.AppUpdater.showUpdateDialog(this, info, mandatory = true)
                     }
                 } else {
                     b.adminUpdateStatusPill.text = "v$current"
@@ -1510,5 +1815,6 @@ class SuperAdminActivity : AppCompatActivity() {
         private const val MESSAGE_LIMIT = 280
         private val STALE_MS = TimeUnit.MINUTES.toMillis(5)
         private val AUTO_REFRESH_MS = TimeUnit.MINUTES.toMillis(10)
+        private val RECHARGE_POLL_MS = TimeUnit.SECONDS.toMillis(30)
     }
 }

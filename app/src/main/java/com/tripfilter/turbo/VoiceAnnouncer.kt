@@ -16,6 +16,8 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
     @Volatile private var lastAnnouncedAt = 0L
     @Volatile private var lastManualPromptApp = ""
     @Volatile private var lastManualPromptAt = 0L
+    @Volatile private var lastRechargeKey = ""
+    @Volatile private var lastRechargeAt = 0L
 
     init {
         runCatching { tts = TextToSpeech(appContext, this) }
@@ -85,6 +87,24 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
         lastManualPromptApp = key
         lastManualPromptAt = now
         say("$appLabel ride. Tap accept now")
+    }
+
+    /** Announces incoming driver recharge request with driver name and rupee amount for Admin. */
+    fun announceRechargeRequest(driverName: String, amountRs: Int, planLabel: String = "") {
+        if (isOnPhoneCall()) return
+        val cleanName = driverName.trim().replace(Regex("\\s+"), " ").ifBlank { "Driver" }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val key = "${cleanName.lowercase(Locale.ROOT)}:$amountRs"
+        if (key == lastRechargeKey && now - lastRechargeAt < 20_000L) return
+        lastRechargeKey = key
+        lastRechargeAt = now
+        val planPart = planLabel.trim().takeIf { it.isNotEmpty() }?.let { " for $it plan" }.orEmpty()
+        val msg = if (amountRs > 0) {
+            "Payment alert! $cleanName paid $amountRs rupees$planPart"
+        } else {
+            "Payment alert from $cleanName$planPart"
+        }
+        say(msg)
     }
 
     fun say(text: String) {

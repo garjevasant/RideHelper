@@ -44,10 +44,13 @@ open class TripNotificationService : NotificationListenerService() {
             ButtonText.isAccept(it.title?.toString().orEmpty(), keywords)
         } == true
         val combinedText = lines.joinToString(" ")
-        if (!hasAcceptAction && (RideParser.isNonTripPromo(combinedText) ||
-                OutcomeText.hasStrongPostAccept(lines) ||
-                lines.any { OutcomeText.isPostAccept(it) })
-        ) return
+        if (!hasAcceptAction && (OutcomeText.hasStrongPostAccept(lines) || lines.any { OutcomeText.isPostAccept(it) })) {
+            if (TurboRuntime.hasPendingAcceptance(sbn.packageName)) {
+                TripAccessibilityService.confirmFromNotification(this, sbn.packageName)
+            }
+            return
+        }
+        if (!hasAcceptAction && RideParser.isNonTripPromo(combinedText)) return
         val trip = RideParser.parse(lines, keywords)
         if (!TurboRuntime.shouldAccept(
                 sbn.packageName,
@@ -101,7 +104,7 @@ open class TripNotificationService : NotificationListenerService() {
         }
         if (acceptSent) {
             val elapsed = SystemClock.elapsedRealtime() - started
-            RideStore.get(this).recordOffer(
+            val notifRideId = RideStore.get(this).recordOffer(
                 TurboRuntime.appName(sbn.packageName),
                 trip,
                 "TAPPED",
@@ -116,7 +119,10 @@ open class TripNotificationService : NotificationListenerService() {
                 trip.fare,
                 trip.pickupKm,
                 trip.displayedFarePerKm,
-                elapsed
+                elapsed,
+                rideId = notifRideId,
+                pickupAddr = trip.pickupAddr,
+                dropAddr = trip.dropAddr
             )
             TurboForegroundService.refreshEnhanced(this)
         }

@@ -20,6 +20,7 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -173,10 +174,12 @@ class FloatingOverlayController(private val ctx: Context) {
         fare: Double,
         pickupKm: Double,
         tripKm: Double,
-        speedMs: Long
+        speedMs: Long,
+        pickupAddr: String? = null,
+        dropAddr: String? = null
     ) {
         ui.post {
-            showAcceptedPopupInternal(appLabel, fare, pickupKm, tripKm, speedMs)
+            showAcceptedPopupInternal(appLabel, fare, pickupKm, tripKm, speedMs, pickupAddr, dropAddr)
         }
     }
 
@@ -185,28 +188,34 @@ class FloatingOverlayController(private val ctx: Context) {
         fare: Double,
         pickupKm: Double,
         tripKm: Double,
-        speedMs: Long
+        speedMs: Long,
+        pickupAddr: String? = null,
+        dropAddr: String? = null
     ) {
         val manager = wm ?: return
         dismissPopupInternal()
 
         val card = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(16f), px(14f), px(16f), px(14f))
-            elevation = px(12f).toFloat()
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(14f), px(12f), px(14f), px(12f))
+            elevation = px(14f).toFloat()
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = px(20f).toFloat()
-                setColor(0xF50B2419.toInt())
+                cornerRadius = px(18f).toFloat()
+                setColor(0xFA0B2419.toInt())
                 setStroke(px(2f), 0xFF22C55E.toInt())
             }
         }
 
-        val badgeSize = px(44f)
+        val topRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val badgeSize = px(40f)
         val badge = TextView(ctx).apply {
             text = "✓"
-            textSize = 20f
+            textSize = 18f
             setTextColor(0xFFFFFFFF.toInt())
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -215,11 +224,11 @@ class FloatingOverlayController(private val ctx: Context) {
                 setColor(0xFF16A34A.toInt())
             }
         }
-        card.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
-            marginEnd = px(14f)
+        topRow.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
+            marginEnd = px(12f)
         })
 
-        val col = LinearLayout(ctx).apply {
+        val headerCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
         }
         val tag = TextView(ctx).apply {
@@ -231,37 +240,100 @@ class FloatingOverlayController(private val ctx: Context) {
         }
         val headline = TextView(ctx).apply {
             text = if (fare > 0.0) "Trip Accepted! ₹${fare.toInt()}" else "Trip Accepted!"
-            textSize = 18f
+            textSize = 19f
             setTextColor(0xFFFFFFFF.toInt())
             typeface = Typeface.DEFAULT_BOLD
+        }
+        headerCol.addView(tag)
+        headerCol.addView(headline)
+        topRow.addView(headerCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val closeBtnSize = px(34f)
+        val closeBtn = TextView(ctx).apply {
+            text = "✕"
+            textSize = 15f
+            setTextColor(0xFFFFFFFF.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            contentDescription = "Close popup"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x33FFFFFF)
+                setStroke(px(1f), 0x55FFFFFF)
+            }
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                dismissPopupAnimated()
+            }
+        }
+        topRow.addView(closeBtn, LinearLayout.LayoutParams(closeBtnSize, closeBtnSize).apply {
+            marginStart = px(8f)
+        })
+        card.addView(topRow)
+
+        val cleanPickup = pickupAddr?.trim().orEmpty()
+        val cleanDrop = dropAddr?.trim().orEmpty()
+        val routeBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(10f), px(8f), px(10f), px(8f))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = px(12f).toFloat()
+                setColor(0x80103322.toInt())
+                setStroke(px(1f), 0x4022C55E)
+            }
+        }
+        val pickupLine = TextView(ctx).apply {
+            text = "🟢 Pickup: ${cleanPickup.ifEmpty { "Pickup location" }}"
+            textSize = 12.5f
+            setTextColor(0xFFF8FAFC.toInt())
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val dropLine = TextView(ctx).apply {
+            text = "🔴 Drop: ${cleanDrop.ifEmpty { "Drop location" }}"
+            textSize = 12.5f
+            setTextColor(0xFFE2E8F0.toInt())
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        routeBox.addView(pickupLine)
+        routeBox.addView(dropLine, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = px(4f) })
+        card.addView(routeBox, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = px(10f) })
+
+        val bottomRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val parts = ArrayList<String>(3)
         if (pickupKm >= 0.0) parts.add("${String.format(Locale.US, "%.1f", pickupKm)} km pickup")
         if (tripKm > 0.0) parts.add("${String.format(Locale.US, "%.1f", tripKm)} km trip")
-        if (speedMs > 0L) parts.add("${speedMs}ms")
-        val subText = parts.joinToString(" · ").ifEmpty { "Confirmed on screen · Saved to Rides" }
+        if (speedMs > 0L) parts.add("⚡ ${speedMs}ms")
         val sub = TextView(ctx).apply {
-            text = subText
-            textSize = 12f
+            text = parts.joinToString(" · ").ifEmpty { "Confirmed · Saved to Rides" }
+            textSize = 11.5f
             setTextColor(0xFFCBD5E1.toInt())
         }
-        col.addView(tag)
-        col.addView(headline)
-        col.addView(sub)
-        card.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-
-        val closeHint = TextView(ctx).apply {
-            text = "✕"
-            textSize = 14f
-            setTextColor(0xFF94A3B8.toInt())
-            setPadding(px(8f), px(4f), px(2f), px(4f))
+        val dragHint = TextView(ctx).apply {
+            text = "⠿ Move"
+            textSize = 10.5f
+            setTextColor(0xFF86EFAC.toInt())
         }
-        card.addView(closeHint)
-
-        card.setOnClickListener { dismissPopupAnimated() }
+        bottomRow.addView(sub, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bottomRow.addView(dragHint)
+        card.addView(bottomRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = px(8f) })
 
         val dm = screenMetrics()
-        val maxWidth = minOf(dm.widthPixels - px(28f), px(420f))
+        val maxWidth = minOf(dm.widthPixels - px(24f), px(420f))
         val params = WindowManager.LayoutParams(
             maxWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -270,23 +342,62 @@ class FloatingOverlayController(private val ctx: Context) {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.TOP or Gravity.START
+            x = ((dm.widthPixels - maxWidth) / 2).coerceAtLeast(0)
             y = px(56f)
         }
 
-        val ok = runCatching {
+        val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+        var dragging = false
+        card.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    dragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (!dragging && hypot(dx.toDouble(), dy.toDouble()) > slop) {
+                        dragging = true
+                    }
+                    if (dragging) {
+                        val metrics = screenMetrics()
+                        val w = v.width.takeIf { it > 0 } ?: maxWidth
+                        val h = v.height.takeIf { it > 0 } ?: px(170f)
+                        val maxX = max(0, metrics.widthPixels - w)
+                        val minY = px(20f)
+                        val maxY = max(minY, metrics.heightPixels - h - px(20f))
+                        params.x = (startX + dx).roundToInt().coerceIn(0, maxX)
+                        params.y = (startY + dy).roundToInt().coerceIn(minY, maxY)
+                        runCatching { wm?.updateViewLayout(v, params) }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+
+        runCatching {
             manager.addView(card, params)
             popupView = card
-            card.alpha = 0f
-            card.translationY = -px(28f).toFloat()
-            card.animate().alpha(1f).translationY(0f).setDuration(240L).start()
-            true
-        }.getOrDefault(false)
-
-        if (ok) {
-            val r = Runnable { dismissPopupAnimated() }
-            dismissPopupRunnable = r
-            ui.postDelayed(r, 4500L)
+            if (Helper.animDisabledWanted()) {
+                card.alpha = 1f
+                card.translationY = 0f
+            } else {
+                card.alpha = 0f
+                card.translationY = -px(28f).toFloat()
+                card.animate().alpha(1f).translationY(0f).setDuration(240L).start()
+            }
         }
     }
 
@@ -294,6 +405,10 @@ class FloatingOverlayController(private val ctx: Context) {
         val v = popupView ?: return
         dismissPopupRunnable?.let { ui.removeCallbacks(it) }
         dismissPopupRunnable = null
+        if (Helper.animDisabledWanted()) {
+            dismissPopupInternal()
+            return
+        }
         v.animate().alpha(0f).translationY(-px(24f).toFloat()).setDuration(180L).withEndAction {
             dismissPopupInternal()
         }.start()
@@ -393,7 +508,7 @@ class FloatingOverlayController(private val ctx: Context) {
         added = false
         gx0 = 0; gy0 = 0; gx1 = 0; gy1 = 0
         anim?.cancel()
-        runCatching { dotView?.let { wm?.removeView(it) } }
+        runCatching { dotView?.let { wm?.removeViewImmediate(it) } }
     }
 
     private fun markBounds() {
@@ -430,7 +545,7 @@ class FloatingOverlayController(private val ctx: Context) {
             }
         }
         runCatching {
-            if (latch.await(80L, TimeUnit.MILLISECONDS)) Thread.sleep(32L)
+            latch.await(12L, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -442,6 +557,16 @@ class FloatingOverlayController(private val ctx: Context) {
         val targetX = if (toRight) dm.widthPixels - size else 0
         params.y = clampY(params.y, dm, size)
         anim?.cancel()
+        if (Helper.animDisabledWanted()) {
+            params.x = targetX
+            if (added && dotView != null) {
+                runCatching { wm?.updateViewLayout(dotView, params) }
+                markBounds()
+            }
+            sp.edit().putBoolean("dot_right", toRight)
+                .putFloat("dot_y_frac", params.y.toFloat() / max(1, dm.heightPixels)).apply()
+            return
+        }
         anim = ValueAnimator.ofInt(params.x, targetX).apply {
             duration = 180L
             addUpdateListener { va ->
@@ -678,6 +803,8 @@ class FloatingOverlayController(private val ctx: Context) {
             current?.refresh()
         }
 
+        fun isAppVisible(): Boolean = appVisible
+
         fun refreshNow() {
             current?.refresh()
         }
@@ -696,9 +823,11 @@ class FloatingOverlayController(private val ctx: Context) {
             fare: Double,
             pickupKm: Double,
             tripKm: Double,
-            speedMs: Long
+            speedMs: Long,
+            pickupAddr: String? = null,
+            dropAddr: String? = null
         ) {
-            current?.showAcceptedPopup(appLabel, fare, pickupKm, tripKm, speedMs)
+            current?.showAcceptedPopup(appLabel, fare, pickupKm, tripKm, speedMs, pickupAddr, dropAddr)
         }
 
         fun clearForTap(x: Int, y: Int) {
@@ -708,7 +837,7 @@ class FloatingOverlayController(private val ctx: Context) {
         fun noteCardSeen() {
             cardHideUntil = SystemClock.uptimeMillis() + 2500L
             current?.let { ctrl ->
-                ctrl.refresh()
+                ctrl.ui.postAtFrontOfQueue { ctrl.update() }
                 ctrl.ui.postDelayed({ ctrl.update() }, 2600L)
             }
         }

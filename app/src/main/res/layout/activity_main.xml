@@ -33,24 +33,53 @@
             android:src="@drawable/header_brand" />
     </LinearLayout>
 
-    <!-- VALID TILL TEXT BETWEEN HEADER AND WELCOME (NO BG/BORDER) -->
-    <TextView
-        android:id="@+id/headerValidTillText"
+    <!-- VALID TILL TEXT & RECHARGE CTA BETWEEN HEADER AND WELCOME -->
+    <LinearLayout
+        android:id="@+id/headerValidityRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="end"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:paddingStart="18dp"
-        android:paddingTop="5dp"
-        android:paddingEnd="18dp"
-        android:paddingBottom="0dp"
-        android:shadowColor="#B3FFD21C"
-        android:shadowDx="0"
-        android:shadowDy="0"
-        android:shadowRadius="8"
-        android:textColor="#FFD21C"
-        android:textSize="11.5sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        android:paddingTop="6dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="2dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/headerValidTillText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="start|center_vertical"
+            android:maxLines="1"
+            android:shadowColor="#B3FFD21C"
+            android:shadowDx="0"
+            android:shadowDy="0"
+            android:shadowRadius="8"
+            android:textColor="#FFD21C"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/headerRechargeButton"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_recharge_pill_btn"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingHorizontal="12dp"
+            android:text="@string/btn_recharge"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
+            android:textStyle="bold"
+            app:backgroundTint="@null" />
+    </LinearLayout>
 
     <!-- SECTION 2: DISTINCT DARK PURPLE WELCOME CARD -->
     <LinearLayout
@@ -233,7 +262,7 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="14dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
@@ -241,8 +270,8 @@
                             style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:layout_marginEnd="10dp"
                             android:hint="@string/enter_min_fare_hint"
                             android:textColorHint="#CBD5E1"
                             app:boxBackgroundColor="#280B132B"
@@ -258,8 +287,36 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:inputType="number"
+                                android:maxLines="1"
                                 android:textColor="#FFFFFF"
-                                android:textSize="16sp"
+                                android:textSize="15.5sp"
+                                android:textStyle="bold" />
+                        </com.google.android.material.textfield.TextInputLayout>
+
+                        <com.google.android.material.textfield.TextInputLayout
+                            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:hint="@string/enter_max_fare_hint"
+                            android:textColorHint="#CBD5E1"
+                            app:boxBackgroundColor="#280B132B"
+                            app:boxCornerRadiusBottomEnd="16dp"
+                            app:boxCornerRadiusBottomStart="16dp"
+                            app:boxCornerRadiusTopEnd="16dp"
+                            app:boxCornerRadiusTopStart="16dp"
+                            app:boxStrokeColor="#38BDF8"
+                            app:hintTextColor="#38BDF8">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/dashboardMaxFare"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:inputType="number"
+                                android:maxLines="1"
+                                android:textColor="#FFFFFF"
+                                android:textSize="15.5sp"
                                 android:textStyle="bold" />
                         </com.google.android.material.textfield.TextInputLayout>
 
@@ -267,7 +324,7 @@
                             android:id="@+id/setMinFareButton"
                             android:layout_width="wrap_content"
                             android:layout_height="54dp"
-                            android:minWidth="96dp"
+                            android:minWidth="84dp"
                             android:background="@drawable/bg_clay_btn_cyan"
                             android:maxLines="1"
                             android:paddingHorizontal="14dp"
@@ -282,6 +339,14 @@
                             app:autoSizeTextType="uniform"
                             app:backgroundTint="@null" />
                     </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/max_fare_helper"
+                        android:textColor="#94A3B8"
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <!-- Ride Helper ON / OFF Clay Button Card -->
@@ -451,6 +516,12 @@
                     android:orientation="vertical"
                     android:padding="14dp"
                     android:visibility="gone">
+                    <ImageView
+                        android:id="@+id/announcementCardIcon"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:contentDescription="@string/announcement_alert_icon"
+                        android:src="@drawable/ic_color_warning" />
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1143,6 +1214,135 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- RIDE HELPER TRIGGER ENGINE STATUS (ALWAYS VISIBLE) -->
+                <LinearLayout
+                    android:id="@+id/triggerEngineStatusCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_clay_fare"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:contentDescription="Trigger engine status"
+                            android:src="@drawable/ic_color_bolt" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:text="Ride Helper Trigger Engine"
+                            android:textColor="#FFFFFF"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/triggerEnginePill"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_clay_pill"
+                            android:paddingStart="10dp"
+                            android:paddingTop="4dp"
+                            android:paddingEnd="10dp"
+                            android:paddingBottom="4dp"
+                            android:text="CHECKING"
+                            android:textColor="#FACC15"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/triggerEngineDetailText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_hero_msg"
+                        android:padding="10dp"
+                        android:text="Checking trigger engine connection…"
+                        android:textColor="#E2E8F0"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/oemSecurityAlertBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_clay_amber"
+                        android:orientation="vertical"
+                        android:padding="12dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/oemSecurityAlertTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="#FEF08A"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/oemSecurityAlertDesc"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textColor="#FDE68A"
+                            android:textSize="12sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/oemSecurityOpenDevButton"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_clay_btn_gold"
+                                android:maxLines="1"
+                                android:paddingHorizontal="10dp"
+                                android:text="@string/oem_sec_open_dev_btn"
+                                android:textAllCaps="false"
+                                android:textColor="#111827"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                app:autoSizeMaxTextSize="12sp"
+                                app:autoSizeMinTextSize="9.5sp"
+                                app:autoSizeStepGranularity="1sp"
+                                app:autoSizeTextType="uniform"
+                                app:backgroundTint="@null" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/oemSecurityRetryButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="40dp"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/bg_clay_pill"
+                                android:minWidth="0dp"
+                                android:paddingHorizontal="14dp"
+                                android:text="@string/oem_sec_retry_btn"
+                                android:textAllCaps="false"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                android:visibility="gone"
+                                app:backgroundTint="@null" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
                 <!-- REAL-TOUCH HELPER CLAY CARD -->
                 <LinearLayout
                     android:id="@+id/helperSetupCard"
@@ -1342,7 +1542,6 @@
                             android:layout_width="0dp"
                             android:layout_height="46dp"
                             android:layout_weight="1"
-                            android:layout_marginEnd="6dp"
                             android:background="@drawable/bg_clay_btn_blue"
                             android:maxLines="1"
                             android:paddingHorizontal="6dp"
@@ -1369,6 +1568,7 @@
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textStyle="bold"
+                            android:visibility="gone"
                             app:autoSizeMaxTextSize="14sp"
                             app:autoSizeMinTextSize="10sp"
                             app:autoSizeStepGranularity="1sp"
@@ -1524,7 +1724,8 @@
                         android:layout_marginTop="6dp"
                         android:text="Reset device lock (allow login on new phone)"
                         android:textColor="#DDD6FE"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/adminUserStatusText"
@@ -1928,19 +2129,6 @@
                             android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/logoutButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginTop="10dp"
-                        android:background="@drawable/bg_clay_btn_coral"
-                        android:text="@string/btn_sign_out"
-                        android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        app:backgroundTint="@null" />
 
                     <TextView
                         android:layout_width="wrap_content"

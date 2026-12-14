@@ -68,6 +68,9 @@
     <string name="todays_revenue">आजची कमाई</string>
     <string name="this_week">हा आठवडा</string>
     <string name="this_month">हा महिना</string>
+    <string name="yesterday_label">काल</string>
+    <string name="last_7_days_label">मागील ७ दिवस</string>
+    <string name="all_time_total">एकूण कमाई</string>
     <string name="view_in_map">नकाशात पहा</string>
 
     <!-- Settings -->

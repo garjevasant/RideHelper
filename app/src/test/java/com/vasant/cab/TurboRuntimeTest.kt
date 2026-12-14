@@ -980,4 +980,185 @@ class TurboRuntimeTest {
         assertFalse(vcf.contains("Ramesh Dup"))
         assertFalse(vcf.contains("No Phone"))
     }
+
+    @Test
+    fun admin7DayRetentionAndAllTimeArchivedTotalsCombineCleanly() {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(2026, 11, 14, 10, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val now = cal.timeInMillis
+        val expectedCutoff = AdminTime.addDays(AdminTime.dayStart(now), -6)
+        assertEquals(expectedCutoff, AdminTime.retentionCutoff7d(now))
+
+        val users = listOf(
+            RegisteredUser(
+                email = "ram@gmail.com",
+                username = "Ram",
+                mobile = "9876543210",
+                archivedRides = 40L,
+                archivedEarnings = 12000.0
+            ),
+            RegisteredUser(
+                email = "shyam@gmail.com",
+                username = "Shyam",
+                mobile = "9876543211",
+                archivedRides = 10L,
+                archivedEarnings = 2500.0
+            )
+        )
+        val recentBookings = listOf(
+            Booking(id = "b1", driverEmail = "ram@gmail.com", app = "Ola", fare = 300.0, bookedAt = now - 60_000L),
+            Booking(id = "b2", driverEmail = "shyam@gmail.com", app = "Uber", fare = 500.0, bookedAt = now - 120_000L)
+        )
+        val resolver = AdminAnalytics.nameResolver(users)
+
+        val allTimeRanked = AdminAnalytics.driverTotalsWithArchived(users, recentBookings, Period.ALL, now, resolver)
+        assertEquals(2, allTimeRanked.size)
+        assertEquals("ram@gmail.com", allTimeRanked[0].email)
+        assertEquals(41, allTimeRanked[0].rides)
+        assertEquals(12300.0, allTimeRanked[0].total, 0.01)
+        assertEquals(11, allTimeRanked[1].rides)
+        assertEquals(3000.0, allTimeRanked[1].total, 0.01)
+
+        val perDriverMap = AdminAnalytics.driverAllTimeMap(users, recentBookings)
+        assertEquals(41, perDriverMap["ram@gmail.com"]?.rides)
+        assertEquals(12300.0, perDriverMap["ram@gmail.com"]?.total ?: 0.0, 0.01)
+
+        val dash = AdminAnalytics.build(users, recentBookings, now)
+        assertEquals(52L, dash.allTimeRides)
+        assertEquals(15300.0, dash.allTimeRevenue, 0.01)
+
+        assertFalse(AdminBookingsHelper.VISIBLE_7D_DATE_FILTERS.contains(BookingDateFilter.ALL))
+        assertFalse(AdminBookingsHelper.VISIBLE_7D_DATE_FILTERS.contains(BookingDateFilter.MONTH))
+        assertTrue(AdminBookingsHelper.VISIBLE_7D_DATE_FILTERS.contains(BookingDateFilter.WEEK))
+    }
+
+    @Test
+    fun tripForegroundSafetyAndParentDescPreserveValidOffers() {
+        // Stale background/notification lastForegroundPkg must not block taps when live active window is valid.
+        assertTrue(
+            TripAccessibilityService.isSafeForegroundForTap(
+                activePkg = TurboRuntime.UBER,
+                fallbackLastFg = "com.android.settings",
+                expectedPkg = TurboRuntime.UBER,
+                ownPkg = "com.vasant.ridehelper",
+                requireSameForeground = true
+            )
+        )
+        // Overlay offer over Google Maps must still allow taps when requireSameForeground = false.
+        assertTrue(
+            TripAccessibilityService.isSafeForegroundForTap(
+                activePkg = "com.google.android.apps.maps",
+                fallbackLastFg = "com.vasant.ridehelper",
+                expectedPkg = TurboRuntime.RAPIDO,
+                ownPkg = "com.vasant.ridehelper",
+                requireSameForeground = false
+            )
+        )
+        // Live Settings, own app, or UPI app must still block taps.
+        assertFalse(
+            TripAccessibilityService.isSafeForegroundForTap(
+                activePkg = "com.android.settings",
+                fallbackLastFg = TurboRuntime.OLA,
+                expectedPkg = TurboRuntime.OLA,
+                ownPkg = "com.vasant.ridehelper",
+                requireSameForeground = false
+            )
+        )
+        assertFalse(
+            TripAccessibilityService.isSafeForegroundForTap(
+                activePkg = "com.google.android.apps.nbu.paisa.user",
+                fallbackLastFg = TurboRuntime.OLA,
+                expectedPkg = TurboRuntime.OLA,
+                ownPkg = "com.vasant.ridehelper",
+                requireSameForeground = false
+            )
+        )
+
+        // Parent contentDescription carrying fare/details must NOT be dropped just because one child has distance.
+        assertFalse(
+            TripAccessibilityService.shouldSkipParentDescription(
+                parentDesc = "₹245 · 1.5 km · Indiranagar",
+                childTexts = listOf("1.5 km")
+            )
+        )
+        // Full TalkBack wrapper repeating children text IS safely deduplicated.
+        assertTrue(
+            TripAccessibilityService.shouldSkipParentDescription(
+                parentDesc = "₹260 · 2.1 km · Match",
+                childTexts = listOf("₹260", "2.1 km", "Match")
+            )
+        )
+    }
+
+    @Test
+    fun upiUsageTransitionPausesSmoothlyAndResumesOnExit() {
+        val gpay = "com.google.android.apps.nbu.paisa.user"
+        assertTrue(TripAccessibilityService.isSensitivePaymentOrBankingApp(gpay))
+        assertFalse(TripAccessibilityService.isSensitivePaymentOrBankingApp("com.google.android.inputmethod.latin"))
+        assertFalse(TripAccessibilityService.isSensitivePaymentOrBankingApp(TurboRuntime.UBER))
+
+        // 1. Entering GPay marks UPI foreground active
+        val enter = TurboForegroundService.stepUpiUsageEvent(
+            pkg = gpay,
+            eventTs = 10_000L,
+            isForegroundEv = true,
+            isBackgroundEv = false,
+            isStoppedEv = false,
+            latestPkg = TurboRuntime.UBER,
+            latestTs = 9_000L,
+            activeUpiPkg = "",
+            newestSensitiveTs = 0L,
+            upiClosedAfterSeen = false
+        )
+        assertEquals(gpay, enter.latestPkg)
+        assertFalse(enter.upiClosedAfterSeen)
+
+        // 2. Brief internal GPay activity pause (<250ms) does not flicker/resume prematurely
+        val innerPause = TurboForegroundService.stepUpiUsageEvent(
+            pkg = gpay,
+            eventTs = 10_100L,
+            isForegroundEv = false,
+            isBackgroundEv = true,
+            isStoppedEv = false,
+            latestPkg = enter.latestPkg,
+            latestTs = enter.latestTs,
+            activeUpiPkg = enter.activeUpiPkg,
+            newestSensitiveTs = enter.newestSensitiveTs,
+            upiClosedAfterSeen = enter.upiClosedAfterSeen
+        )
+        assertFalse(innerPause.upiClosedAfterSeen)
+
+        // 3. Returning to Uber (or stopping GPay) marks UPI closed immediately
+        val backToUber = TurboForegroundService.stepUpiUsageEvent(
+            pkg = TurboRuntime.UBER,
+            eventTs = 10_500L,
+            isForegroundEv = true,
+            isBackgroundEv = false,
+            isStoppedEv = false,
+            latestPkg = innerPause.latestPkg,
+            latestTs = innerPause.latestTs,
+            activeUpiPkg = innerPause.activeUpiPkg,
+            newestSensitiveTs = innerPause.newestSensitiveTs,
+            upiClosedAfterSeen = innerPause.upiClosedAfterSeen
+        )
+        assertTrue(backToUber.upiClosedAfterSeen)
+        assertEquals(TurboRuntime.UBER, backToUber.latestPkg)
+
+        // 4. Stopping UPI directly (even without next foreground event) also triggers immediate resume
+        val stoppedUpi = TurboForegroundService.stepUpiUsageEvent(
+            pkg = gpay,
+            eventTs = 10_400L,
+            isForegroundEv = false,
+            isBackgroundEv = true,
+            isStoppedEv = true,
+            latestPkg = enter.latestPkg,
+            latestTs = enter.latestTs,
+            activeUpiPkg = enter.activeUpiPkg,
+            newestSensitiveTs = enter.newestSensitiveTs,
+            upiClosedAfterSeen = enter.upiClosedAfterSeen
+        )
+        assertTrue(stoppedUpi.upiClosedAfterSeen)
+    }
 }

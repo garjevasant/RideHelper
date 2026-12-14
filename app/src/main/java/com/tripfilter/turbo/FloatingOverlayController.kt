@@ -855,5 +855,15 @@ class FloatingOverlayController(private val ctx: Context) {
             activeRide = active
             current?.refresh()
         }
+
+        /** Immediately hides all floating overlay windows without waiting for asynchronous service unbind. */
+        fun pauseForUpi() {
+            current?.let { ctrl ->
+                ctrl.ui.postAtFrontOfQueue {
+                    ctrl.dismissPopupInternal()
+                    ctrl.removeViewInternal()
+                }
+            }
+        }
     }
 }

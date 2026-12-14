@@ -68,6 +68,9 @@
     <string name="todays_revenue">आज की कमाई</string>
     <string name="this_week">इस सप्ताह</string>
     <string name="this_month">इस महीने</string>
+    <string name="yesterday_label">कल</string>
+    <string name="last_7_days_label">पिछले 7 दिन</string>
+    <string name="all_time_total">कुल कमाई</string>
     <string name="view_in_map">मैप में देखें</string>
 
     <!-- Settings -->

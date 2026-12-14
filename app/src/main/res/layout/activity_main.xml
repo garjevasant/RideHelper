@@ -620,7 +620,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Today's accepted rides (auto-clears daily)"
+                            android:text="Last 7 days rides (older details auto-cleaned)"
                             android:textColor="#A5B4FC"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -855,6 +855,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
+                    android:baselineAligned="false"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -862,12 +863,13 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:background="@drawable/bg_clay_fare"
+                        android:background="@drawable/bg_clay_surface"
                         android:orientation="vertical"
-                        android:padding="18dp">
+                        android:padding="16dp">
 
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/this_week" android:textColor="#BAE6FD" android:textSize="12sp" android:textStyle="bold"/>
-                        <TextView android:id="@+id/revenueWeek" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="₹0" android:textColor="#5CF29B" android:textSize="22sp" android:textStyle="bold"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/yesterday_label" android:textColor="#CBD5E1" android:textSize="12sp" android:textStyle="bold"/>
+                        <TextView android:id="@+id/revenueYesterday" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="₹0" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold"/>
+                        <TextView android:id="@+id/revenueYesterdaySub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="0 rides" android:textColor="#94A3B8" android:textSize="11sp"/>
                     </LinearLayout>
 
                     <LinearLayout
@@ -875,13 +877,36 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_clay_amber"
+                        android:background="@drawable/bg_clay_fare"
                         android:orientation="vertical"
-                        android:padding="18dp">
+                        android:padding="16dp">
 
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/this_month" android:textColor="#FDE68A" android:textSize="12sp" android:textStyle="bold"/>
-                        <TextView android:id="@+id/revenueMonth" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="₹0" android:textColor="#FACC15" android:textSize="22sp" android:textStyle="bold"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/last_7_days_label" android:textColor="#BAE6FD" android:textSize="12sp" android:textStyle="bold"/>
+                        <TextView android:id="@+id/revenueWeek" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="₹0" android:textColor="#5CF29B" android:textSize="22sp" android:textStyle="bold"/>
+                        <TextView android:id="@+id/revenueWeekSub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="0 rides" android:textColor="#A7F3D0" android:textSize="11sp"/>
                     </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_clay_amber"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="18dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/all_time_total" android:textColor="#FDE68A" android:textSize="12sp" android:textStyle="bold"/>
+                        <TextView android:id="@+id/revenueAllTimeSub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="0 total rides" android:textColor="#FEF3C7" android:textSize="12sp"/>
+                    </LinearLayout>
+
+                    <TextView android:id="@+id/revenueMonth" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="₹0" android:textColor="#FACC15" android:textSize="26sp" android:textStyle="bold"/>
                 </LinearLayout>
 
                 <TextView

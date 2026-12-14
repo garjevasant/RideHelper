@@ -34,6 +34,9 @@ object AdminTime {
     /** Whole days from [from] to [to], rounded up (never negative). */
     fun daysBetween(from: Long, to: Long): Int =
         ((to - from + DAY - 1) / DAY).toInt().coerceAtLeast(0)
+
+    /** Start of the 7-day retention window (today + past 6 calendar days). */
+    fun retentionCutoff7d(now: Long): Long = addDays(dayStart(now), -6)
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -176,6 +179,8 @@ data class DashboardSnapshot(
     val todayRides: Int,
     val weekRides: Int,
     val monthRides: Int,
+    val allTimeRevenue: Double = 0.0,
+    val allTimeRides: Long = 0L,
     val incomeGrowthPct: Int,
     val avgPerRide: Double,
     val last7Days: List<DayPoint>,
@@ -229,6 +234,55 @@ object AdminAnalytics {
         .map { (email, rows) -> DriverTotal(email, resolver(email), rows.sumOf { fare(it) }, rows.size) }
         .sortedByDescending { it.total }
 
+    /**
+     * Combines archived all-time totals from `users` with active 7-day `bookings` when [period] is [Period.ALL],
+     * so individual-wise All-Time ride counts & income stay intact even after >7-day booking docs are deleted.
+     */
+    fun driverTotalsWithArchived(
+        users: List<RegisteredUser>,
+        bookings: List<Booking>,
+        period: Period,
+        now: Long,
+        resolver: (String) -> String
+    ): List<DriverTotal> {
+        if (period != Period.ALL) return driverTotals(bookings, period, now, resolver)
+        val combined = LinkedHashMap<String, Pair<Double, Int>>()
+        for (u in users) {
+            val email = AuthValidator.normalizeEmail(u.email)
+            if (email.isBlank()) continue
+            if (u.archivedRides > 0L || u.archivedEarnings > 0.0) {
+                combined[email] = u.archivedEarnings.coerceAtLeast(0.0) to u.archivedRides.coerceAtLeast(0L).toInt()
+            }
+        }
+        for (b in bookings) {
+            val email = AuthValidator.normalizeEmail(b.driverEmail)
+            if (email.isBlank()) continue
+            val prev = combined[email] ?: (0.0 to 0)
+            combined[email] = (prev.first + fare(b)) to (prev.second + 1)
+        }
+        return combined.map { (email, stats) ->
+            DriverTotal(email, resolver(email), stats.first, stats.second)
+        }.sortedWith(compareByDescending<DriverTotal> { it.total }.thenByDescending { it.rides })
+    }
+
+    /** Per-driver All-Time totals map keyed by normalized email for the Admin Drivers tab. */
+    fun driverAllTimeMap(users: List<RegisteredUser>, bookings: List<Booking>): Map<String, DriverTotal> {
+        val recentByEmail = bookings
+            .filter { it.driverEmail.isNotBlank() }
+            .groupBy { AuthValidator.normalizeEmail(it.driverEmail) }
+        val out = LinkedHashMap<String, DriverTotal>(users.size)
+        for (u in users) {
+            val email = AuthValidator.normalizeEmail(u.email)
+            if (email.isBlank()) continue
+            val recent = recentByEmail[email].orEmpty()
+            val totalRides = (u.archivedRides.coerceAtLeast(0L) + recent.size).toInt()
+            val totalIncome = u.archivedEarnings.coerceAtLeast(0.0) + recent.sumOf { fare(it) }
+            val displayName = u.username.trim().ifBlank { email.substringBefore('@') }
+            out[email] = DriverTotal(email, displayName, totalIncome, totalRides)
+        }
+        return out
+    }
+
     fun appMix(bookings: List<Booking>): List<AppSlice> = bookings
         .groupBy { canonicalApp(it.app) }
         .map { (app, rows) -> AppSlice(app, rows.size, rows.sumOf { fare(it) }) }
@@ -259,6 +313,8 @@ object AdminAnalytics {
             else -> 0
         }
         val resolver = nameResolver(users)
+        val allTimeRides = users.sumOf { it.archivedRides.coerceAtLeast(0L) } + bookings.size.toLong()
+        val allTimeRevenue = users.sumOf { it.archivedEarnings.coerceAtLeast(0.0) } + bookings.sumOf { fare(it) }
 
         return DashboardSnapshot(
             totalDrivers = total,
@@ -277,6 +333,8 @@ object AdminAnalytics {
             todayRides = todayRides,
             weekRides = weekRides,
             monthRides = monthRides,
+            allTimeRevenue = allTimeRevenue,
+            allTimeRides = allTimeRides,
             incomeGrowthPct = incomeGrowth,
             avgPerRide = if (weekRides > 0) week / weekRides else 0.0,
             last7Days = dailySeries(bookings, 7, now),
@@ -435,6 +493,12 @@ data class BookingMetrics(
 
 object AdminBookingsHelper {
     val SUPPORTED_PLATFORMS = listOf("Ola", "Uber", "Rapido", "BharatTaxi")
+    val VISIBLE_7D_DATE_FILTERS = listOf(
+        BookingDateFilter.TODAY,
+        BookingDateFilter.YESTERDAY,
+        BookingDateFilter.WEEK,
+        BookingDateFilter.CUSTOM
+    )
 
     fun resolveStatus(booking: Booking): BookingStatus = when {
         booking.bookedAt <= 0L -> BookingStatus.PENDING

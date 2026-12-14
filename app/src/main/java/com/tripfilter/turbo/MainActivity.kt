@@ -2192,7 +2192,7 @@ class MainActivity : AppCompatActivity() {
         val lastRestoreAt = syncMeta.getLong("last_cloud_restore_at", 0L)
         val now = System.currentTimeMillis()
         val localEmpty = RideStore.get(this).list(limit = 1).isEmpty()
-        if (!localEmpty && now - lastRestoreAt < TimeUnit.HOURS.toMillis(6)) return
+        if (!localEmpty && now - lastRestoreAt < TimeUnit.HOURS.toMillis(24)) return
         if (localEmpty) {
             SkeletonPulse.setVisible(b.ridesSkeleton, true)
             SkeletonPulse.setVisible(b.revenueSkeleton, true)
@@ -2283,8 +2283,12 @@ class MainActivity : AppCompatActivity() {
         val sum = RideStore.get(this).summary()
         fun money(value: Double) = String.format(Locale.US, "₹%.0f", value)
         b.revenueToday.text = money(sum.todayEarned)
+        b.revenueYesterday.text = money(sum.yesterdayEarned)
+        b.revenueYesterdaySub.text = AdminFormat.plural(sum.yesterdayConfirmedCount, "ride")
         b.revenueWeek.text = money(sum.weekEarned)
-        b.revenueMonth.text = money(sum.monthEarned)
+        b.revenueWeekSub.text = AdminFormat.plural(sum.weekConfirmedCount, "ride")
+        b.revenueMonth.text = money(sum.allTimeEarned)
+        b.revenueAllTimeSub.text = "${AdminFormat.plural(sum.allTimeRides, "total ride")}"
         b.revenueBookings.text = getString(
             R.string.revenue_stats_fmt,
             sum.todayConfirmedCount,
@@ -2299,19 +2303,22 @@ class MainActivity : AppCompatActivity() {
         } else {
             ""
         }
+        val allTimeLine = "All-Time Total: ${sum.allTimeRides} rides • ${money(sum.allTimeEarned)}"
         val latestAccepted = todayAccepted.firstOrNull()
         val latestLine = latestAccepted?.let {
             "Latest confirmed: ${it.app} • ${money(it.fare)} • ${it.pickupAddr ?: "Pickup"} → ${it.dropAddr ?: "Drop"}"
         } ?: "Only driver-app confirmed bookings count toward revenue."
-        b.revenueLatest.text = if (breakdownLine.isNotEmpty()) "$breakdownLine\n$latestLine" else latestLine
+        b.revenueLatest.text = listOf(allTimeLine, breakdownLine, latestLine)
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
 
         applyHistoryFilter(todayAccepted)
     }
 
     private fun refreshLogs() {
-        val todayAccepted = RideStore.get(this).listTodayAccepted(200)
+        val recentAccepted = RideStore.get(this).listRecent7DaysAccepted(200)
         if (::b.isInitialized) {
-            refreshRevenueAndHistory(todayAccepted)
+            refreshRevenueAndHistory(recentAccepted)
         }
     }
 
@@ -2438,6 +2445,10 @@ class MainActivity : AppCompatActivity() {
                             val prevRenewalAt = AuthSession.renewalAt(this)
                             AuthSession.save(this, outcome.user)
                             TurboRuntime.proUntilAt = AuthSession.renewalAt(this)
+                            RideStore.get(this).syncCloudArchivedTotals(
+                                outcome.user.archivedRides,
+                                outcome.user.archivedEarnings
+                            )
                             pendingRechargeRequest = latestReq?.takeIf { it.status.equals("PENDING", ignoreCase = true) }
                             updateProMembershipUi()
                             val notified = AppNotifier.notifyPlanActivatedIfNew(

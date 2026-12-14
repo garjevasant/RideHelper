@@ -62,7 +62,7 @@ internal enum class UserFilter(val label: String) {
 }
 
 internal enum class UserSort(val label: String) {
-    NEWEST("Newest first"), NAME("Name A–Z"), EXPIRY("Expiring first")
+    NEWEST("Newest first"), NAME("Name A–Z"), EXPIRY("Expiring first"), TOP_EARNERS("Top all-time income")
 }
 
 class SuperAdminActivity : AppCompatActivity() {
@@ -95,12 +95,13 @@ class SuperAdminActivity : AppCompatActivity() {
     private var changingTab = false
     private var userFilter = UserFilter.ALL
     private var userSort = UserSort.NEWEST
-    private var bookingCriteria = BookingFilterCriteria()
+    private var bookingCriteria = BookingFilterCriteria(dateFilter = BookingDateFilter.WEEK)
     private var usersLoading = false
     private var bookingsLoading = false
     private var announcementLoading = false
+    @Volatile private var archivingOldBookings = false
     private var connectivitySession: ConnectivityMonitor.Session? = null
-    private var revenuePeriod = Period.TODAY
+    private var revenuePeriod = Period.ALL
     private var archiveExpanded = false
 
     // ── Adapters ────────────────────────────────────────────
@@ -292,7 +293,7 @@ class SuperAdminActivity : AppCompatActivity() {
         }
         b.adminBookingClearFilters.setOnClickListener {
             bookingCriteria = BookingFilterCriteria(
-                dateFilter = if (bookingCriteria.dateFilter == BookingDateFilter.CUSTOM) BookingDateFilter.TODAY else bookingCriteria.dateFilter,
+                dateFilter = if (bookingCriteria.dateFilter == BookingDateFilter.CUSTOM) BookingDateFilter.WEEK else bookingCriteria.dateFilter,
                 query = b.adminBookingSearch.text?.toString().orEmpty()
             )
             renderBookingChips()
@@ -305,6 +306,10 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminExportBookingsExcel.setOnClickListener {
             animatePress(it)
             exportVisibleBookings(asExcel = true)
+        }
+        b.adminCleanOldBookings.setOnClickListener {
+            animatePress(it)
+            confirmAndArchiveOldBookings()
         }
 
         // Revenue
@@ -639,6 +644,7 @@ class SuperAdminActivity : AppCompatActivity() {
                     renderUserFilterChips()
                     renderEverything()
                     maybeShowNextRechargePopup()
+                    maybeAutoArchiveOldBookings()
                 }.onFailure { err ->
                     connectivitySession?.notifyNetworkFailure()
                     toast(ConnectivityMonitor.friendlyNetworkError(this, err))
@@ -674,18 +680,20 @@ class SuperAdminActivity : AppCompatActivity() {
             updateAdminSkeletons()
             endLoad()
         }) { token ->
-            val result = FirebaseUserRepo.listBookings(token, AuthSession.email(this))
+            val cutoff7d = AdminTime.retentionCutoff7d(System.currentTimeMillis())
+            val result = FirebaseUserRepo.listBookings(token, AuthSession.email(this), sinceMs = cutoff7d)
             runUi {
                 bookingsLoading = false
                 endLoad()
                 result.onSuccess { list ->
-                    bookings = cleanBookings(list)
+                    val minTs = AdminTime.retentionCutoff7d(System.currentTimeMillis())
+                    bookings = cleanBookings(list).filter { it.bookedAt >= minTs }
                     bookingsError = null
                     bookingsLoadedAt = System.currentTimeMillis()
                     if (userTriggered) {
                         val today = AdminTime.dayStart(System.currentTimeMillis())
                         val todayCount = bookings.count { it.bookedAt > 0L && AdminTime.dayStart(it.bookedAt) == today }
-                        toast("Refreshed: $todayCount today · ${bookings.size} total bookings")
+                        toast("Refreshed (Last 7 days): $todayCount today · ${bookings.size} bookings")
                     }
                 }.onFailure { err ->
                     bookings = emptyList()
@@ -695,6 +703,72 @@ class SuperAdminActivity : AppCompatActivity() {
                     if (userTriggered) toast(friendly)
                 }
                 renderEverything()
+            }
+        }
+    }
+
+    private fun maybeAutoArchiveOldBookings() {
+        if (archivingOldBookings || users.isEmpty()) return
+        val prefs = getSharedPreferences("adm_retention", MODE_PRIVATE)
+        val bootstrapped = prefs.getBoolean("archive_7d_v1_bootstrapped", false)
+        val lastRunAt = prefs.getLong("last_archive_at", 0L)
+        val now = System.currentTimeMillis()
+        if (bootstrapped && now - lastRunAt < TimeUnit.HOURS.toMillis(12)) return
+        runArchiveOldBookings(manual = false)
+    }
+
+    private fun confirmAndArchiveOldBookings() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Archive & Clean Old Bookings (>7 Days)")
+            .setMessage(
+                "Bookings older than 7 days will be totalled into each driver's All-Time Ride Count & Income, " +
+                    "and their detailed booking records will be deleted from Firebase to reduce reads/writes."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Clean Now") { _, _ -> runArchiveOldBookings(manual = true) }
+            .show()
+    }
+
+    private fun runArchiveOldBookings(manual: Boolean) {
+        if (archivingOldBookings) {
+            if (manual) toast("Archive & cleanup is already running…")
+            return
+        }
+        archivingOldBookings = true
+        if (manual) beginLoad()
+        val knownEmails = users.map { AuthValidator.normalizeEmail(it.email) }.filter { it.isNotBlank() }.toSet()
+        authed(onError = {
+            archivingOldBookings = false
+            if (manual) endLoad()
+        }) { token ->
+            val cutoff7d = AdminTime.retentionCutoff7d(System.currentTimeMillis())
+            val res = FirebaseUserRepo.archiveAndDeleteOldBookings(
+                idToken = token,
+                actingEmail = AuthSession.email(this),
+                beforeMs = cutoff7d,
+                knownUserEmails = knownEmails
+            )
+            runUi {
+                archivingOldBookings = false
+                if (manual) endLoad()
+                if (res.error == null) {
+                    getSharedPreferences("adm_retention", MODE_PRIVATE).edit()
+                        .putBoolean("archive_7d_v1_bootstrapped", true)
+                        .putLong("last_archive_at", System.currentTimeMillis())
+                        .apply()
+                    if (res.deletedDocs > 0) {
+                        toast(
+                            "Archived ${res.archivedRides} old rides (${AdminFormat.money(res.archivedEarnings)}) " +
+                                "& deleted ${res.deletedDocs} old Firestore bookings"
+                        )
+                        refreshUsers()
+                        refreshBookings()
+                    } else if (manual) {
+                        toast("Already clean — only last 7 days bookings exist in Firebase.")
+                    }
+                } else if (manual) {
+                    toast("Archive error: ${res.error}")
+                }
             }
         }
     }
@@ -723,9 +797,10 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminHeroGrowth.stylePill(growthColor)
         b.adminHeroTodayRides.text = s.todayRides.toString()
         b.adminHeroYesterday.text = AdminFormat.money(s.yesterdayRevenue)
-        b.adminHeroMonth.text = AdminFormat.money(s.monthRevenue)
+        b.adminHero7d.text = AdminFormat.money(s.weekRevenue)
+        b.adminHeroMonth.text = AdminFormat.money(s.allTimeRevenue)
         val avgToday = if (s.todayRides > 0) AdminFormat.short(s.todayRevenue / s.todayRides) else "₹0"
-        b.adminHeroSummary.text = "Average today: $avgToday / ride  ·  Last 7 days: ${AdminFormat.money(s.weekRevenue)}"
+        b.adminHeroSummary.text = "Avg today: $avgToday  ·  7d: ${AdminFormat.plural(s.weekRides, "ride")}  ·  All-Time: ${AdminFormat.plural(s.allTimeRides.toInt(), "ride")}"
 
         // KPI cards
         b.adminKpiDrivers.text = s.totalDrivers.toString()
@@ -748,7 +823,7 @@ class SuperAdminActivity : AppCompatActivity() {
         // App mix
         val slices = s.appMix.map { AdminDonutChartView.Slice(it.app, it.rides.toDouble(), AdminPalette.forApp(it.app)) }
         b.adminAppDonut.centerTitle = bookings.size.toString()
-        b.adminAppDonut.centerSubtitle = "rides"
+        b.adminAppDonut.centerSubtitle = "7d rides"
         b.adminAppDonut.setSlices(slices)
         renderLegend(s.appMix)
 
@@ -904,6 +979,7 @@ class SuperAdminActivity : AppCompatActivity() {
                 user.mobile.contains(query, true) || user.vehicleNo.contains(query, true) ||
                 (digits.isNotBlank() && user.mobile.filter(Char::isDigit).contains(digits)))
         }
+        val allTimeStats = AdminAnalytics.driverAllTimeMap(users, bookings)
         val sorted = when (userSort) {
             UserSort.NEWEST -> filtered.sortedByDescending { it.registeredAt }
             UserSort.NAME -> filtered.sortedBy { it.username.lowercase() }
@@ -911,7 +987,15 @@ class SuperAdminActivity : AppCompatActivity() {
                 compareBy<RegisteredUser> { if (it.renewalAt > now) 0 else 1 }
                     .thenBy { if (it.renewalAt > now) it.renewalAt else Long.MAX_VALUE }
             )
+            UserSort.TOP_EARNERS -> filtered.sortedWith(
+                compareByDescending<RegisteredUser> {
+                    allTimeStats[AuthValidator.normalizeEmail(it.email)]?.total ?: it.archivedEarnings
+                }.thenByDescending {
+                    allTimeStats[AuthValidator.normalizeEmail(it.email)]?.rides ?: it.archivedRides.toInt()
+                }
+            )
         }
+        userAdapter.updateAllTimeStats(allTimeStats)
         userAdapter.submitList(sorted)
         b.adminUsersSummary.text = "${sorted.size} of ${users.size} drivers"
         b.adminUsersEmpty.visibility = if (sorted.isEmpty()) View.VISIBLE else View.GONE
@@ -1226,13 +1310,21 @@ class SuperAdminActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun chooseDate(initial: Long, chosen: (Long) -> Unit) {
+    private fun chooseDate(
+        initial: Long,
+        minDateMs: Long? = null,
+        maxDateMs: Long? = null,
+        chosen: (Long) -> Unit
+    ) {
         val cal = Calendar.getInstance().apply { timeInMillis = initial }
-        DatePickerDialog(this, { _, year, month, day ->
+        val picker = DatePickerDialog(this, { _, year, month, day ->
             chosen(Calendar.getInstance().apply {
                 set(year, month, day, 0, 0, 0); set(Calendar.MILLISECOND, 0)
             }.timeInMillis)
-        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+        minDateMs?.let { picker.datePicker.minDate = it }
+        maxDateMs?.let { picker.datePicker.maxDate = it }
+        picker.show()
     }
 
     // ════════════════════════════════════════════════════════
@@ -1240,7 +1332,8 @@ class SuperAdminActivity : AppCompatActivity() {
     // ════════════════════════════════════════════════════════
     private fun renderBookingChips() {
         b.adminBookingPeriodGroup.removeAllViews()
-        BookingDateFilter.values().forEach { df ->
+        val now = System.currentTimeMillis()
+        AdminBookingsHelper.VISIBLE_7D_DATE_FILTERS.forEach { df ->
             val active = df == bookingCriteria.dateFilter
             val label = if (df == BookingDateFilter.CUSTOM && bookingCriteria.customDayStartMs > 0L && active) {
                 SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(bookingCriteria.customDayStartMs))
@@ -1249,8 +1342,12 @@ class SuperAdminActivity : AppCompatActivity() {
             }
             val pill = bookingDatePill(label, active) {
                 if (df == BookingDateFilter.CUSTOM) {
-                    val initial = bookingCriteria.customDayStartMs.takeIf { it > 0L } ?: System.currentTimeMillis()
-                    chooseDate(initial) { chosenDay ->
+                    val initial = bookingCriteria.customDayStartMs.takeIf { it > 0L } ?: now
+                    chooseDate(
+                        initial = initial,
+                        minDateMs = AdminTime.retentionCutoff7d(now),
+                        maxDateMs = AdminTime.endOfDay(now)
+                    ) { chosenDay ->
                         bookingCriteria = bookingCriteria.copy(
                             dateFilter = BookingDateFilter.CUSTOM,
                             customDayStartMs = AdminTime.dayStart(chosenDay)
@@ -1392,7 +1489,7 @@ class SuperAdminActivity : AppCompatActivity() {
             bookingCriteria.dateFilter.label.lowercase()
         }
         b.adminBookingsEmpty.text = bookingsError ?: when {
-            bookings.isEmpty() -> "No confirmed bookings synced yet."
+            bookings.isEmpty() -> "No confirmed bookings in the last 7 days."
             else -> "No bookings matched for $periodName."
         }
     }
@@ -1607,7 +1704,7 @@ class SuperAdminActivity : AppCompatActivity() {
     // ════════════════════════════════════════════════════════
     private fun renderRevenueChips() {
         b.adminRevenuePeriodGroup.removeAllViews()
-        Period.values().forEach { period ->
+        listOf(Period.TODAY, Period.YESTERDAY, Period.WEEK, Period.ALL).forEach { period ->
             b.adminRevenuePeriodGroup.addView(filterChip(period.label, period == revenuePeriod) {
                 revenuePeriod = period
                 renderRevenueChips()
@@ -1623,18 +1720,19 @@ class SuperAdminActivity : AppCompatActivity() {
         val (today, todayRides) = AdminAnalytics.sum(bookings, Period.TODAY, now)
         val (yesterday, yesterdayRides) = AdminAnalytics.sum(bookings, Period.YESTERDAY, now)
         val (week, weekRides) = AdminAnalytics.sum(bookings, Period.WEEK, now)
-        val (month, monthRides) = AdminAnalytics.sum(bookings, Period.MONTH, now)
+        val allTimeRevenue = users.sumOf { it.archivedEarnings.coerceAtLeast(0.0) } + bookings.sumOf { AdminAnalytics.fare(it) }
+        val allTimeRides = (users.sumOf { it.archivedRides.coerceAtLeast(0L) } + bookings.size).toInt()
         b.adminRevToday.text = AdminFormat.money(today)
         b.adminRevTodaySub.text = AdminFormat.plural(todayRides, "ride")
         b.adminRevYesterday.text = AdminFormat.money(yesterday)
         b.adminRevYesterdaySub.text = AdminFormat.plural(yesterdayRides, "ride")
         b.adminRevWeek.text = AdminFormat.money(week)
         b.adminRevWeekSub.text = "${AdminFormat.plural(weekRides, "ride")} · avg ${AdminFormat.short(if (weekRides > 0) week / weekRides else 0.0)}"
-        b.adminRevMonth.text = AdminFormat.money(month)
-        b.adminRevMonthSub.text = AdminFormat.plural(monthRides, "ride")
+        b.adminRevMonth.text = AdminFormat.money(allTimeRevenue)
+        b.adminRevMonthSub.text = AdminFormat.plural(allTimeRides, "total ride")
 
         // Ranking for the chosen period: Game-style Top 1-3 Podium + #4..50 rows
-        val totals = AdminAnalytics.driverTotals(bookings, revenuePeriod, now, resolver)
+        val totals = AdminAnalytics.driverTotalsWithArchived(users, bookings, revenuePeriod, now, resolver)
         val best = totals.firstOrNull()?.total?.coerceAtLeast(1.0) ?: 1.0
         fun initialsOf(name: String): String {
             val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -1704,7 +1802,7 @@ class SuperAdminActivity : AppCompatActivity() {
         val pastDays = bookings.filter { it.bookedAt > 0L && AdminTime.dayStart(it.bookedAt) < todayStart }
             .groupBy { AdminTime.dayStart(it.bookedAt) }
             .entries.sortedByDescending { it.key }
-            .take(60)
+            .take(6)
         val topDay = pastDays.maxOfOrNull { (_, rows) -> rows.sumOf { AdminAnalytics.fare(it) } }?.coerceAtLeast(1.0) ?: 1.0
 
         b.adminRevenueArchiveList.fillRows(pastDays.map { (day, rows) ->
@@ -2240,8 +2338,8 @@ class SuperAdminActivity : AppCompatActivity() {
     companion object {
         private const val KEY_TAB = "admin_selected_tab"
         private const val MESSAGE_LIMIT = 280
-        private val STALE_MS = TimeUnit.MINUTES.toMillis(5)
-        private val AUTO_REFRESH_MS = TimeUnit.MINUTES.toMillis(10)
-        private val RECHARGE_POLL_MS = TimeUnit.SECONDS.toMillis(30)
+        private val STALE_MS = TimeUnit.MINUTES.toMillis(15)
+        private val AUTO_REFRESH_MS = TimeUnit.MINUTES.toMillis(30)
+        private val RECHARGE_POLL_MS = TimeUnit.MINUTES.toMillis(2)
     }
 }

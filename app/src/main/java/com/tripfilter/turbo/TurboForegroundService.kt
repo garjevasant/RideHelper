@@ -1,6 +1,7 @@
 package com.vasant.cab
 
 import android.app.AlarmManager
+import android.app.AppOpsManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,10 +13,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.IBinder
 import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -30,14 +33,19 @@ open class TurboForegroundService : Service() {
     @Volatile private var activeUpiPkg = ""
     @Volatile private var lastUpiSeenAtMs = 0L
     @Volatile private var lastKnownForegroundPkg = ""
+    @Volatile private var lastUsageQueryAtMs = 0L
     private var serviceStartedAt = 0L
     private var unboundSinceAt = 0L
     private var helperHealTick = 0
     private val expiryHandler = Handler(Looper.getMainLooper())
+    private var upiMonitorThread: HandlerThread? = null
+    private var upiHandler: Handler? = null
     private val upiCheckRunnable = object : Runnable {
         override fun run() {
             if (TurboRuntime.enabled || pausedForUpi) {
-                runCatching { checkForegroundUpiState() }
+                if (pausedForUpi || hasUsageStatsPermission(this@TurboForegroundService)) {
+                    runCatching { checkForegroundUpiState() }
+                }
             }
             if (TurboRuntime.enabled) {
                 runCatching { checkAccessibilityWatchdog() }
@@ -49,10 +57,13 @@ open class TurboForegroundService : Service() {
                 }
             }
             helperHealTick++
-            if (helperHealTick % 10 == 0 && Helper.paired() && !Helper.stopped() && !HelperTap.available() && Helper.wifi()) {
+            if (!pausedForUpi && !TurboRuntime.upiSafetyPaused && helperHealTick % 10 == 0 &&
+                Helper.paired() && !Helper.stopped() && !HelperTap.available() && Helper.wifi()
+            ) {
                 runCatching { Helper.kick(this@TurboForegroundService, "lost") }
             }
-            expiryHandler.postDelayed(this, if (pausedForUpi) 500L else 1_500L)
+            val nextDelayMs = if (pausedForUpi) 200L else 1_500L
+            upiHandler?.postDelayed(this, nextDelayMs)
         }
     }
     private val expiryCheck = object : Runnable {
@@ -217,7 +228,8 @@ open class TurboForegroundService : Service() {
         runCatching { TurboRuntime.load(this) }
         TurboRuntime.proUntilAt = if (AuthSession.isSuperAdmin(this)) Long.MAX_VALUE else AuthSession.renewalAt(this)
         expiryHandler.post(expiryCheck)
-        expiryHandler.postDelayed(upiCheckRunnable, 1_500L)
+        upiMonitorThread = HandlerThread("RH-UpiMonitor", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
+        upiHandler = Handler(upiMonitorThread!!.looper).also { it.postDelayed(upiCheckRunnable, 1_500L) }
         runCatching { HelperTap.init(this) }
         runCatching { Helper.init(this) }
         TurboRuntime.foregroundRunning = true
@@ -266,26 +278,36 @@ open class TurboForegroundService : Service() {
             ACTION_UPI_PAUSED -> {
                 pendingUpiPauseUntilMs = 0L
                 pausedForUpi = true
+                TurboRuntime.upiSafetyPaused = true
                 activeUpiPkg = intent.getStringExtra(EXTRA_UPI_PKG).orEmpty()
                 lastUpiSeenAtMs = System.currentTimeMillis()
+                lastUsageQueryAtMs = lastUpiSeenAtMs - 1_500L
                 if (activeUpiPkg.isNotBlank()) lastKnownForegroundPkg = activeUpiPkg
-                setAccessibilityEnabledViaSecure(false)
-                getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification())
-                expiryHandler.removeCallbacks(upiCheckRunnable)
-                expiryHandler.postDelayed(upiCheckRunnable, 500L)
+                val handler = upiHandler ?: expiryHandler
+                handler.removeCallbacks(upiCheckRunnable)
+                handler.post {
+                    setAccessibilityEnabledViaSecure(false)
+                    runCatching { getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification()) }
+                }
+                handler.postDelayed(upiCheckRunnable, 200L)
                 return START_STICKY
             }
             ACTION_RESUME_ACCESSIBILITY -> {
                 pendingUpiPauseUntilMs = 0L
                 pausedForUpi = false
+                TurboRuntime.upiSafetyPaused = false
+                resumedFromUpiFlag = true
                 activeUpiPkg = ""
-                resumeAccessibilityCompat()
-                if (TurboRuntime.enabled) {
-                    getSystemService(NotificationManager::class.java).notify(7, notification())
-                } else {
-                    stopSelf()
-                    return START_NOT_STICKY
+                val handler = upiHandler ?: expiryHandler
+                handler.post {
+                    resumeAccessibilityCompat()
+                    if (TurboRuntime.enabled) {
+                        runCatching { getSystemService(NotificationManager::class.java).notify(7, notification()) }
+                    } else {
+                        stopSelf()
+                    }
                 }
+                if (!TurboRuntime.enabled) return START_NOT_STICKY
                 return START_STICKY
             }
         }
@@ -300,12 +322,19 @@ open class TurboForegroundService : Service() {
     private fun checkForegroundUpiState() {
         val usm = getSystemService(UsageStatsManager::class.java) ?: return
         val now = System.currentTimeMillis()
-        val events = runCatching { usm.queryEvents(now - 60_000L, now) }.getOrNull() ?: return
+        val windowStart = if (lastUsageQueryAtMs > 0L) {
+            maxOf(lastUsageQueryAtMs - 1_500L, now - 5_000L)
+        } else {
+            now - 15_000L
+        }
+        val events = runCatching { usm.queryEvents(windowStart, now) }.getOrNull() ?: return
+        lastUsageQueryAtMs = now
         val ev = UsageEvents.Event()
         var latestPkg = lastKnownForegroundPkg
         var latestTs = 0L
         var upiClosedAfterSeen = false
         var newestSensitiveTs = lastUpiSeenAtMs
+        var activeSensitive = activeUpiPkg
         @Suppress("DEPRECATION")
         while (events.hasNextEvent()) {
             events.getNextEvent(ev)
@@ -316,52 +345,61 @@ open class TurboForegroundService : Service() {
             val isBackgroundEv = ev.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
                 ev.eventType == UsageEvents.Event.ACTIVITY_STOPPED ||
                 ev.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND
-            if (isForegroundEv && ev.timeStamp >= latestTs) {
-                latestTs = ev.timeStamp
-                latestPkg = pkg
-                if (TripAccessibilityService.isSensitivePaymentOrBankingApp(pkg)) {
-                    activeUpiPkg = pkg
-                    newestSensitiveTs = maxOf(newestSensitiveTs, ev.timeStamp)
-                    upiClosedAfterSeen = false
-                } else {
-                    upiClosedAfterSeen = true
-                }
-            } else if (isBackgroundEv &&
-                (pkg == activeUpiPkg || TripAccessibilityService.isSensitivePaymentOrBankingApp(pkg)) &&
-                (ev.eventType == UsageEvents.Event.ACTIVITY_STOPPED || ev.timeStamp - newestSensitiveTs >= 350L)
-            ) {
-                upiClosedAfterSeen = true
-            }
+            val isStoppedEv = ev.eventType == UsageEvents.Event.ACTIVITY_STOPPED
+            val step = stepUpiUsageEvent(
+                pkg = pkg,
+                eventTs = ev.timeStamp,
+                isForegroundEv = isForegroundEv,
+                isBackgroundEv = isBackgroundEv,
+                isStoppedEv = isStoppedEv,
+                latestPkg = latestPkg,
+                latestTs = latestTs,
+                activeUpiPkg = activeSensitive,
+                newestSensitiveTs = newestSensitiveTs,
+                upiClosedAfterSeen = upiClosedAfterSeen
+            )
+            latestPkg = step.latestPkg
+            latestTs = step.latestTs
+            activeSensitive = step.activeUpiPkg
+            newestSensitiveTs = step.newestSensitiveTs
+            upiClosedAfterSeen = step.upiClosedAfterSeen
         }
-        if (latestPkg.isBlank() && !upiClosedAfterSeen) return
+        if (latestTs == 0L && !upiClosedAfterSeen) return
         if (latestPkg.isNotBlank()) lastKnownForegroundPkg = latestPkg
+        activeUpiPkg = activeSensitive
 
         val inUpi = !upiClosedAfterSeen && TripAccessibilityService.isSensitivePaymentOrBankingApp(latestPkg)
         if (inUpi && !pausedForUpi) {
             pausedForUpi = true
+            TurboRuntime.upiSafetyPaused = true
             activeUpiPkg = latestPkg
             lastUpiSeenAtMs = maxOf(newestSensitiveTs, now)
             TurboRuntime.lastError = "Accessibility paused for UPI safety"
+            FloatingOverlayController.pauseForUpi()
+            AccessibilityAlertManager.dismiss(this)
             setAccessibilityEnabledViaSecure(false)
-            getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification())
+            runCatching { getSystemService(NotificationManager::class.java).notify(7, upiPausedNotification()) }
         } else if (!inUpi && pausedForUpi) {
+            TurboRuntime.upiSafetyPaused = false
+            resumedFromUpiFlag = true
             if (setAccessibilityEnabledViaSecure(true)) {
                 pausedForUpi = false
                 activeUpiPkg = ""
                 TurboRuntime.lastError = ""
                 if (TurboRuntime.enabled) {
-                    getSystemService(NotificationManager::class.java).notify(7, notification())
+                    runCatching { getSystemService(NotificationManager::class.java).notify(7, notification()) }
                 } else {
                     stopSelf()
                 }
             }
         } else if (!inUpi && !pausedForUpi && TurboRuntime.enabled && !isAccessibilityEnabledInSettings()) {
+            TurboRuntime.upiSafetyPaused = false
             if (setAccessibilityEnabledViaSecure(true)) {
                 if (TurboRuntime.lastError.contains("Accessibility", ignoreCase = true)) {
                     TurboRuntime.lastError = ""
                 }
                 AccessibilityAlertManager.dismiss(this)
-                getSystemService(NotificationManager::class.java).notify(7, notification())
+                runCatching { getSystemService(NotificationManager::class.java).notify(7, notification()) }
             }
         }
     }
@@ -445,10 +483,12 @@ open class TurboForegroundService : Service() {
                     cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, updated
                 )
             }
-            android.provider.Settings.Secure.putInt(
-                cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED,
-                if (updated.isNotBlank()) 1 else 0
-            )
+            // Only assert ACCESSIBILITY_ENABLED = 1 on resume; avoid toggling global accessibility off to 0 (prevents OS stutter during UPI open).
+            if (enable) {
+                android.provider.Settings.Secure.putInt(
+                    cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1
+                )
+            }
             true
         }.getOrDefault(false)
     }
@@ -479,6 +519,8 @@ open class TurboForegroundService : Service() {
         .setSmallIcon(R.drawable.ic_stat_helper)
         .setContentTitle("RideHelper")
         .setContentText("Background service is active")
+        .setSilent(true)
+        .setOnlyAlertOnce(true)
         .setOngoing(true)
         .setContentIntent(
             PendingIntent.getActivity(
@@ -501,6 +543,8 @@ open class TurboForegroundService : Service() {
             .setSmallIcon(R.drawable.ic_stat_helper)
             .setContentTitle("RideHelper paused for UPI")
             .setContentText("Accessibility paused safely. Auto-resumes when UPI app closes.")
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .addAction(0, "Resume Helper", resumePending)
             .setContentIntent(resumePending)
@@ -517,7 +561,10 @@ open class TurboForegroundService : Service() {
 
     override fun onDestroy() {
         expiryHandler.removeCallbacks(expiryCheck)
-        expiryHandler.removeCallbacks(upiCheckRunnable)
+        upiHandler?.removeCallbacks(upiCheckRunnable)
+        upiHandler = null
+        runCatching { upiMonitorThread?.quitSafely() }
+        upiMonitorThread = null
         if (instance === this) instance = null
         val recover = TurboRuntime.enabled
         TurboRuntime.foregroundRunning = false
@@ -553,6 +600,80 @@ open class TurboForegroundService : Service() {
         internal const val UNBOUND_REBIND_GRACE_MS = 6_000L
         @Volatile private var instance: TurboForegroundService? = null
         @Volatile private var pendingUpiPauseUntilMs = 0L
+        @Volatile private var resumedFromUpiFlag = false
+
+        internal data class UpiUsageStep(
+            val latestPkg: String,
+            val latestTs: Long,
+            val activeUpiPkg: String,
+            val newestSensitiveTs: Long,
+            val upiClosedAfterSeen: Boolean
+        )
+
+        internal fun stepUpiUsageEvent(
+            pkg: String,
+            eventTs: Long,
+            isForegroundEv: Boolean,
+            isBackgroundEv: Boolean,
+            isStoppedEv: Boolean,
+            latestPkg: String,
+            latestTs: Long,
+            activeUpiPkg: String,
+            newestSensitiveTs: Long,
+            upiClosedAfterSeen: Boolean
+        ): UpiUsageStep {
+            if (isForegroundEv && eventTs >= latestTs) {
+                return if (TripAccessibilityService.isSensitivePaymentOrBankingApp(pkg)) {
+                    UpiUsageStep(
+                        latestPkg = pkg,
+                        latestTs = eventTs,
+                        activeUpiPkg = pkg,
+                        newestSensitiveTs = maxOf(newestSensitiveTs, eventTs),
+                        upiClosedAfterSeen = false
+                    )
+                } else {
+                    UpiUsageStep(
+                        latestPkg = pkg,
+                        latestTs = eventTs,
+                        activeUpiPkg = activeUpiPkg,
+                        newestSensitiveTs = newestSensitiveTs,
+                        upiClosedAfterSeen = true
+                    )
+                }
+            }
+            if (isBackgroundEv &&
+                (pkg == activeUpiPkg || TripAccessibilityService.isSensitivePaymentOrBankingApp(pkg)) &&
+                eventTs >= newestSensitiveTs &&
+                (isStoppedEv || eventTs - newestSensitiveTs >= 250L)
+            ) {
+                return UpiUsageStep(
+                    latestPkg = latestPkg,
+                    latestTs = latestTs,
+                    activeUpiPkg = activeUpiPkg,
+                    newestSensitiveTs = newestSensitiveTs,
+                    upiClosedAfterSeen = true
+                )
+            }
+            return UpiUsageStep(latestPkg, latestTs, activeUpiPkg, newestSensitiveTs, upiClosedAfterSeen)
+        }
+
+        fun consumeResumedFromUpi(): Boolean {
+            val v = resumedFromUpiFlag
+            resumedFromUpiFlag = false
+            return v
+        }
+
+        @Suppress("DEPRECATION")
+        fun hasUsageStatsPermission(context: Context): Boolean {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+            val uid = android.os.Process.myUid()
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, uid, context.packageName)
+            } else {
+                appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, uid, context.packageName)
+            }
+            return mode == AppOpsManager.MODE_ALLOWED
+        }
 
         fun isPausedForUpi(): Boolean = instance?.pausedForUpi == true || System.currentTimeMillis() < pendingUpiPauseUntilMs
 

@@ -82,7 +82,7 @@
                 android:background="@drawable/bg_adm_chip_idle"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="5dp"
-                android:text="v1.0.7"
+                android:text="v1.0.8"
                 android:textColor="#93C5FD"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -193,15 +193,49 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/adminHeroIncome"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="₹0"
-                        android:textColor="#5CF29B"
-                        android:textSize="40sp"
-                        android:textStyle="bold" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/adminHeroIncome"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="₹0"
+                            android:textColor="#5CF29B"
+                            android:textSize="40sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_adm_chip_idle"
+                            android:gravity="center"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="6dp">
+
+                            <TextView
+                                android:id="@+id/adminHeroTodayRides"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="0"
+                                android:textColor="#38BDF8"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Rides Today"
+                                android:textColor="#94A3B8"
+                                android:textSize="9.5sp" />
+                        </LinearLayout>
+                    </LinearLayout>
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -210,38 +244,8 @@
                         android:background="@drawable/bg_adm_booking_inner"
                         android:baselineAligned="false"
                         android:orientation="horizontal"
-                        android:paddingHorizontal="10dp"
+                        android:paddingHorizontal="8dp"
                         android:paddingVertical="10dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:gravity="center"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/adminHeroTodayRides"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="0"
-                                android:textColor="#38BDF8"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Rides Today"
-                                android:textColor="#94A3B8"
-                                android:textSize="10sp" />
-                        </LinearLayout>
-
-                        <View
-                            android:layout_width="1dp"
-                            android:layout_height="26dp"
-                            android:layout_gravity="center_vertical"
-                            android:background="#3338BDF8" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -281,18 +285,48 @@
                             android:orientation="vertical">
 
                             <TextView
-                                android:id="@+id/adminHeroMonth"
+                                android:id="@+id/adminHero7d"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="₹0"
-                                android:textColor="#5CF29B"
+                                android:textColor="#38BDF8"
                                 android:textSize="15sp"
                                 android:textStyle="bold" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="This Month"
+                                android:text="7 Days"
+                                android:textColor="#94A3B8"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="1dp"
+                            android:layout_height="26dp"
+                            android:layout_gravity="center_vertical"
+                            android:background="#3338BDF8" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/adminHeroMonth"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="₹0"
+                                android:textColor="#FACC15"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="All-Time"
                                 android:textColor="#94A3B8"
                                 android:textSize="10sp" />
                         </LinearLayout>
@@ -1235,6 +1269,27 @@
                         android:textSize="11.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/adminCleanOldBookings"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_adm_chip_idle"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="9dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🧹 >7d"
+                        android:textColor="#FBBF24"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- List + Skeleton Loader + Empty State -->
@@ -1421,7 +1476,7 @@
                             style="@style/AdmCaption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="This month" />
+                            android:text="All time" />
 
                         <TextView
                             android:id="@+id/adminRevMonth"

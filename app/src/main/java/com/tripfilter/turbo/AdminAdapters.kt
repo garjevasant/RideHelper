@@ -28,6 +28,14 @@ class AdminUserAdapter(
     private val onSendUpdate: (RegisteredUser) -> Unit
 ) : ListAdapter<RegisteredUser, AdminUserAdapter.Holder>(DIFF) {
 
+    private var allTimeStatsByEmail: Map<String, DriverTotal> = emptyMap()
+
+    fun updateAllTimeStats(stats: Map<String, DriverTotal>) {
+        if (allTimeStatsByEmail == stats) return
+        allTimeStatsByEmail = stats
+        notifyDataSetChanged()
+    }
+
     class Holder(val b: ItemAdminUserBinding) : RecyclerView.ViewHolder(b.root)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
@@ -69,6 +77,11 @@ class AdminUserAdapter(
                 b.userAppVersion.stylePill(ctx.color(R.color.adm_amber))
             }
         }
+
+        val stat = allTimeStatsByEmail[AuthValidator.normalizeEmail(user.email)]
+        val allRides = stat?.rides ?: user.archivedRides.coerceAtLeast(0L).toInt()
+        val allIncome = stat?.total ?: user.archivedEarnings.coerceAtLeast(0.0)
+        b.userAllTimeStats.text = "🏁 All-Time: ${AdminFormat.plural(allRides, "ride")} · ${AdminFormat.money(allIncome)}"
 
         val joined = user.registeredAt.takeIf { it > 0L }?.let { "Joined ${AdminFormat.date(it)}" }
             ?: "Join date unavailable"

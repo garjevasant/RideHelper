@@ -29,7 +29,9 @@ data class RegisteredUser(
     val lastSeenAt: Long = 0L,
     val appVersion: String = "",
     val forceUpdateVersion: String = "",
-    val photoUrl: String = ""
+    val photoUrl: String = "",
+    val archivedRides: Long = 0L,
+    val archivedEarnings: Double = 0.0
 )
 
 sealed class LoginOutcome {
@@ -285,6 +287,13 @@ object FirebaseUserRepo {
         val pickupKm: Double = -1.0,
         val tripKm: Double = -1.0
     )
+    data class ArchiveCleanupResult(
+        val deletedDocs: Int = 0,
+        val archivedRides: Int = 0,
+        val archivedEarnings: Double = 0.0,
+        val remainingEstimate: Int = 0,
+        val error: String? = null
+    )
     data class RechargeRequest(
         val id: String,
         val email: String,
@@ -433,7 +442,9 @@ object FirebaseUserRepo {
             lastSeenAt = existingRes.user?.lastSeenAt ?: 0L,
             appVersion = existingRes.user?.appVersion.orEmpty(),
             forceUpdateVersion = existingRes.user?.forceUpdateVersion.orEmpty(),
-            photoUrl = existingRes.user?.photoUrl.orEmpty()
+            photoUrl = existingRes.user?.photoUrl.orEmpty(),
+            archivedRides = existingRes.user?.archivedRides ?: 0L,
+            archivedEarnings = existingRes.user?.archivedEarnings ?: 0.0
         )
         val writeErr = writeUser(idToken, user, actingEmail)
         return if (writeErr == null) Result.success(user) else Result.failure(IllegalStateException(writeErr))
@@ -770,8 +781,10 @@ object FirebaseUserRepo {
 
     fun syncPendingBookings(context: Context, entries: List<com.vasant.cab.RideEntry>) {
         if (!AuthSession.isLoggedIn(context) || AuthSession.isSuperAdmin(context)) return
+        val cutoff7dMs = AdminTime.retentionCutoff7d(TrustedClock.nowMs(context))
         for (entry in entries) {
             if (entry.state == "ACCEPTED" && entry.fare > 0.0 && entry.id > 0L &&
+                entry.ts >= cutoff7dMs &&
                 entry.reason != "Synced from Firebase"
             ) {
                 publishConfirmedBooking(
@@ -870,8 +883,13 @@ object FirebaseUserRepo {
         }
     }
 
-    fun listBookings(idToken: String, actingEmail: String): Result<List<BookingSummary>> {
+    /** Fetches only bookings from [sinceMs] onward via a single-field bookedAt query to minimize Firestore reads. */
+    fun listBookings(idToken: String, actingEmail: String, sinceMs: Long = 0L): Result<List<BookingSummary>> {
         if (!AuthValidator.isSuperAdmin(actingEmail)) return Result.failure(IllegalAccessException("Only superadmin can view bookings."))
+        if (sinceMs > 0L) {
+            return runBookingsQuery(idToken, op = "GREATER_THAN_OR_EQUAL", valueMs = sinceMs, ascending = false, limit = 1000)
+                .map { list -> list.sortedByDescending { it.bookedAt } }
+        }
         val all = mutableListOf<BookingSummary>()
         var pageToken = ""
         return try {
@@ -904,6 +922,240 @@ object FirebaseUserRepo {
             }
             Result.success(all.sortedByDescending { it.bookedAt })
         } catch (t: Throwable) { Result.failure(IllegalStateException(readableNetworkFailure(t), t)) }
+    }
+
+    private fun runBookingsQuery(
+        idToken: String,
+        op: String,
+        valueMs: Long,
+        ascending: Boolean,
+        limit: Int
+    ): Result<List<BookingSummary>> {
+        val queryUrl = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents:runQuery"
+        val structured = JSONObject()
+            .put("from", org.json.JSONArray().put(JSONObject().put("collectionId", "bookings")))
+            .put(
+                "where",
+                JSONObject().put(
+                    "fieldFilter",
+                    JSONObject()
+                        .put("field", JSONObject().put("fieldPath", "bookedAt"))
+                        .put("op", op)
+                        .put("value", JSONObject().put("integerValue", valueMs.toString()))
+                )
+            )
+            .put(
+                "orderBy",
+                org.json.JSONArray().put(
+                    JSONObject()
+                        .put("field", JSONObject().put("fieldPath", "bookedAt"))
+                        .put("direction", if (ascending) "ASCENDING" else "DESCENDING")
+                )
+            )
+            .put("limit", limit)
+        val payload = JSONObject().put("structuredQuery", structured).toString()
+        val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true; connectTimeout = 15_000; readTimeout = 15_000
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        return try {
+            conn.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
+            val code = conn.responseCode
+            val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
+            if (code !in 200..299) return Result.failure(IllegalStateException(parseFirestoreError(code, body)))
+            val arr = org.json.JSONArray(body)
+            val out = ArrayList<BookingSummary>(arr.length())
+            for (i in 0 until arr.length()) {
+                val doc = arr.optJSONObject(i)?.optJSONObject("document") ?: continue
+                val id = doc.optString("name").substringAfterLast('/')
+                if (id.isBlank()) continue
+                val parsed = parseBookingSummary(doc)
+                if (parsed != null) {
+                    out.add(parsed)
+                } else {
+                    val f = doc.optJSONObject("fields") ?: JSONObject()
+                    val bookedAt = f.optJSONObject("bookedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L
+                    val fare = f.optJSONObject("fare")?.let {
+                        it.optString("doubleValue").toDoubleOrNull() ?: it.optString("integerValue").toDoubleOrNull()
+                    } ?: 0.0
+                    val email = f.optJSONObject("driverEmail")?.optString("stringValue", "").orEmpty()
+                    val appName = f.optJSONObject("app")?.optString("stringValue", "").orEmpty()
+                    out.add(BookingSummary(id = id, driverEmail = email, app = appName, fare = fare, bookedAt = bookedAt))
+                }
+            }
+            Result.success(out)
+        } catch (t: Throwable) {
+            Result.failure(IllegalStateException(readableNetworkFailure(t), t))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * Rolls up confirmed bookings older than [beforeMs] into per-driver all-time totals on `users/{email}`
+     * (`archivedRides`, `archivedEarnings`) and deletes those old booking docs atomically in batches.
+     */
+    fun archiveAndDeleteOldBookings(
+        idToken: String,
+        actingEmail: String,
+        beforeMs: Long,
+        knownUserEmails: Set<String>
+    ): ArchiveCleanupResult {
+        if (!AuthValidator.isSuperAdmin(actingEmail)) {
+            return ArchiveCleanupResult(error = "Only superadmin can archive old bookings.")
+        }
+        val normalizedKnown = knownUserEmails.map { AuthValidator.normalizeEmail(it) }.filter { it.isNotBlank() }.toHashSet()
+        var totalDeleted = 0
+        var totalArchivedRides = 0
+        var totalArchivedEarnings = 0.0
+
+        // Bounded passes so huge backlogs never spin infinitely; each pass fetches up to 300 old docs.
+        for (pass in 0 until 8) {
+            val batchRes = runBookingsQuery(idToken, op = "LESS_THAN", valueMs = beforeMs, ascending = true, limit = 300)
+            val batch = batchRes.getOrElse { err ->
+                return ArchiveCleanupResult(
+                    deletedDocs = totalDeleted,
+                    archivedRides = totalArchivedRides,
+                    archivedEarnings = totalArchivedEarnings,
+                    error = err.message ?: "Could not load old bookings."
+                )
+            }
+            if (batch.isEmpty()) break
+
+            // Apply the exact same fare-validity & 6-minute duplicate guard before rolling into All-Time counters.
+            val sortedBatch = batch.sortedBy { it.bookedAt }
+            val lastSeenByKey = HashMap<String, Long>()
+            val countableIds = HashSet<String>()
+            for (b in sortedBatch) {
+                if (b.fare <= 0.0 || b.fare >= 10_000.0) continue
+                val key = "${AuthValidator.normalizeEmail(b.driverEmail)}|${AdminAnalytics.canonicalApp(b.app)}|${b.fare.toInt()}"
+                val prevAt = lastSeenByKey[key]
+                if (prevAt != null && b.bookedAt > 0L && (b.bookedAt - prevAt) < 360_000L) continue
+                if (b.bookedAt > 0L) lastSeenByKey[key] = b.bookedAt
+                countableIds.add(b.id)
+            }
+
+            // Commit in chunks <= 150 deletes so Firestore's 500-write transaction limit has huge headroom.
+            for (chunk in sortedBatch.chunked(150)) {
+                val perDriver = LinkedHashMap<String, Pair<Int, Double>>()
+                for (b in chunk) {
+                    if (b.id !in countableIds) continue
+                    val email = AuthValidator.normalizeEmail(b.driverEmail)
+                    if (email.isBlank() || email !in normalizedKnown) continue
+                    val prev = perDriver[email] ?: (0 to 0.0)
+                    perDriver[email] = (prev.first + 1) to (prev.second + b.fare)
+                }
+
+                val commitErr = commitArchiveChunk(idToken, chunk, perDriver)
+                if (commitErr != null) {
+                    return ArchiveCleanupResult(
+                        deletedDocs = totalDeleted,
+                        archivedRides = totalArchivedRides,
+                        archivedEarnings = totalArchivedEarnings,
+                        error = commitErr
+                    )
+                }
+                totalDeleted += chunk.size
+                for ((_, stats) in perDriver) {
+                    totalArchivedRides += stats.first
+                    totalArchivedEarnings += stats.second
+                }
+            }
+            if (batch.size < 300) break
+        }
+
+        return ArchiveCleanupResult(
+            deletedDocs = totalDeleted,
+            archivedRides = totalArchivedRides,
+            archivedEarnings = totalArchivedEarnings
+        )
+    }
+
+    private fun commitArchiveChunk(
+        idToken: String,
+        chunk: List<BookingSummary>,
+        perDriver: Map<String, Pair<Int, Double>>
+    ): String? {
+        val dbRoot = "projects/$PROJECT_ID/databases/(default)/documents"
+        val beginUrl = "https://firestore.googleapis.com/v1/$dbRoot:beginTransaction"
+        val commitUrl = "https://firestore.googleapis.com/v1/$dbRoot:commit"
+
+        val beginConn = (URL(beginUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true; connectTimeout = 10_000; readTimeout = 10_000
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        val txId = try {
+            beginConn.outputStream.use { it.write("{}".toByteArray(StandardCharsets.UTF_8)) }
+            val c = beginConn.responseCode
+            val b = readBody(if (c in 200..299) beginConn.inputStream else beginConn.errorStream)
+            if (c !in 200..299) return parseFirestoreError(c, b)
+            JSONObject(b).optString("transaction", "")
+        } catch (t: Throwable) {
+            return readableNetworkFailure(t)
+        } finally {
+            beginConn.disconnect()
+        }
+        if (txId.isBlank()) return "Could not start Firestore archive transaction."
+
+        val writes = org.json.JSONArray()
+        for ((email, stats) in perDriver) {
+            val (ridesCount, fareSum) = stats
+            if (ridesCount <= 0 && fareSum <= 0.0) continue
+            val docId = AuthValidator.docIdForEmail(email)
+            val transforms = org.json.JSONArray()
+            if (ridesCount > 0) {
+                transforms.put(
+                    JSONObject()
+                        .put("fieldPath", "archivedRides")
+                        .put("increment", JSONObject().put("integerValue", ridesCount.toString()))
+                )
+            }
+            if (fareSum > 0.0) {
+                transforms.put(
+                    JSONObject()
+                        .put("fieldPath", "archivedEarnings")
+                        .put("increment", JSONObject().put("doubleValue", fareSum))
+                )
+            }
+            writes.put(
+                JSONObject().put(
+                    "transform",
+                    JSONObject()
+                        .put("document", "$dbRoot/users/$docId")
+                        .put("fieldTransforms", transforms)
+                )
+            )
+        }
+        for (b in chunk) {
+            writes.put(
+                JSONObject()
+                    .put("delete", "$dbRoot/bookings/${b.id}")
+                    .put("currentDocument", JSONObject().put("exists", true))
+            )
+        }
+
+        val commitPayload = JSONObject()
+            .put("transaction", txId)
+            .put("writes", writes)
+            .toString()
+
+        val commitConn = (URL(commitUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true; connectTimeout = 20_000; readTimeout = 20_000
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        return try {
+            commitConn.outputStream.use { it.write(commitPayload.toByteArray(StandardCharsets.UTF_8)) }
+            val c = commitConn.responseCode
+            val b = readBody(if (c in 200..299) commitConn.inputStream else commitConn.errorStream)
+            if (c in 200..299) null else parseFirestoreError(c, b)
+        } catch (t: Throwable) {
+            readableNetworkFailure(t)
+        } finally {
+            commitConn.disconnect()
+        }
     }
 
     fun deleteBooking(idToken: String, actingEmail: String, bookingId: String): String? {
@@ -1132,6 +1384,12 @@ object FirebaseUserRepo {
             .put("updatedAt", JSONObject().put("integerValue", preservedHeartbeatAt.toString()))
         if (AuthValidator.isSuperAdmin(actorEmail)) {
             fields.put("adminUpdatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+            if (user.archivedRides > 0L) {
+                fields.put("archivedRides", JSONObject().put("integerValue", user.archivedRides.toString()))
+            }
+            if (user.archivedEarnings > 0.0) {
+                fields.put("archivedEarnings", JSONObject().put("doubleValue", user.archivedEarnings))
+            }
         }
         // Self-registration rules allow only the profile fields above. The
         // force-update flag is an admin-only patch and must not be sent as an
@@ -1185,6 +1443,10 @@ object FirebaseUserRepo {
             field.optString("integerValue").toLongOrNull() ?: field.optString("doubleValue").toDoubleOrNull()?.toLong()
                 ?: field.optString("timestampValue").let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
         } ?: 0L
+        fun dbl(key: String): Double = f.optJSONObject(key)?.let { field ->
+            field.optString("doubleValue").toDoubleOrNull()
+                ?: field.optString("integerValue").toDoubleOrNull()
+        } ?: 0.0
         val mobile = str("mobile").ifBlank { str("phone") }
         return RegisteredUser(
             email = str("email").ifBlank { fallbackEmail },
@@ -1200,7 +1462,9 @@ object FirebaseUserRepo {
             lastSeenAt = long("updatedAt"),
             appVersion = str("appVersion"),
             forceUpdateVersion = str("forceUpdateVersion"),
-            photoUrl = str("photoUrl")
+            photoUrl = str("photoUrl"),
+            archivedRides = long("archivedRides"),
+            archivedEarnings = dbl("archivedEarnings")
         )
     }
 

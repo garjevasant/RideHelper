@@ -117,6 +117,19 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/userAllTimeStats"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_adm_chip_idle"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="4dp"
+        android:text="🏁 All-Time: 0 rides · ₹0"
+        android:textColor="#5CF29B"
+        android:textSize="11.5sp"
+        android:textStyle="bold" />
+
+    <TextView
         android:id="@+id/userMeta"
         style="@style/AdmCaption"
         android:layout_width="match_parent"

@@ -301,7 +301,6 @@ open class TripAccessibilityService : AccessibilityService() {
                     if (windowList != null) {
                         val startedNs = System.nanoTime()
                         val byPkg = LinkedHashMap<String, MutableList<AccessibilityNodeInfo>>()
-                        var hasActiveDriverWindow = foregroundPackage == null || TurboRuntime.isTarget(foregroundPackage)
                         for (win in windowList) {
                             if (win.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
                                 win.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
@@ -309,16 +308,11 @@ open class TripAccessibilityService : AccessibilityService() {
                             val root = runCatching { win.root }.getOrNull() ?: continue
                             val pkg = root.packageName?.toString() ?: continue
                             if (pkg == packageName) continue
-                            if (win.isActive && TurboRuntime.isTarget(pkg)) {
-                                hasActiveDriverWindow = true
-                            }
-                            if (resolveApp(pkg) != null && TurboRuntime.isTarget(pkg) &&
-                                (foregroundPackage == null || pkg == foregroundPackage || win.isActive)
-                            ) {
+                            if (resolveApp(pkg) != null && TurboRuntime.isTarget(pkg)) {
                                 byPkg.getOrPut(pkg) { ArrayList() }.add(root)
                             }
                         }
-                        if (hasActiveDriverWindow && byPkg.isNotEmpty()) {
+                        if (byPkg.isNotEmpty()) {
                             var actedThisCycle = false
                             for ((pkg, roots) in byPkg) {
                                 val app = resolveApp(pkg) ?: continue
@@ -328,7 +322,7 @@ open class TripAccessibilityService : AccessibilityService() {
                                 }
                             }
                         }
-                        val nextDelayMs = if (hasActiveDriverWindow && byPkg.isNotEmpty()) 10L else 100L
+                        val nextDelayMs = if (byPkg.isNotEmpty()) 10L else 80L
                         postWatchdog(nextDelayMs)
                         return
                     }
@@ -352,21 +346,36 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         serviceStopped = false
         instance = this
-        runCatching { RemoteSpeedConfig.loadAndApply(this) }
-        runCatching { TurboRuntime.load(this) }
-        runCatching { HelperTap.init(this) }
-        engHandler.post { runCatching { DeviceTuning.applyFastTransitions(this) } }
-        engHandler.postDelayed({ runCatching { DeviceTuning.applyFastTransitions(this) } }, 1500L)
+        val resumedFromUpi = TurboForegroundService.consumeResumedFromUpi()
+        val firstInit = !heavyInitDone
+        if (firstInit) {
+            heavyInitDone = true
+            runCatching { RemoteSpeedConfig.loadAndApply(this) }
+            runCatching { TurboRuntime.load(this) }
+            runCatching { HelperTap.init(this) }
+            engHandler.post { runCatching { DeviceTuning.applyFastTransitions(this) } }
+            engHandler.postDelayed({ runCatching { DeviceTuning.applyFastTransitions(this) } }, 1500L)
+            engHandler.post { warmReader() }
+            initAcceptedSound()
+        } else {
+            runCatching { HelperTap.init(this) }
+        }
+        if (TurboRuntime.upiSafetyPaused) {
+            TurboRuntime.upiSafetyPaused = false
+        }
         TurboRuntime.accessibilityConnected = true
-        TurboRuntime.lastError = ""
-        Log.i("ServiceCore", "ServiceConnected enabled=${TurboRuntime.enabled} pause=${TurboRuntime.pause} uber=${TurboRuntime.targetUber} minFare=${TurboRuntime.minFare} uberMin=${TurboRuntime.uberMinFare}")
+        if (TurboRuntime.lastError.contains("UPI", ignoreCase = true) ||
+            TurboRuntime.lastError.contains("Accessibility", ignoreCase = true)
+        ) {
+            TurboRuntime.lastError = ""
+        }
+        Log.i("ServiceCore", "ServiceConnected enabled=${TurboRuntime.enabled} upiResume=$resumedFromUpi pause=${TurboRuntime.pause} uber=${TurboRuntime.targetUber} minFare=${TurboRuntime.minFare}")
         AccessibilityAlertManager.dismiss(this)
         engHandler.removeCallbacks(watchdog)
-        postWatchdog(120L)
-        engHandler.post { warmReader() }
+        // Start scanning immediately on UPI return so trips are never missed during resume.
+        postWatchdog(if (resumedFromUpi || !firstInit) 0L else 120L)
         val controller = overlayController ?: FloatingOverlayController(this).also { overlayController = it }
         controller.onServiceAttached()
-        initAcceptedSound()
         if (TurboRuntime.enabled) {
             runCatching {
                 ContextCompat.startForegroundService(this, Intent(this, com.core.helper.BackgroundKeepService::class.java))
@@ -380,7 +389,10 @@ open class TripAccessibilityService : AccessibilityService() {
         try {
             if (event == null) return
             val eventPkg = event.packageName?.toString()
-            if (!eventPkg.isNullOrBlank()) lastForegroundPkg = eventPkg
+            val eventType = event.eventType
+            if (!eventPkg.isNullOrBlank() && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                lastForegroundPkg = eventPkg
+            }
             if (isSensitivePaymentOrBankingApp(eventPkg)) {
                 handleSensitiveAppForeground(eventPkg.orEmpty())
                 return
@@ -389,7 +401,6 @@ open class TripAccessibilityService : AccessibilityService() {
                 engHandler.post { scrollWirelessDebuggingToTop() }
             }
             if (!TurboRuntime.enabled || TurboRuntime.pause) return
-            val eventType = event.eventType
             if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
                 val activePkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
                 if (isSensitivePaymentOrBankingApp(activePkg)) {
@@ -414,7 +425,9 @@ open class TripAccessibilityService : AccessibilityService() {
                 return
             }
             val pkg = eventPkg ?: return
-            if (TurboRuntime.upiSafetyPaused && pkg != "com.android.systemui") {
+            if (TurboRuntime.upiSafetyPaused && pkg != "com.android.systemui" &&
+                (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || TurboRuntime.isTarget(pkg))
+            ) {
                 clearUpiSafetyPause()
             }
             if (pkg == packageName) return
@@ -560,7 +573,7 @@ open class TripAccessibilityService : AccessibilityService() {
         CardOcrFallback.tryScanAsync(this, acceptWords, screenH) { match ->
             if (match == null) return@tryScanAsync
             engHandler.post {
-                if (!isSafeToTap(pkg, requireSameForeground = true)) return@post
+                if (!isSafeToTap(pkg, requireSameForeground = false) || !hasWindowForPackage(pkg)) return@post
                 val st = stateFor(app)
                 if (st.sent || System.currentTimeMillis() - st.lastConfirmedAt < 45_000L) return@post
                 val trip = match.trip
@@ -738,21 +751,13 @@ open class TripAccessibilityService : AccessibilityService() {
             var cardFareVerified = acceptNode == null
             if (acceptNode != null) {
                 val scoped = scopedCardScan(acceptNode, root, acceptWords)
-                val uberAcceptRecognized = app != "Uber" ||
-                    UberIds.kindScore(
-                        acceptNode.viewIdResourceName,
-                        acceptNode.text?.toString(),
-                        acceptNode.contentDescription?.toString()
-                    ) > 0 ||
-                    ButtonText.isAccept(btnLabel(acceptNode), acceptWords)
                 if (scoped != null) {
                     trip = scoped.second
                     cardFareVerified = true
-                } else if (uberAcceptRecognized &&
-                    trip.fare >= 0.0 &&
+                } else if (trip.fare >= 0.0 &&
                     (trip.hasDistances || !trip.pickupAddr.isNullOrBlank()) &&
                     !RideParser.isNonTripPromo(scan.texts.joinToString(" ")) &&
-                    scan.texts.count { it.contains('₹') } <= 2
+                    scan.texts.count { it.contains('₹') } <= 3
                 ) {
                     cardFareVerified = true
                 } else {
@@ -833,6 +838,14 @@ open class TripAccessibilityService : AccessibilityService() {
                             r.findAccessibilityNodeInfosByText("Missed").isNotEmpty() ||
                             r.findAccessibilityNodeInfosByText("Offline").isNotEmpty()
                     }.getOrDefault(false)
+                }
+                if (!skipRapidoOcr && app == "Rapido" && !disabledAcceptSeen && !devDialogSeen) {
+                    for (r in roots) {
+                        if (trySwitchEligibleQueuedTab("Rapido", pkg, r, requireMultipleTabs = true)) {
+                            kickAgain("Rapido", pkg)
+                            return true
+                        }
+                    }
                 }
                 if (!skipRapidoOcr && hasSubstantialRootWindow(roots) && !(app == "Ola" && isOlaIdleUi(pkg, roots))) {
                     triggerOcrFallback(app, pkg, acceptWords, startedNs)
@@ -1031,12 +1044,10 @@ open class TripAccessibilityService : AccessibilityService() {
         // Only emit contentDescription when node.text is absent and child nodes did not already emit overlapping text
         // (avoids TalkBack wrapper duplication on Uber cards).
         if (t.isNullOrEmpty() && !d.isNullOrEmpty()) {
-            val coveredByChildren = childCount > 0 && texts.size > childTextStart &&
-                (childTextStart until texts.size).any { idx ->
-                    val childTxt = texts[idx].trim()
-                    childTxt.length >= 3 && d.contains(childTxt, ignoreCase = true)
-                }
-            if (!coveredByChildren) {
+            val childrenSlice = if (childCount > 0 && texts.size > childTextStart) {
+                texts.subList(childTextStart, texts.size)
+            } else emptyList()
+            if (!shouldSkipParentDescription(d, childrenSlice)) {
                 texts.add(childTextStart, d)
             }
         }
@@ -1126,7 +1137,7 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (hasDistances && app != "Uber") {
+        if (hasDistances) {
             return wideButton(scan)
         }
         return null
@@ -2676,7 +2687,7 @@ open class TripAccessibilityService : AccessibilityService() {
         val bounds = Rect()
         val isUberPkg = btn.packageName?.toString()?.let { DriverApps.nameOf(it) == "Uber" } == true
         for (depth in 0 until 10) {
-            if (isUberPkg && depth > 0) {
+            if (isUberPkg && depth > 0 && best != null) {
                 container.getBoundsInScreen(bounds)
                 if (!bounds.isEmpty && bounds.top < (screenH * 0.14f).toInt() && bounds.height() > (screenH * 0.72f).toInt()) {
                     // Stop before pulling in Uber's top earnings/status pill along with the bottom offer card.
@@ -2792,7 +2803,9 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         val fastResult = tryFastCandidates("Rapido", pkg, root, candidates, acceptWords, startedNs)
         if (fastResult == true) return true
-        if (trySwitchEligibleQueuedTab("Rapido", pkg, root, requireMultipleTabs = fastResult == null)) {
+        // Only switch queued tabs right here if an active visible card was explicitly skipped (e.g. below min fare).
+        // When fastResult == null, let scanWindowAndAct run the full tree scan first before attempting any tab switch.
+        if (fastResult == false && trySwitchEligibleQueuedTab("Rapido", pkg, root, requireMultipleTabs = false)) {
             kickAgain("Rapido", pkg)
             return true
         }
@@ -3032,17 +3045,11 @@ open class TripAccessibilityService : AccessibilityService() {
             root.findAccessibilityNodeInfosByText("Developer Option Enabled")
         }.getOrNull().orEmpty()
         if (devWarning.isNotEmpty()) return null
-        val fastResult = if (candidates.isNotEmpty()) {
+        return if (candidates.isNotEmpty()) {
             tryFastCandidates("Ola", pkg, root, candidates, acceptWords, startedNs)
         } else {
             null
         }
-        if (fastResult == true) return true
-        if (trySwitchEligibleQueuedTab("Ola", pkg, root, requireMultipleTabs = fastResult == null)) {
-            kickAgain("Ola", pkg)
-            return true
-        }
-        return fastResult
     }
 
     private fun tryFastPathBharat(
@@ -3130,46 +3137,76 @@ open class TripAccessibilityService : AccessibilityService() {
     }
 
     private fun handleSensitiveAppForeground(sensitivePkg: String = "") {
+        val nowMs = SystemClock.uptimeMillis()
+        if (TurboRuntime.upiSafetyPaused && nowMs - lastUpiPauseTriggerAtMs < 2_500L) return
+        synchronized(this) {
+            if (TurboRuntime.upiSafetyPaused && SystemClock.uptimeMillis() - lastUpiPauseTriggerAtMs < 2_500L) return
+            lastUpiPauseTriggerAtMs = SystemClock.uptimeMillis()
+            TurboRuntime.upiSafetyPaused = true
+        }
+        if (sensitivePkg.isNotBlank()) lastForegroundPkg = sensitivePkg
+        olaArmKey = ""
+        olaDoneKey = ""
+        uberBlindKey = ""
+        engHandler.removeCallbacksAndMessages(null)
+        FloatingOverlayController.pauseForUpi()
+        FloatingOverlayController.setTargetDriverAppForeground(false)
+        AccessibilityAlertManager.dismiss(this)
+
         val canToggleOs = checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (canToggleOs && TurboForegroundService.notifyUpiPaused(this, sensitivePkg)) {
+        val hasUsageStats = TurboForegroundService.hasUsageStatsPermission(this)
+        if (canToggleOs && hasUsageStats && TurboForegroundService.notifyUpiPaused(this, sensitivePkg)) {
             TurboRuntime.lastError = "Accessibility paused for UPI/Banking safety"
             disableSelf()
-        } else if (!TurboRuntime.upiSafetyPaused) {
-            TurboRuntime.upiSafetyPaused = true
+        } else {
             TurboRuntime.lastError = "Paused for UPI/Banking safety (auto-resumes on exit)"
-            FloatingOverlayController.setTargetDriverAppForeground(false)
+            // Keep watchdog alive in soft-pause mode so leaving the UPI app clears pause immediately.
+            postWatchdog(120L)
             TurboForegroundService.refreshEnhanced(this)
         }
     }
 
+    private fun hasWindowForPackage(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        return runCatching {
+            windows.any { win ->
+                win.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
+                    win.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                    win.root?.packageName?.toString() == pkg
+            }
+        }.getOrDefault(false)
+    }
+
     private fun isSafeToTap(expectedPkg: String, requireSameForeground: Boolean): Boolean {
         if (!TurboRuntime.enabled || TurboRuntime.pause || TurboRuntime.upiSafetyPaused) return false
-        val fg = lastForegroundPkg
-        if (fg == packageName || isSettingsOrInstallerApp(fg) || isSensitivePaymentOrBankingApp(fg)) return false
         val activePkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
-        if (activePkg == packageName || isSettingsOrInstallerApp(activePkg) || isSensitivePaymentOrBankingApp(activePkg)) {
-            return false
-        }
-        if (requireSameForeground && expectedPkg.isNotBlank()) {
-            val currentFg = activePkg ?: fg
-            if (currentFg.isNotBlank() && currentFg != expectedPkg) return false
-        }
-        return true
+        return isSafeForegroundForTap(
+            activePkg = activePkg,
+            fallbackLastFg = lastForegroundPkg,
+            expectedPkg = expectedPkg,
+            ownPkg = packageName,
+            requireSameForeground = requireSameForeground
+        )
     }
 
     private fun clearUpiSafetyPause() {
         if (!TurboRuntime.upiSafetyPaused) return
         TurboRuntime.upiSafetyPaused = false
+        lastUpiPauseTriggerAtMs = 0L
         if (TurboRuntime.lastError.startsWith("Paused for UPI")) {
             TurboRuntime.lastError = ""
         }
+        postWatchdog(0L)
+        FloatingOverlayController.refreshNow()
         TurboForegroundService.refreshEnhanced(this)
     }
 
     companion object {
         @Volatile private var instance: TripAccessibilityService? = null
         @Volatile private var lastForegroundPkg: String = ""
+        @Volatile private var heavyInitDone: Boolean = false
+        @Volatile private var lastUpiPauseTriggerAtMs: Long = 0L
 
         /** Avoids flashing an alert during brief OS unbind/rebind while the foreground watchdog is monitoring recovery. */
         internal fun shouldAlertFromServiceDetach(
@@ -3182,6 +3219,48 @@ open class TripAccessibilityService : AccessibilityService() {
             if (!turboEnabled || pausedForUpi || upiSafetyPaused) return false
             if (accessibilityEnabledInOs && foregroundWatchdogActive) return false
             return true
+        }
+
+        internal fun isSafeForegroundForTap(
+            activePkg: String?,
+            fallbackLastFg: String,
+            expectedPkg: String,
+            ownPkg: String,
+            requireSameForeground: Boolean
+        ): Boolean {
+            val live = activePkg?.takeIf { it.isNotBlank() }
+            if (live != null) {
+                if (live == ownPkg || isSettingsOrInstallerApp(live) || isSensitivePaymentOrBankingApp(live)) return false
+                if (requireSameForeground && expectedPkg.isNotBlank() && live != expectedPkg) return false
+                return true
+            }
+            if (fallbackLastFg == ownPkg || isSettingsOrInstallerApp(fallbackLastFg) || isSensitivePaymentOrBankingApp(fallbackLastFg)) {
+                return false
+            }
+            if (requireSameForeground && expectedPkg.isNotBlank() &&
+                fallbackLastFg.isNotBlank() && fallbackLastFg != expectedPkg
+            ) {
+                return false
+            }
+            return true
+        }
+
+        internal fun shouldSkipParentDescription(parentDesc: String, childTexts: List<String>): Boolean {
+            val dClean = parentDesc.trim()
+            if (dClean.isEmpty() || childTexts.isEmpty()) return false
+            val dHasFare = dClean.contains('₹') || dClean.contains("Rs", ignoreCase = true)
+            if (dHasFare && childTexts.none { it.contains('₹') || it.contains("Rs", ignoreCase = true) }) {
+                return false
+            }
+            var coveredChars = 0
+            for (raw in childTexts) {
+                val c = raw.trim()
+                if (c.equals(dClean, ignoreCase = true)) return true
+                if (c.length >= 3 && dClean.contains(c, ignoreCase = true)) {
+                    coveredChars += c.length
+                }
+            }
+            return coveredChars * 10 >= dClean.length * 7
         }
 
         private val SETTINGS_AND_INSTALLER_PACKAGES = setOf(
@@ -3257,7 +3336,11 @@ open class TripAccessibilityService : AccessibilityService() {
             if (pkg.isNullOrBlank()) return false
             if (pkg in UPI_PACKAGES) return true
             val lower = pkg.lowercase(Locale.ROOT)
-            if (lower == "com.android.systemui" || DriverApps.nameOf(lower) != null || lower.contains("ridehelper")) {
+            if (lower == "com.android.systemui" || lower == "android" || lower == "com.android.settings" ||
+                lower == "com.google.android.gms" || lower.contains("inputmethod") ||
+                lower.contains("keyboard") || lower.contains("launcher") ||
+                DriverApps.nameOf(lower) != null || lower.contains("ridehelper")
+            ) {
                 return false
             }
             return SENSITIVE_KEYWORDS.any { lower.contains(it) }

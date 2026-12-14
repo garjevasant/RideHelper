@@ -33,11 +33,16 @@ data class RideEntry(
 
 data class RideSummary(
     val todayEarned: Double,
+    val yesterdayEarned: Double = 0.0,
     val weekEarned: Double,
     val monthEarned: Double,
     val todayConfirmedCount: Int,
+    val yesterdayConfirmedCount: Int = 0,
+    val weekConfirmedCount: Int = 0,
     val totalConfirmedKm: Double,
-    val totalDetected: Int
+    val totalDetected: Int,
+    val allTimeRides: Int = 0,
+    val allTimeEarned: Double = 0.0
 )
 
 /** SQLite persistence for all detected, tapped, accepted, missed, and skipped ride offers. */
@@ -68,6 +73,24 @@ class RideStore private constructor(context: Context) :
                 speed_ms INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
+        )
+        ensureArchiveTable(db)
+    }
+
+    private fun ensureArchiveTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS ride_archive_totals(
+                id INTEGER PRIMARY KEY,
+                local_rides INTEGER NOT NULL DEFAULT 0,
+                local_earned REAL NOT NULL DEFAULT 0,
+                cloud_rides INTEGER NOT NULL DEFAULT 0,
+                cloud_earned REAL NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "INSERT OR IGNORE INTO ride_archive_totals(id, local_rides, local_earned, cloud_rides, cloud_earned) VALUES (1, 0, 0, 0, 0)"
         )
     }
 
@@ -240,14 +263,86 @@ class RideStore private constructor(context: Context) :
         set(Calendar.MILLISECOND, 0)
     }.timeInMillis
 
+    /** Archives rides older than 7 days into lifetime counters and deletes detailed rows older than 7 days. */
+    @Synchronized
+    fun pruneOlderThan7Days(nowMs: Long = System.currentTimeMillis()) {
+        val db = writableDatabase
+        ensureArchiveTable(db)
+        val cutoff7d = AdminTime.retentionCutoff7d(nowMs)
+        var oldRides = 0L
+        var oldEarned = 0.0
+        db.rawQuery(
+            "SELECT COUNT(*), IFNULL(SUM(fare),0) FROM rides WHERE state='ACCEPTED' AND ts>0 AND ts<?",
+            arrayOf(cutoff7d.toString())
+        ).use { c ->
+            if (c.moveToFirst()) {
+                oldRides = c.getLong(0)
+                oldEarned = c.getDouble(1)
+            }
+        }
+        if (oldRides > 0L || oldEarned > 0.0) {
+            db.execSQL(
+                "UPDATE ride_archive_totals SET local_rides = local_rides + ?, local_earned = local_earned + ? WHERE id = 1",
+                arrayOf<Any>(oldRides, oldEarned)
+            )
+        }
+        db.delete("rides", "ts<?", arrayOf(cutoff7d.toString()))
+    }
+
+    @Synchronized
+    fun syncCloudArchivedTotals(cloudRides: Long, cloudEarned: Double) {
+        val db = writableDatabase
+        ensureArchiveTable(db)
+        db.execSQL(
+            "UPDATE ride_archive_totals SET cloud_rides = MAX(cloud_rides, ?), cloud_earned = MAX(cloud_earned, ?) WHERE id = 1",
+            arrayOf<Any>(cloudRides.coerceAtLeast(0L), cloudEarned.coerceAtLeast(0.0))
+        )
+    }
+
     @Synchronized
     fun listTodayAccepted(limit: Int = 200): List<RideEntry> {
         val todayStart = todayStartMillis()
         writableDatabase.delete("rides", "state!='ACCEPTED' AND ts<?", arrayOf(todayStart.toString()))
+        pruneOlderThan7Days()
         val rows = ArrayList<RideEntry>()
         readableDatabase.rawQuery(
             "SELECT id,ts,app,fare,fpk,pkm,tkm,pmin,tmin,paddr,daddr,state,reason,speed_ms FROM rides WHERE state='ACCEPTED' AND ts>=? ORDER BY id DESC LIMIT ?",
             arrayOf(todayStart.toString(), limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                rows.add(
+                    RideEntry(
+                        id = c.getLong(0),
+                        ts = c.getLong(1),
+                        app = c.getString(2),
+                        fare = c.getDouble(3),
+                        farePerKm = c.getDouble(4),
+                        pickupKm = c.getDouble(5),
+                        tripKm = c.getDouble(6),
+                        pickupMin = c.getInt(7),
+                        tripMin = c.getInt(8),
+                        pickupAddr = c.getString(9),
+                        dropAddr = c.getString(10),
+                        state = c.getString(11),
+                        reason = c.getString(12),
+                        speedMs = c.getLong(13)
+                    )
+                )
+            }
+        }
+        return rows
+    }
+
+    /** Lists accepted rides from the last 7 days (newest first), pruning anything older first. */
+    @Synchronized
+    fun listRecent7DaysAccepted(limit: Int = 200): List<RideEntry> {
+        val now = System.currentTimeMillis()
+        pruneOlderThan7Days(now)
+        val cutoff7d = AdminTime.retentionCutoff7d(now)
+        val rows = ArrayList<RideEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id,ts,app,fare,fpk,pkm,tkm,pmin,tmin,paddr,daddr,state,reason,speed_ms FROM rides WHERE state='ACCEPTED' AND ts>=? ORDER BY ts DESC, id DESC LIMIT ?",
+            arrayOf(cutoff7d.toString(), limit.toString())
         ).use { c ->
             while (c.moveToNext()) {
                 rows.add(
@@ -306,17 +401,22 @@ class RideStore private constructor(context: Context) :
 
     @Synchronized
     fun summary(): RideSummary {
+        val now = System.currentTimeMillis()
+        pruneOlderThan7Days(now)
         val cal = Calendar.getInstance().apply {
+            timeInMillis = now
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
         val todayStart = cal.timeInMillis
+        val yesterdayStart = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
         val weekStart = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -6) }.timeInMillis
         val monthStart = (cal.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
 
         val db = readableDatabase
+        ensureArchiveTable(writableDatabase)
         var todayEarned = 0.0
         var todayCount = 0
         db.rawQuery(
@@ -329,12 +429,28 @@ class RideStore private constructor(context: Context) :
             }
         }
 
-        var weekEarned = 0.0
+        var yesterdayEarned = 0.0
+        var yesterdayCount = 0
         db.rawQuery(
-            "SELECT IFNULL(SUM(fare),0) FROM rides WHERE state='ACCEPTED' AND ts>=?",
+            "SELECT IFNULL(SUM(fare),0), COUNT(*) FROM rides WHERE state='ACCEPTED' AND ts>=? AND ts<?",
+            arrayOf(yesterdayStart.toString(), todayStart.toString())
+        ).use { c ->
+            if (c.moveToFirst()) {
+                yesterdayEarned = c.getDouble(0)
+                yesterdayCount = c.getInt(1)
+            }
+        }
+
+        var weekEarned = 0.0
+        var recent7dCount = 0
+        db.rawQuery(
+            "SELECT IFNULL(SUM(fare),0), COUNT(*) FROM rides WHERE state='ACCEPTED' AND ts>=?",
             arrayOf(weekStart.toString())
         ).use { c ->
-            if (c.moveToFirst()) weekEarned = c.getDouble(0)
+            if (c.moveToFirst()) {
+                weekEarned = c.getDouble(0)
+                recent7dCount = c.getInt(1)
+            }
         }
 
         var monthEarned = 0.0
@@ -358,13 +474,33 @@ class RideStore private constructor(context: Context) :
             if (c.moveToFirst()) totalDetected = c.getInt(0)
         }
 
+        var archivedRides = 0L
+        var archivedEarned = 0.0
+        db.rawQuery(
+            "SELECT local_rides, local_earned, cloud_rides, cloud_earned FROM ride_archive_totals WHERE id=1",
+            null
+        ).use { c ->
+            if (c.moveToFirst()) {
+                archivedRides = maxOf(c.getLong(0), c.getLong(2))
+                archivedEarned = maxOf(c.getDouble(1), c.getDouble(3))
+            }
+        }
+
+        val allTimeRides = (archivedRides + recent7dCount).toInt().coerceAtLeast(recent7dCount)
+        val allTimeEarned = archivedEarned + weekEarned
+
         return RideSummary(
             todayEarned = todayEarned,
+            yesterdayEarned = yesterdayEarned,
             weekEarned = weekEarned,
-            monthEarned = monthEarned,
+            monthEarned = maxOf(monthEarned, weekEarned),
             todayConfirmedCount = todayCount,
+            yesterdayConfirmedCount = yesterdayCount,
+            weekConfirmedCount = recent7dCount,
             totalConfirmedKm = totalKm,
-            totalDetected = totalDetected
+            totalDetected = totalDetected,
+            allTimeRides = allTimeRides,
+            allTimeEarned = allTimeEarned
         )
     }
 
@@ -393,14 +529,16 @@ class RideStore private constructor(context: Context) :
         return out
     }
 
-    /** Inserts any cloud-synced confirmed bookings missing locally so revenue persists across reinstalls. */
+    /** Inserts cloud-synced confirmed bookings from the last 7 days missing locally. */
     @Synchronized
     fun restoreCloudBookings(bookings: List<FirebaseUserRepo.BookingSummary>): Int {
         if (bookings.isEmpty()) return 0
+        val cutoff7d = AdminTime.retentionCutoff7d(System.currentTimeMillis())
+        pruneOlderThan7Days()
         var inserted = 0
         val db = writableDatabase
         for (b in bookings) {
-            if (b.bookedAt <= 0L || b.fare < 0.0) continue
+            if (b.bookedAt < cutoff7d || b.fare < 0.0) continue
             val minTs = b.bookedAt - 120_000L
             val maxTs = b.bookedAt + 120_000L
             val exists = db.rawQuery(

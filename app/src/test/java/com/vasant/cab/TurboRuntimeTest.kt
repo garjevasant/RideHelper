@@ -1406,4 +1406,59 @@ class TurboRuntimeTest {
         assertTrue(grid[6][6])
         assertTrue(grid[grid.size - 8][8])
     }
+
+    @Test
+    fun safeForegroundForTapAllowsOverlayPillWhileBlockingUpiAndSettings() {
+        val own = "com.vasant.ridehelper"
+        val driver = "com.olacabs.oladriver"
+
+        // Transient overlay/ownPkg focus must not abort driver-card tap when requireSameForeground == false
+        assertTrue(
+            TripAccessibilityService.isSafeForegroundForTap(
+                activePkg = own,
+                fallbackLastFg = driver,
+                expectedPkg = driver,
+                ownPkg = own,
+                requireSameForeground = false
+            )
+        )
+        assertTrue(
+            TripAccessibilityService.isSafeForegroundForTap(
+                activePkg = null,
+                fallbackLastFg = own,
+                expectedPkg = driver,
+                ownPkg = own,
+                requireSameForeground = false
+            )
+        )
+
+        // Settings, installers, and UPI/banking apps must always block taps
+        assertFalse(
+            TripAccessibilityService.isSafeForegroundForTap(
+                activePkg = "com.android.settings",
+                fallbackLastFg = driver,
+                expectedPkg = driver,
+                ownPkg = own,
+                requireSameForeground = false
+            )
+        )
+        assertFalse(
+            TripAccessibilityService.isSafeForegroundForTap(
+                activePkg = "com.phonepe.app",
+                fallbackLastFg = driver,
+                expectedPkg = driver,
+                ownPkg = own,
+                requireSameForeground = false
+            )
+        )
+        assertFalse(
+            TripAccessibilityService.isSafeForegroundForTap(
+                activePkg = own,
+                fallbackLastFg = own,
+                expectedPkg = driver,
+                ownPkg = own,
+                requireSameForeground = true
+            )
+        )
+    }
 }

@@ -151,6 +151,24 @@ object AuthSession {
 
     fun photoUrl(context: Context): String = prefs(context).getString("photo_url", "").orEmpty()
 
+    /** Resolves and caches the signed-in Google account's profile photo URL when available. */
+    fun resolveGooglePhotoUrl(context: Context): String {
+        val fbUrl = runCatching {
+            FirebaseAuth.getInstance().currentUser?.photoUrl?.toString()?.trim().orEmpty()
+        }.getOrDefault("")
+        val gUrl = if (fbUrl.startsWith("http")) fbUrl else runCatching {
+            @Suppress("DEPRECATION")
+            com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(context)
+                ?.photoUrl?.toString()?.trim().orEmpty()
+        }.getOrDefault("")
+        val resolved = when {
+            gUrl.startsWith("http") -> gUrl.take(400)
+            else -> photoUrl(context).takeIf { it.startsWith("http") }?.take(400).orEmpty()
+        }
+        if (resolved.isNotBlank()) savePhotoUrl(context, resolved)
+        return resolved
+    }
+
     fun saveReferralBonusUntil(context: Context, bonusUntil: Long) {
         prefs(context).edit().putLong("referral_bonus_until", bonusUntil.coerceAtLeast(0L)).apply()
     }
@@ -266,6 +284,7 @@ object FirebaseUserRepo {
     private const val BOOKINGS_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/bookings"
     private const val TELEMETRY_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/telemetry"
     private const val RECHARGE_REQUESTS_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/recharge_requests"
+    private const val RTDB_ROOT = "https://ride-helper-41df9-default-rtdb.asia-southeast1.firebasedatabase.app"
     private val bookingIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "RideHelper-booking-sync").apply { isDaemon = true } }
 
     data class Announcement(
@@ -285,7 +304,8 @@ object FirebaseUserRepo {
         val pickupAddr: String = "",
         val dropAddr: String = "",
         val pickupKm: Double = -1.0,
-        val tripKm: Double = -1.0
+        val tripKm: Double = -1.0,
+        val speedMs: Long = 0L
     )
     data class ArchiveCleanupResult(
         val deletedDocs: Int = 0,
@@ -477,11 +497,20 @@ object FirebaseUserRepo {
             val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
             if (code !in 200..299) Result.failure(IllegalStateException(parseFirestoreError(code, body)))
             else {
+                val rtdbPhotos = fetchDriverPhotosMap()
                 val docs = JSONObject(body).optJSONArray("documents") ?: org.json.JSONArray()
                 Result.success((0 until docs.length()).mapNotNull { i ->
                     val doc = docs.optJSONObject(i) ?: return@mapNotNull null
                     val email = doc.optString("name").substringAfterLast('/').replace("_", ".")
-                    runCatching { parseDoc(doc.toString(), email) }.getOrNull()
+                    runCatching {
+                        val u = parseDoc(doc.toString(), email)
+                        if (u.photoUrl.isBlank()) {
+                            val rtdbUrl = rtdbPhotos[AuthValidator.normalizeEmail(u.email)]
+                            if (!rtdbUrl.isNullOrBlank()) u.copy(photoUrl = rtdbUrl) else u
+                        } else {
+                            u
+                        }
+                    }.getOrNull()
                 }.sortedBy { it.email })
             }
         } catch (t: Throwable) { Result.failure(IllegalStateException(readableNetworkFailure(t), t)) } finally { conn.disconnect() }
@@ -573,6 +602,42 @@ object FirebaseUserRepo {
         return patchFields(idToken, AuthValidator.normalizeEmail(email), fields)
     }
 
+    /**
+     * Syncs the driver's Gmail profile photo URL to Firestore (best-effort) and RTDB mirror
+     * so Admin Drivers, Bookings, and Revenue always show Gmail profile pictures even before rules deploy.
+     */
+    fun syncDriverPhoto(
+        context: Context,
+        idToken: String?,
+        emailRaw: String,
+        localPhotoUrl: String,
+        remotePhotoUrl: String = ""
+    ) {
+        val normEmail = AuthValidator.normalizeEmail(emailRaw)
+        val cleanUrl = localPhotoUrl.trim().take(400)
+        if (normEmail.isBlank() || !cleanUrl.startsWith("http")) return
+        val prefs = context.applicationContext.getSharedPreferences("tf_photo_sync", Context.MODE_PRIVATE)
+        val syncedKey = "rtdb_$normEmail"
+        val rtdbAlreadySynced = prefs.getString(syncedKey, "") == cleanUrl
+        if (rtdbAlreadySynced && (remotePhotoUrl == cleanUrl || idToken.isNullOrBlank())) return
+        if (!idToken.isNullOrBlank() && remotePhotoUrl != cleanUrl) {
+            val fields = JSONObject()
+                .put("photoUrl", strField(cleanUrl))
+                .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+            runCatching { patchFields(idToken, normEmail, fields) }
+        }
+        if (!rtdbAlreadySynced) {
+            val payload = JSONObject()
+                .put("email", normEmail)
+                .put("photoUrl", cleanUrl)
+                .put("updatedAt", System.currentTimeMillis())
+                .toString()
+            if (rtdbPutJson("$RTDB_ROOT/driver_photos/${ReferralRepo.rtdbKey(normEmail)}.json", payload)) {
+                prefs.edit().putString(syncedKey, cleanUrl).apply()
+            }
+        }
+    }
+
     /** Records app version & active install heartbeat at most once every 6h (or immediately on version change). */
     fun sendAppHeartbeatIfDue(
         context: Context,
@@ -618,7 +683,7 @@ object FirebaseUserRepo {
             .put("active", JSONObject().put("booleanValue", active))
             .put("showAlert", JSONObject().put("booleanValue", active && showAlert))
             .put("mandatoryUpdate", JSONObject().put("booleanValue", active && mandatoryUpdate))
-            .put("minAppVersion", strField(if (active && mandatoryUpdate) minAppVersion.trim().take(32) else ""))
+            .put("minAppVersion", strField(if (active) minAppVersion.trim().take(32) else ""))
             .put("updatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
         val mask = "updateMask.fieldPaths=message&updateMask.fieldPaths=active&updateMask.fieldPaths=showAlert" +
             "&updateMask.fieldPaths=mandatoryUpdate&updateMask.fieldPaths=minAppVersion&updateMask.fieldPaths=updatedAt"
@@ -723,7 +788,8 @@ object FirebaseUserRepo {
         pickupAddr: String? = null,
         dropAddr: String? = null,
         pickupKm: Double = -1.0,
-        tripKm: Double = -1.0
+        tripKm: Double = -1.0,
+        speedMs: Long = 0L
     ) {
         val email = AuthSession.email(context)
         if (!AuthSession.isLoggedIn(context) || email.isBlank() || AuthValidator.isSuperAdmin(email) || localRideId <= 0L) return
@@ -734,11 +800,12 @@ object FirebaseUserRepo {
             .joinToString("") { "%02x".format(it) }
         val safePickup = pickupAddr?.trim()?.take(160).orEmpty()
         val safeDrop = dropAddr?.trim()?.take(160).orEmpty()
-        val routeSig = "$safePickup|$safeDrop|$pickupKm|$tripKm"
+        val safeSpeedMs = speedMs.coerceIn(0L, 600_000L)
+        val routeSig = "$safePickup|$safeDrop|$pickupKm|$tripKm|$safeSpeedMs"
         val alreadySynced = syncPrefs.getBoolean(id, false)
         val syncedRouteKey = "route_$id"
         val hadRouteSynced = syncPrefs.getString(syncedRouteKey, "") == routeSig
-        val hasNewRoute = safePickup.isNotEmpty() || safeDrop.isNotEmpty() || pickupKm >= 0.0 || tripKm >= 0.0
+        val hasNewRoute = safePickup.isNotEmpty() || safeDrop.isNotEmpty() || pickupKm >= 0.0 || tripKm >= 0.0 || safeSpeedMs > 0L
         if (alreadySynced && (!hasNewRoute || hadRouteSynced)) return
         freshIdToken { token ->
             if (token.isNullOrBlank()) return@freshIdToken
@@ -767,8 +834,22 @@ object FirebaseUserRepo {
                 if (tripKm.isFinite() && tripKm >= 0.0 && tripKm <= 2000.0) {
                     fields.put("tripKm", JSONObject().put("doubleValue", tripKm))
                 }
-                val err = patchDocument(token, "$BOOKINGS_URL/$id", fields)
+                if (safeSpeedMs > 0L) {
+                    fields.put("speedMs", JSONObject().put("integerValue", safeSpeedMs.toString()))
+                }
+                var err = patchDocument(token, "$BOOKINGS_URL/$id", fields)
+                if (err != null && safeSpeedMs > 0L && err.contains("permission", ignoreCase = true)) {
+                    fields.remove("speedMs")
+                    err = patchDocument(token, "$BOOKINGS_URL/$id", fields)
+                }
                 if (err == null) {
+                    if (safeSpeedMs > 0L) {
+                        val meta = JSONObject()
+                            .put("speedMs", safeSpeedMs)
+                            .put("updatedAt", System.currentTimeMillis())
+                            .toString()
+                        rtdbPutJson("$RTDB_ROOT/booking_meta/$id.json", meta)
+                    }
                     syncPrefs.edit()
                         .putBoolean(id, true)
                         .putString(syncedRouteKey, routeSig)
@@ -796,7 +877,8 @@ object FirebaseUserRepo {
                     entry.pickupAddr,
                     entry.dropAddr,
                     entry.pickupKm,
-                    entry.tripKm
+                    entry.tripKm,
+                    entry.speedMs
                 )
             }
         }
@@ -823,7 +905,8 @@ object FirebaseUserRepo {
             pickupAddr = string("pickupAddr"),
             dropAddr = string("dropAddr"),
             pickupKm = number("pickupKm"),
-            tripKm = number("tripKm")
+            tripKm = number("tripKm"),
+            speedMs = f.optJSONObject("speedMs")?.optString("integerValue")?.toLongOrNull() ?: 0L
         )
     }
 
@@ -888,7 +971,7 @@ object FirebaseUserRepo {
         if (!AuthValidator.isSuperAdmin(actingEmail)) return Result.failure(IllegalAccessException("Only superadmin can view bookings."))
         if (sinceMs > 0L) {
             return runBookingsQuery(idToken, op = "GREATER_THAN_OR_EQUAL", valueMs = sinceMs, ascending = false, limit = 1000)
-                .map { list -> list.sortedByDescending { it.bookedAt } }
+                .map { list -> mergeBookingSpeedMeta(list.sortedByDescending { it.bookedAt }) }
         }
         val all = mutableListOf<BookingSummary>()
         var pageToken = ""
@@ -920,7 +1003,7 @@ object FirebaseUserRepo {
                 pageToken = json.optString("nextPageToken", "").trim()
                 if (pageToken.isBlank()) break
             }
-            Result.success(all.sortedByDescending { it.bookedAt })
+            Result.success(mergeBookingSpeedMeta(all.sortedByDescending { it.bookedAt }))
         } catch (t: Throwable) { Result.failure(IllegalStateException(readableNetworkFailure(t), t)) }
     }
 
@@ -1397,6 +1480,9 @@ object FirebaseUserRepo {
         if (user.forceUpdateVersion.trim().isNotBlank()) {
             fields.put("forceUpdateVersion", strField(user.forceUpdateVersion.trim()))
         }
+        if (user.photoUrl.trim().startsWith("http")) {
+            fields.put("photoUrl", strField(user.photoUrl.trim().take(400)))
+        }
         val payload = JSONObject().put("fields", fields).toString()
 
         val conn = (URL("$BASE_URL/$docId").openConnection() as HttpURLConnection).apply {
@@ -1561,5 +1647,64 @@ object FirebaseUserRepo {
     private fun readBody(stream: java.io.InputStream?): String {
         if (stream == null) return ""
         return BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
+    }
+
+    private fun rtdbGetObject(urlStr: String): JSONObject? = runCatching {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 6_000
+            readTimeout = 6_000
+        }
+        try {
+            if (conn.responseCode !in 200..299) return null
+            val raw = readBody(conn.inputStream).trim()
+            if (raw.isEmpty() || raw == "null") null else JSONObject(raw)
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    private fun rtdbPutJson(urlStr: String, body: String): Boolean = runCatching {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "PUT"
+            connectTimeout = 6_000
+            readTimeout = 6_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        try {
+            conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+            conn.responseCode in 200..299
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
+
+    private fun fetchDriverPhotosMap(): Map<String, String> {
+        val obj = rtdbGetObject("$RTDB_ROOT/driver_photos.json") ?: return emptyMap()
+        val out = HashMap<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val item = obj.optJSONObject(k) ?: continue
+            val email = AuthValidator.normalizeEmail(item.optString("email"))
+            val url = item.optString("photoUrl").trim()
+            if (email.isNotBlank() && url.startsWith("http")) {
+                out[email] = url
+            }
+        }
+        return out
+    }
+
+    private fun mergeBookingSpeedMeta(list: List<BookingSummary>): List<BookingSummary> {
+        if (list.isEmpty() || list.all { it.speedMs > 0L }) return list
+        val metaObj = rtdbGetObject("$RTDB_ROOT/booking_meta.json") ?: return list
+        return list.map { b ->
+            if (b.speedMs > 0L) b
+            else {
+                val ms = metaObj.optJSONObject(b.id)?.optLong("speedMs", 0L) ?: 0L
+                if (ms > 0L) b.copy(speedMs = ms) else b
+            }
+        }
     }
 }

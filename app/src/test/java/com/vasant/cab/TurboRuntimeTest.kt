@@ -3,6 +3,8 @@ package com.vasant.cab
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -1160,5 +1162,248 @@ class TurboRuntimeTest {
             upiClosedAfterSeen = enter.upiClosedAfterSeen
         )
         assertTrue(stoppedUpi.upiClosedAfterSeen)
+    }
+
+    @Test
+    fun uberTripRadarLostAndNonAddressLabelsNeverFalseConfirmOrPolluteAddresses() {
+        assertTrue(OutcomeText.isLost("Another driver nmatched to this"))
+        assertTrue(OutcomeText.isLost("Another driver matched to this"))
+        assertTrue(OutcomeText.isLost("Matched to another driver"))
+        assertFalse(OutcomeText.isLost("You matched to this trip"))
+
+        assertFalse(OutcomeText.buttonChangeIsProof("Uber", "k", "k"))
+        assertFalse(OutcomeText.placesAreProof("Uber", 5_000L))
+        assertTrue(OutcomeText.buttonChangeIsProof("Rapido", "k", "k"))
+        assertTrue(OutcomeText.placesAreProof("Rapido", 1_000L))
+        assertFalse(OutcomeText.placesAreProof("Ola", 1_000L))
+        assertTrue(OutcomeText.placesAreProof("Ola", 2_500L))
+
+        val poisoned = RideParser.parse(
+            listOf("Uber", "₹819", "4.0 km", "Ride Helper", "Another driver nmatched to this"),
+            TurboRuntime.defaultKeywords()
+        )
+        org.junit.Assert.assertNull(poisoned.pickupAddr)
+        org.junit.Assert.assertNull(poisoned.dropAddr)
+    }
+
+    @Test
+    fun updateAnnouncementOnlyShowsToOlderVersionsAndKeepsNonUpdateBroadcasts() {
+        val updateTemplate = com.vasant.cab.FirebaseUserRepo.Announcement(
+            message = "A new version of the app is available. Please update for the best experience.",
+            active = true,
+            showAlert = true,
+            mandatoryUpdate = false,
+            minAppVersion = "1.0.8"
+        )
+        assertEquals(true, com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(updateTemplate, "1.0.7"))
+        assertEquals(false, com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(updateTemplate, "1.0.8"))
+        assertEquals(false, com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(updateTemplate, "1.0.9"))
+
+        val legacyUpdateNoMin = updateTemplate.copy(minAppVersion = "")
+        org.junit.Assert.assertNull(
+            com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(legacyUpdateNoMin, "1.0.8", null)
+        )
+        assertEquals(
+            false,
+            com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(legacyUpdateNoMin, "1.0.8", "1.0.8")
+        )
+        assertEquals(
+            true,
+            com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(legacyUpdateNoMin, "1.0.7", "1.0.8")
+        )
+
+        val generalNotice = com.vasant.cab.FirebaseUserRepo.Announcement(
+            message = "We will be doing short maintenance tonight. The app may be slow for a few minutes.",
+            active = true,
+            showAlert = true,
+            mandatoryUpdate = false,
+            minAppVersion = ""
+        )
+        assertEquals(true, com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(generalNotice, "1.0.8"))
+        assertEquals(true, com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(generalNotice, "1.0.9"))
+    }
+
+    @Test
+    fun rapidoMultiOrderDistinctFaresDetectsMixedTabAndCardWithoutFlaggingSingleCardExtras() {
+        val singleCardWithExtras = listOf("Rapido", "₹68", "+ ₹10", "₹15/km", "1.2 km", "4.0 km", "Accept")
+        assertEquals(setOf(78), RideParser.distinctFares(singleCardWithExtras))
+        assertFalse(RideParser.hasMultipleDistinctFares(singleCardWithExtras))
+
+        val mixedTabAndCard = listOf("₹438", "₹68", "1.2 km", "Kharadi", "4.0 km", "Viman Nagar", "Accept")
+        assertEquals(setOf(438, 68), RideParser.distinctFares(mixedTabAndCard))
+        assertTrue(RideParser.hasMultipleDistinctFares(mixedTabAndCard))
+    }
+
+    @Test
+    fun declinePickIgnoresAddressWordsAndRapidoTabRankerPrioritizesStrictlyHigherTab() {
+        val accept = DeclinePick.Node(text = "Accept", left = 180, top = 800, right = 900, bottom = 900, clickable = true)
+        val bypassAddr = DeclinePick.Node(text = "Bypass Road, Pune", left = 40, top = 520, right = 700, bottom = 580, clickable = false)
+        val closeAddr = DeclinePick.Node(text = "Close to Station", left = 40, top = 600, right = 700, bottom = 660, clickable = false)
+        val closeIcon = DeclinePick.Node(text = "×", left = 40, top = 800, right = 140, bottom = 900, clickable = true)
+        val picked = DeclinePick.pick(listOf(bypassAddr, closeAddr, closeIcon, accept), accept, 2.5f, arrayOf("accept"))
+        org.junit.Assert.assertEquals(2, picked)
+
+        val tabs = listOf(
+            RapidoTabRanker.TabCandidate(0, "200:68", 68.0),
+            RapidoTabRanker.TabCandidate(1, "400:438", 438.0)
+        )
+        val higher = RapidoTabRanker.pickNext(
+            tabs = tabs,
+            triedAtMs = emptyMap(),
+            nowMs = 10_000L,
+            minFareOk = { it >= 50.0 },
+            minExclusiveFare = 69.0
+        )
+        org.junit.Assert.assertNotNull(higher)
+        org.junit.Assert.assertEquals(438.0, higher!!.fare, 0.01)
+
+        val noneHigher = RapidoTabRanker.pickNext(
+            tabs = tabs,
+            triedAtMs = emptyMap(),
+            nowMs = 10_000L,
+            minFareOk = { it >= 50.0 },
+            minExclusiveFare = 439.0
+        )
+        org.junit.Assert.assertNull(noneHigher)
+
+        // Sensitive banking matcher rejects false-positive words like playback/credentialmanager/powerbank
+        assertFalse(TripAccessibilityService.isSensitivePaymentOrBankingApp("com.example.playback"))
+        assertFalse(TripAccessibilityService.isSensitivePaymentOrBankingApp("com.android.credentialmanager"))
+        assertFalse(TripAccessibilityService.isSensitivePaymentOrBankingApp("com.company.powerbank"))
+        assertTrue(TripAccessibilityService.isSensitivePaymentOrBankingApp("com.hdfcbank.pay"))
+        assertTrue(TripAccessibilityService.isSensitivePaymentOrBankingApp("com.bankofindia.mobile"))
+        assertTrue(TripAccessibilityService.isSensitivePaymentOrBankingApp("com.dreamplug.androidapp"))
+    }
+
+    @Test
+    fun paytmNotificationParserReadsOnlyPaytmIncomingCreditsAndBookingsDefaultToday() {
+        assertEquals(BookingDateFilter.TODAY, BookingFilterCriteria().dateFilter)
+        assertTrue(PaytmNotificationParser.isAdminSessionAuthorized(isLoggedIn = true, isSuperAdmin = true))
+        assertFalse(PaytmNotificationParser.isAdminSessionAuthorized(isLoggedIn = true, isSuperAdmin = false))
+        assertFalse(PaytmNotificationParser.isAdminSessionAuthorized(isLoggedIn = false, isSuperAdmin = true))
+        assertFalse(PaytmNotificationParser.isAdminSessionAuthorized(isLoggedIn = false, isSuperAdmin = false))
+
+        // Strictly rejects non-PhonePe packages (Paytm, GPay, SMS, etc.)
+        assertNull(
+            PaytmNotificationParser.parseIncomingCredit(
+                "net.one97.paytm",
+                listOf("Received ₹299 from Rahul Sharma"),
+                1_700_000_000_000L
+            )
+        )
+        assertNull(
+            PaytmNotificationParser.parseIncomingCredit(
+                "com.google.android.apps.nbu.paisa.user",
+                listOf("Rahul paid you ₹299"),
+                1_700_000_000_000L
+            )
+        )
+
+        // Parses consumer PhonePe incoming payment notifications cleanly
+        val credit1 = PaytmNotificationParser.parseIncomingCredit(
+            PaytmNotificationParser.PKG_PHONEPE,
+            listOf("Money Received!", "Received ₹299.00 from Rahul Sharma. Balance ₹1,500"),
+            1_700_000_001_000L
+        )
+        assertNotNull(credit1)
+        assertEquals(299, credit1!!.amountRs)
+        assertEquals("Rahul Sharma", credit1.payerName)
+
+        // Parses PhonePe Business & "sent ₹X to you" incoming notifications
+        val credit2 = PaytmNotificationParser.parseIncomingCredit(
+            PaytmNotificationParser.PKG_PHONEPE_BUSINESS,
+            listOf("Payment Received", "₹180 received from Suresh Patil via PhonePe UPI"),
+            1_700_000_002_000L
+        )
+        assertNotNull(credit2)
+        assertEquals(180, credit2!!.amountRs)
+        assertEquals("Suresh Patil", credit2.payerName)
+
+        val credit3 = PaytmNotificationParser.parseIncomingCredit(
+            PaytmNotificationParser.PKG_PHONEPE,
+            listOf("Vikram Kale sent ₹100 to you"),
+            1_700_000_003_000L
+        )
+        assertNotNull(credit3)
+        assertEquals(100, credit3!!.amountRs)
+        assertEquals("Vikram Kale", credit3.payerName)
+
+        // Rejects outgoing payments, failed alerts, promos, settlements, and collect requests
+        assertNull(
+            PaytmNotificationParser.parseIncomingCredit(
+                PaytmNotificationParser.PKG_PHONEPE,
+                listOf("Paid ₹299 to Rahul Sharma"),
+                1_700_000_004_000L
+            )
+        )
+        assertNull(
+            PaytmNotificationParser.parseIncomingCredit(
+                PaytmNotificationParser.PKG_PHONEPE,
+                listOf("You sent ₹299 to Rahul Sharma"),
+                1_700_000_004_500L
+            )
+        )
+        assertNull(
+            PaytmNotificationParser.parseIncomingCredit(
+                PaytmNotificationParser.PKG_PHONEPE,
+                listOf("₹299 debited from PhonePe Bank Account"),
+                1_700_000_005_000L
+            )
+        )
+        assertNull(
+            PaytmNotificationParser.parseIncomingCredit(
+                PaytmNotificationParser.PKG_PHONEPE,
+                listOf("Win cashback up to ₹500 received on your next order!"),
+                1_700_000_006_000L
+            )
+        )
+        assertNull(
+            PaytmNotificationParser.parseIncomingCredit(
+                PaytmNotificationParser.PKG_PHONEPE,
+                listOf("Payment of ₹299 failed"),
+                1_700_000_007_000L
+            )
+        )
+        assertNull(
+            PaytmNotificationParser.parseIncomingCredit(
+                PaytmNotificationParser.PKG_PHONEPE_BUSINESS,
+                listOf("Settlement of ₹1,500.00 processed to your bank"),
+                1_700_000_008_000L
+            )
+        )
+        val hindiCredit = PaytmNotificationParser.parseIncomingCredit(
+            PaytmNotificationParser.PKG_PHONEPE_BUSINESS,
+            listOf("₹299 मिले"),
+            1_700_000_009_000L
+        )
+        assertNotNull(hindiCredit)
+        assertEquals(299, hindiCredit!!.amountRs)
+    }
+
+    @Test
+    fun upiPaymentHelperBuildsMerchantUriAndValidQrMatrix() {
+        val uri = UpiPaymentHelper.buildPaymentUriString(
+            amountRs = 299,
+            planLabel = "30 Days",
+            driverName = "Rahul & Patil!",
+            driverMobile = "+91 98765 43210"
+        )
+        assertTrue(uri.startsWith("upi://pay?"))
+        assertTrue(uri.contains("pa=garjevithal%40ybl"))
+        assertTrue(uri.contains("pn=Garje%20Vasant"))
+        assertTrue(uri.contains("am=299.00"))
+        assertTrue(uri.contains("cu=INR"))
+        assertTrue(uri.contains("tn=Rahul%20Patil%2030%20Days%203210"))
+
+        val grid = QrMatrixEncoder.encode(uri)
+        assertNotNull(grid)
+        assertEquals(grid!!.size, grid[0].size)
+        assertTrue("Expected valid QR grid >= 29x29", grid.size >= 29)
+        // Top-left finder corners and dark module check
+        assertTrue(grid[0][0])
+        assertTrue(grid[0][6])
+        assertTrue(grid[6][0])
+        assertTrue(grid[6][6])
+        assertTrue(grid[grid.size - 8][8])
     }
 }

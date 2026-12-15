@@ -117,6 +117,50 @@ object AppUpdater {
         return Regex("\\d+").findAll(cleaned).mapNotNull { it.value.toIntOrNull() }.toList().ifEmpty { listOf(0) }
     }
 
+    /** Returns true when an admin announcement text represents an app update prompt. */
+    fun isUpdateAnnouncementText(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        val lower = raw.lowercase(java.util.Locale.ROOT)
+        return lower.contains("new version") ||
+            lower.contains("update available") ||
+            lower.contains("please update") ||
+            lower.contains("install the update") ||
+            lower.contains("download update") ||
+            lower.contains("latest version") ||
+            lower.contains("app update") ||
+            lower.contains("update app") ||
+            lower.contains("mandatory update") ||
+            lower.contains("update for the best") ||
+            lower.contains("अपडेट") ||
+            lower.contains("नया वर्जन") ||
+            lower.contains("नवीन आवृत्ती") ||
+            lower.contains("नवीन व्हर्जन")
+    }
+
+    /** Returns true when an announcement targets outdated app versions rather than all drivers. */
+    fun isUpdateAnnouncement(message: String, mandatoryUpdate: Boolean = false, minAppVersion: String = ""): Boolean {
+        return mandatoryUpdate || minAppVersion.isNotBlank() || isUpdateAnnouncementText(message)
+    }
+
+    /**
+     * Decides whether an announcement should be shown on [localVersionRaw].
+     * Returns null only when an update-type announcement has no minAppVersion and [latestRemoteVersionRaw]
+     * must be resolved from GitHub first.
+     */
+    fun shouldShowAnnouncement(
+        announcement: com.vasant.cab.FirebaseUserRepo.Announcement,
+        localVersionRaw: String,
+        latestRemoteVersionRaw: String? = null
+    ): Boolean? {
+        if (!announcement.active || announcement.message.isBlank()) return false
+        if (!isUpdateAnnouncement(announcement.message, announcement.mandatoryUpdate, announcement.minAppVersion)) {
+            return true
+        }
+        val targetVersion = announcement.minAppVersion.trim().ifBlank { latestRemoteVersionRaw?.trim().orEmpty() }
+        if (targetVersion.isBlank()) return null
+        return isNewerVersion(targetVersion, localVersionRaw)
+    }
+
     internal fun extractTagFromReleaseUrl(url: String?): String? {
         if (url.isNullOrBlank()) return null
         val marker = "/releases/tag/"

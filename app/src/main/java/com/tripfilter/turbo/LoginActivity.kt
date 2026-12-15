@@ -197,6 +197,10 @@ class LoginActivity : AppCompatActivity() {
                             if (currentVer.isNotBlank() && outcome.user.appVersion != currentVer) {
                                 FirebaseUserRepo.updateAppVersion(fbToken, outcome.user.email, currentVer)
                             }
+                            val photoUrl = AuthSession.resolveGooglePhotoUrl(this)
+                            FirebaseUserRepo.syncDriverPhoto(
+                                this, fbToken, outcome.user.email, photoUrl, outcome.user.photoUrl
+                            )
                         }
                         runOnUiThread { handleOutcome(outcome) }
                     }

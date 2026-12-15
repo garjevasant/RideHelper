@@ -1,13 +1,16 @@
 package com.vasant.cab
 
 import android.app.DatePickerDialog
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.Editable
 import android.text.InputFilter
 import android.text.SpannableStringBuilder
@@ -89,19 +92,23 @@ class SuperAdminActivity : AppCompatActivity() {
     private val snoozedRechargeKeys = HashSet<String>()
     private val alertedRechargeKeys = HashSet<String>()
     private var activeRechargeDialog: android.app.Dialog? = null
+    private var activeRechargePaytmUpdater: (() -> Unit)? = null
+    private val paytmCreditListener: (PaytmCreditEvent?) -> Unit = { event ->
+        onAdminPaytmCreditUpdate(event)
+    }
 
     // ── UI state ────────────────────────────────────────────
     private var selectedTab = R.id.admin_nav_dashboard
     private var changingTab = false
     private var userFilter = UserFilter.ALL
     private var userSort = UserSort.NEWEST
-    private var bookingCriteria = BookingFilterCriteria(dateFilter = BookingDateFilter.WEEK)
+    private var bookingCriteria = BookingFilterCriteria(dateFilter = BookingDateFilter.TODAY)
     private var usersLoading = false
     private var bookingsLoading = false
     private var announcementLoading = false
     @Volatile private var archivingOldBookings = false
     private var connectivitySession: ConnectivityMonitor.Session? = null
-    private var revenuePeriod = Period.ALL
+    private var revenuePeriod = Period.TODAY
     private var archiveExpanded = false
 
     // ── Adapters ────────────────────────────────────────────
@@ -144,7 +151,6 @@ class SuperAdminActivity : AppCompatActivity() {
         selectedTab = savedInstanceState?.getInt(KEY_TAB) ?: R.id.admin_nav_dashboard
         b.adminWelcome.text = "Welcome Admin"
         b.adminAppVersionText.text = appVersionLabel()
-        b.adminUpdateStatusPill.text = appVersionLabel()
 
         setupLists()
         bindActions()
@@ -176,6 +182,8 @@ class SuperAdminActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::b.isInitialized) return
+        PaytmPaymentStore.addListener(paytmCreditListener)
+        renderPaytmMonitorCard()
         connectivitySession?.start()
         val age = System.currentTimeMillis() - maxOf(usersLoadedAt, bookingsLoadedAt)
         if (age > STALE_MS) refreshAll() else refreshRechargeRequests()
@@ -187,6 +195,7 @@ class SuperAdminActivity : AppCompatActivity() {
 
     override fun onPause() {
         SkeletonPulse.clearAll()
+        PaytmPaymentStore.removeListener(paytmCreditListener)
         connectivitySession?.stop()
         mainHandler.removeCallbacks(autoRefresh)
         mainHandler.removeCallbacks(rechargePoll)
@@ -195,9 +204,11 @@ class SuperAdminActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         SkeletonPulse.clearAll()
+        PaytmPaymentStore.removeListener(paytmCreditListener)
         connectivitySession?.stop()
         mainHandler.removeCallbacks(autoRefresh)
         mainHandler.removeCallbacks(rechargePoll)
+        activeRechargePaytmUpdater = null
         activeRechargeDialog?.dismiss()
         io.shutdown()
         super.onDestroy()
@@ -254,6 +265,7 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminSpeedTuningButton.setOnClickListener { showSpeedTuningDialog() }
         b.adminLogout.setOnClickListener {
             LogoutDialog.show(this, AuthSession.email(this)) {
+                PaytmPaymentStore.clearAll(this)
                 AuthSession.clear(this)
                 startActivity(Intent(this, LoginActivity::class.java))
                 finish()
@@ -267,11 +279,21 @@ class SuperAdminActivity : AppCompatActivity() {
                     "${AdminFormat.money(day.total)} · ${AdminFormat.plural(day.rides, "ride")}"
             }
         }
-        b.adminCheckUpdateButton.setOnClickListener { checkAdminAppUpdate(autoPrompt = false) }
+        b.adminAppVersionText.setOnClickListener {
+            animatePress(it)
+            checkAdminAppUpdate(autoPrompt = false)
+        }
 
         // Drivers
         b.adminAddUser.setOnClickListener { showUserForm(null) }
-        b.adminUserSearch.addTextChangedListener(afterChange { renderUsers() })
+        b.adminUserSearch.addTextChangedListener(afterChange {
+            val q = b.adminUserSearch.text?.toString().orEmpty()
+            b.adminUserSearchClear.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+            renderUsers()
+        })
+        b.adminUserSearchClear.setOnClickListener {
+            b.adminUserSearch.setText("")
+        }
         b.adminUserSort.setOnClickListener { pickUserSort() }
         b.adminExportUsers.setOnClickListener {
             exportDriversMenu()
@@ -293,7 +315,7 @@ class SuperAdminActivity : AppCompatActivity() {
         }
         b.adminBookingClearFilters.setOnClickListener {
             bookingCriteria = BookingFilterCriteria(
-                dateFilter = if (bookingCriteria.dateFilter == BookingDateFilter.CUSTOM) BookingDateFilter.WEEK else bookingCriteria.dateFilter,
+                dateFilter = if (bookingCriteria.dateFilter == BookingDateFilter.CUSTOM) BookingDateFilter.TODAY else bookingCriteria.dateFilter,
                 query = b.adminBookingSearch.text?.toString().orEmpty()
             )
             renderBookingChips()
@@ -324,7 +346,6 @@ class SuperAdminActivity : AppCompatActivity() {
             b.adminMessageCounter.text = "${b.adminMessageInput.text?.length ?: 0}/$MESSAGE_LIMIT"
         })
         b.adminSendMessage.setOnClickListener { saveMessage(true) }
-        b.adminPushMandatoryUpdateButton.setOnClickListener { pushMandatoryUpdateNow() }
         b.adminRemovePublishedMessage.setOnClickListener { saveMessage(false) }
     }
 
@@ -416,6 +437,7 @@ class SuperAdminActivity : AppCompatActivity() {
             runUi {
                 result.onSuccess { list ->
                     pendingRechargeRequests = list
+                    renderPaytmMonitorCard()
                     maybeShowNextRechargePopup()
                 }
             }
@@ -455,6 +477,7 @@ class SuperAdminActivity : AppCompatActivity() {
         val amountTv = dlg.findViewById<TextView>(R.id.admReqAmount)
         val planMetaTv = dlg.findViewById<TextView>(R.id.admReqPlanMeta)
         val reqAtTv = dlg.findViewById<TextView>(R.id.admReqRequestedAt)
+        val paytmBadgeTv = dlg.findViewById<TextView>(R.id.admReqPaytmBadge)
         val avatarTv = dlg.findViewById<TextView>(R.id.admReqAvatar)
         val nameTv = dlg.findViewById<TextView>(R.id.admReqDriverName)
         val emailTv = dlg.findViewById<TextView>(R.id.admReqEmail)
@@ -498,7 +521,41 @@ class SuperAdminActivity : AppCompatActivity() {
         val vehicleText = req.vehicleNo.ifBlank { "—" }
         phoneVehicleTv.text = "📱 $mobileText   ·   🚖 $vehicleText"
         validityPreviewTv.text = "Current: $currentExpiry\nAfter activation: Valid till ${AdminFormat.date(newExpiry)}, ${AdminFormat.time(newExpiry)}"
-        activateBtn.text = "✓  Activate $planLabel  (₹${req.priceRs})"
+
+        fun refreshPaytmBadge() {
+            val match = PaytmPaymentStore.findMatchForRequest(this, req.priceRs, req.requestedAt)
+            val latestOther = if (match == null) PaytmPaymentStore.latestUnusedCredit(this) else null
+            paytmBadgeTv.setOnClickListener(null)
+            when {
+                match != null -> {
+                    val who = if (match.payerName.isNotBlank()) " from ${match.payerName}" else ""
+                    paytmBadgeTv.visibility = View.VISIBLE
+                    paytmBadgeTv.setTextColor(Color.parseColor("#5CF29B"))
+                    paytmBadgeTv.text = "✅ PhonePe ₹${match.amountRs} Received$who · ${relativeTimeShort(match.receivedAt)}"
+                    activateBtn.text = "⚡ Fast Activate · PhonePe ₹${req.priceRs} Verified"
+                }
+                latestOther != null -> {
+                    val who = if (latestOther.payerName.isNotBlank()) " from ${latestOther.payerName}" else ""
+                    paytmBadgeTv.visibility = View.VISIBLE
+                    paytmBadgeTv.setTextColor(Color.parseColor("#FDE047"))
+                    paytmBadgeTv.text = "💳 Latest PhonePe: ₹${latestOther.amountRs}$who (${relativeTimeShort(latestOther.receivedAt)})"
+                    activateBtn.text = "✓  Activate $planLabel  (₹${req.priceRs})"
+                }
+                !isNotificationAccessEnabled() -> {
+                    paytmBadgeTv.visibility = View.VISIBLE
+                    paytmBadgeTv.setTextColor(Color.parseColor("#93C5FD"))
+                    paytmBadgeTv.text = "ⓘ Tap to enable PhonePe Reader for auto-verify"
+                    paytmBadgeTv.setOnClickListener { openNotificationAccess() }
+                    activateBtn.text = "✓  Activate $planLabel  (₹${req.priceRs})"
+                }
+                else -> {
+                    paytmBadgeTv.visibility = View.GONE
+                    activateBtn.text = "✓  Activate $planLabel  (₹${req.priceRs})"
+                }
+            }
+        }
+        refreshPaytmBadge()
+        activeRechargePaytmUpdater = { if (dlg.isShowing) refreshPaytmBadge() }
 
         val pulse = android.animation.AnimatorSet().apply {
             val sx = android.animation.ObjectAnimator.ofFloat(halo, View.SCALE_X, 1f, 1.09f, 1f).apply {
@@ -522,8 +579,9 @@ class SuperAdminActivity : AppCompatActivity() {
         }
 
         activateBtn.setOnClickListener {
+            val matchedCreditId = PaytmPaymentStore.findMatchForRequest(this, req.priceRs, req.requestedAt)?.id
             dlg.dismiss()
-            activatePlanFromRequest(req)
+            activatePlanFromRequest(req, matchedCreditId)
         }
         laterBtn.setOnClickListener {
             snoozedRechargeKeys.add(reqKey)
@@ -535,6 +593,7 @@ class SuperAdminActivity : AppCompatActivity() {
         }
         dlg.setOnDismissListener {
             pulse.cancel()
+            activeRechargePaytmUpdater = null
             if (activeRechargeDialog === dlg) {
                 activeRechargeDialog = null
             }
@@ -574,7 +633,10 @@ class SuperAdminActivity : AppCompatActivity() {
         }
     }
 
-    private fun activatePlanFromRequest(req: FirebaseUserRepo.RechargeRequest) {
+    private fun activatePlanFromRequest(
+        req: FirebaseUserRepo.RechargeRequest,
+        matchedPaytmId: String? = null
+    ) {
         val now = System.currentTimeMillis()
         val matchedUser = users.firstOrNull { it.email.equals(req.email, ignoreCase = true) }
         val start = now
@@ -593,6 +655,9 @@ class SuperAdminActivity : AppCompatActivity() {
             } else null
             runUi {
                 endLoad()
+                if (subErr == null && !matchedPaytmId.isNullOrBlank()) {
+                    PaytmPaymentStore.markMatched(this, matchedPaytmId, req.email, now)
+                }
                 if (subErr != null) {
                     toast(subErr)
                 } else if (reqErr != null) {
@@ -603,6 +668,7 @@ class SuperAdminActivity : AppCompatActivity() {
                     toast("✅ $planLabel (₹${req.priceRs}) activated for ${req.username.ifBlank { req.email }}")
                 }
                 pendingRechargeRequests = pendingRechargeRequests.filterNot { it.id == req.id }
+                renderPaytmMonitorCard()
                 refreshAll()
             }
         }
@@ -835,6 +901,7 @@ class SuperAdminActivity : AppCompatActivity() {
 
         renderTopDrivers(s)
         renderExpiring(s, now)
+        renderPaytmMonitorCard()
     }
 
     private fun growthChip(s: DashboardSnapshot): Pair<String, Int> = when {
@@ -876,11 +943,14 @@ class SuperAdminActivity : AppCompatActivity() {
         val medals = listOf("🥇", "🥈", "🥉")
         val top = s.topDrivers.take(5)
         val best = top.firstOrNull()?.total?.coerceAtLeast(1.0) ?: 1.0
+        val photoByEmail = users.associate { AuthValidator.normalizeEmail(it.email) to it.photoUrl }
         b.adminTopDrivers.fillRows(top.mapIndexed { i, d ->
+            val photoUrl = photoByEmail[AuthValidator.normalizeEmail(d.email)].orEmpty()
             AdminRowModel(
                 key = d.email, rank = medals.getOrElse(i) { "${i + 1}" }, title = d.name,
                 subtitle = AdminFormat.plural(d.rides, "ride"), value = AdminFormat.money(d.total),
-                valueColor = color(R.color.adm_green), fraction = (d.total / best * 100).toInt()
+                valueColor = color(R.color.adm_green), fraction = (d.total / best * 100).toInt(),
+                photoUrl = photoUrl, showAvatar = true
             )
         })
         b.adminTopDriversEmpty.visibility = if (top.isEmpty()) View.VISIBLE else View.GONE
@@ -891,7 +961,8 @@ class SuperAdminActivity : AppCompatActivity() {
             AdminRowModel(
                 key = u.email, rank = "⏳", title = u.username.ifBlank { u.email.substringBefore('@') },
                 subtitle = "Expires ${AdminFormat.date(u.renewalAt)} · ${u.daysLeft(now)} days left",
-                value = "Renew", valueColor = color(R.color.adm_amber)
+                value = "Renew", valueColor = color(R.color.adm_amber),
+                photoUrl = u.photoUrl, showAvatar = true
             )
         }
         b.adminExpiringList.fillRows(rows) { row ->
@@ -1055,41 +1126,6 @@ class SuperAdminActivity : AppCompatActivity() {
                             }
                         }
                     }
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-    }
-
-    private fun pushMandatoryUpdateNow() {
-        val adminLocalVer = appVersionLabel().removePrefix("v").removePrefix("V")
-        beginLoad()
-        com.vasant.cab.update.AppUpdater.checkLatest(this) { updRes ->
-            if (isFinishing || isDestroyed) return@checkLatest
-            endLoad()
-            val remoteVer = updRes.getOrNull()?.versionName?.trim().orEmpty()
-            val targetVer = when {
-                remoteVer.isNotBlank() && com.vasant.cab.update.AppUpdater.isNewerVersion(remoteVer, adminLocalVer) -> remoteVer
-                remoteVer.isNotBlank() -> remoteVer
-                else -> adminLocalVer
-            }
-            val customMsg = b.adminMessageInput.text?.toString().orEmpty().trim()
-                .ifBlank { "Mandatory update Ver. $targetVer is required. Install now to continue using Ride Helper." }
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Push Mandatory Update?")
-                .setMessage(
-                    "All drivers below Ver. $targetVer will immediately receive an unskippable mandatory update popup " +
-                        "that stays on screen until they install the update."
-                )
-                .setPositiveButton("Push Now") { _, _ ->
-                    beginLoad()
-                    publishAnnouncementMessage(
-                        active = true,
-                        message = customMsg,
-                        alert = true,
-                        mandatory = true,
-                        minVer = targetVer
-                    )
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
@@ -1605,6 +1641,13 @@ class SuperAdminActivity : AppCompatActivity() {
         db.detailBookingFare.text = AdminFormat.money(booking.fare)
         db.detailBookingStatus.text = statusLabel
         db.detailBookingStatus.stylePill(statusColor, radiusDp = 14)
+        if (booking.speedMs > 0L) {
+            db.detailBookingSpeed.visibility = View.VISIBLE
+            db.detailBookingSpeed.text = "⚡ Accepted in ${booking.speedMs} ms"
+            db.detailBookingSpeed.stylePill(android.graphics.Color.parseColor("#38BDF8"), radiusDp = 12)
+        } else {
+            db.detailBookingSpeed.visibility = View.GONE
+        }
         db.detailBookingTime.text = if (booking.bookedAt > 0L) {
             "${AdminFormat.date(booking.bookedAt)} · ${AdminFormat.time(booking.bookedAt)}"
         } else {
@@ -1659,6 +1702,7 @@ class SuperAdminActivity : AppCompatActivity() {
                 appendLine("RideHelper Booking Details")
                 appendLine("Driver: $driverName (${booking.driverEmail})")
                 appendLine("App: $appName · Status: ${status.label}")
+                if (booking.speedMs > 0L) appendLine("Accept Speed: ${booking.speedMs} ms")
                 appendLine("Fare: ${AdminFormat.money(booking.fare)}")
                 if (booking.bookedAt > 0L) appendLine("Time: ${AdminFormat.date(booking.bookedAt)}, ${AdminFormat.time(booking.bookedAt)}")
                 appendLine("Pickup: ${booking.pickupAddr.ifBlank { "N/A" }}")
@@ -1777,12 +1821,15 @@ class SuperAdminActivity : AppCompatActivity() {
                 b.adminPodiumFireworks.startAmbientLoop()
             }
         }
+        val photoByEmail = users.associate { AuthValidator.normalizeEmail(it.email) to it.photoUrl }
         val remaining = totals.drop(3).take(47)
         rankAdapter.submitList(remaining.mapIndexed { i, d ->
+            val photoUrl = photoByEmail[AuthValidator.normalizeEmail(d.email)].orEmpty()
             AdminRowModel(
                 key = d.email, rank = "#${i + 4}", title = d.name,
                 subtitle = AdminFormat.plural(d.rides, "ride"), value = AdminFormat.money(d.total),
-                valueColor = color(R.color.adm_green), fraction = (d.total / best * 100).toInt()
+                valueColor = color(R.color.adm_green), fraction = (d.total / best * 100).toInt(),
+                photoUrl = photoUrl, showAvatar = true
             )
         })
         val periodTotal = totals.sumOf { it.total }
@@ -2200,20 +2247,23 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     private fun saveMessage(active: Boolean) {
-        var message = b.adminMessageInput.text?.toString().orEmpty().trim()
+        val message = b.adminMessageInput.text?.toString().orEmpty().trim()
         val alert = b.adminMessageAlert.isChecked
         val mandatory = active && b.adminMandatoryUpdateSwitch.isChecked
-        if (active && mandatory && message.isBlank()) {
-            message = "A new version of the app is available. Please install the update to continue."
-            b.adminMessageInput.setText(message)
-        }
-        if (active && message.isBlank()) { toast("Write a message first."); return }
+        if (active && message.isBlank() && !mandatory) { toast("Write a message first."); return }
         beginLoad()
-        if (mandatory) {
+        val updateTargeted = active && (mandatory || com.vasant.cab.update.AppUpdater.isUpdateAnnouncement(message, mandatory, ""))
+        if (updateTargeted) {
             com.vasant.cab.update.AppUpdater.checkLatest(this) { updRes ->
                 val latestVer = updRes.getOrNull()?.versionName?.trim().orEmpty()
                     .ifBlank { com.vasant.cab.update.AppUpdater.currentVersionName(this) }
-                publishAnnouncementMessage(active, message, alert, mandatory = true, minVer = latestVer)
+                val finalMessage = message.ifBlank {
+                    "Mandatory update Ver. $latestVer is required. Please install now to continue using Ride Helper."
+                }
+                if (finalMessage != message) {
+                    b.adminMessageInput.setText(finalMessage)
+                }
+                publishAnnouncementMessage(active, finalMessage, alert, mandatory = mandatory, minVer = latestVer)
             }
         } else {
             publishAnnouncementMessage(active, message, alert, mandatory = false, minVer = "")
@@ -2238,14 +2288,18 @@ class SuperAdminActivity : AppCompatActivity() {
                     b.adminMessageInput.setText("")
                     b.adminMessageAlert.isChecked = false
                     b.adminMandatoryUpdateSwitch.isChecked = false
-                    showPublishedMessage(if (active) message else "", active)
+                    showPublishedMessage(if (active) message else "", active, minVer)
                 }
             }
         }
     }
 
-    private fun showPublishedMessage(message: String, active: Boolean) {
-        b.adminPublishedMessageText.text = message
+    private fun showPublishedMessage(message: String, active: Boolean, minVer: String = "") {
+        b.adminPublishedMessageText.text = if (active && message.isNotBlank() && minVer.isNotBlank()) {
+            "$message\n\nTarget: Only older versions below v$minVer"
+        } else {
+            message
+        }
         b.adminPublishedMessageCard.visibility =
             if (active && message.isNotBlank()) View.VISIBLE else View.GONE
     }
@@ -2261,11 +2315,187 @@ class SuperAdminActivity : AppCompatActivity() {
             runUi {
                 announcementLoading = false
                 res.onSuccess { announcement ->
-                    showPublishedMessage(announcement.message, announcement.active)
+                    showPublishedMessage(announcement.message, announcement.active, announcement.minAppVersion)
+                    b.adminMessageAlert.isChecked = announcement.active && announcement.showAlert
                     b.adminMandatoryUpdateSwitch.isChecked = announcement.active && announcement.mandatoryUpdate
                 }
                 updateAdminSkeletons()
             }
+        }
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  Admin Paytm-Only Payment Reader & Fast Approval
+    // ════════════════════════════════════════════════════════
+    private fun onAdminPaytmCreditUpdate(event: PaytmCreditEvent?) {
+        if (isFinishing || isDestroyed || !::b.isInitialized) return
+        renderPaytmMonitorCard()
+        activeRechargePaytmUpdater?.invoke()
+        if (event != null) {
+            val who = if (event.payerName.isNotBlank()) " from ${event.payerName}" else ""
+            toast("💚 PhonePe ₹${event.amountRs} received$who")
+            val matched = pendingRechargeRequests.firstOrNull { it.priceRs == event.amountRs }
+            if (matched != null) {
+                snoozedRechargeKeys.removeAll { it.startsWith("${matched.id}@") }
+                maybeShowNextRechargePopup()
+            }
+            refreshRechargeRequests()
+        }
+    }
+
+    private fun renderPaytmMonitorCard() {
+        if (!::b.isInitialized) return
+        val enabled = isNotificationAccessEnabled()
+        val credits = PaytmPaymentStore.listRecent(this)
+        val matchedPair = pendingRechargeRequests.firstNotNullOfOrNull { req ->
+            PaytmPaymentStore.findMatchForRequest(this, req.priceRs, req.requestedAt)?.let { credit ->
+                req to credit
+            }
+        }
+        b.adminPaytmMonitorCard.setOnClickListener {
+            showRecentPaytmCreditsDialog()
+        }
+        when {
+            !enabled -> {
+                b.adminPaytmStatusTitle.text = "PhonePe Reader OFF (PhonePe Only)"
+                b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#FDE047"))
+                b.adminPaytmSubtitle.text =
+                    "Enable Notification Access to read incoming PhonePe payments for fast recharge approval"
+                b.adminPaytmActionBtn.visibility = View.VISIBLE
+                b.adminPaytmActionBtn.text = "Enable"
+                b.adminPaytmActionBtn.setBackgroundResource(R.drawable.bg_clay_btn_cyan)
+                b.adminPaytmActionBtn.setOnClickListener { openNotificationAccess() }
+            }
+            matchedPair != null -> {
+                val (req, credit) = matchedPair
+                val driverLabel = req.username.ifBlank { req.email }
+                val who = if (credit.payerName.isNotBlank()) " from ${credit.payerName}" else ""
+                b.adminPaytmStatusTitle.text = "⚡ PhonePe ₹${credit.amountRs} Verified · Ready"
+                b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#5CF29B"))
+                b.adminPaytmSubtitle.text =
+                    "$driverLabel (${req.planLabel.ifBlank { "${req.planDays}d" }}) · PhonePe$who ${relativeTimeShort(credit.receivedAt)}"
+                b.adminPaytmActionBtn.visibility = View.VISIBLE
+                b.adminPaytmActionBtn.text = "Approve"
+                b.adminPaytmActionBtn.setBackgroundResource(R.drawable.bg_clay_btn_green)
+                b.adminPaytmActionBtn.setOnClickListener {
+                    animatePress(it)
+                    activatePlanFromRequest(req, credit.id)
+                }
+            }
+            credits.isNotEmpty() -> {
+                val latest = credits.first()
+                val who = if (latest.payerName.isNotBlank()) latest.payerName else latest.appLabel()
+                val usedTag = if (latest.matchedRequestEmail.isNotBlank()) " · Approved" else ""
+                b.adminPaytmStatusTitle.text = "💚 PhonePe ₹${latest.amountRs} Received$usedTag"
+                b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#5CF29B"))
+                b.adminPaytmSubtitle.text = if (pendingRechargeRequests.isNotEmpty()) {
+                    "$who (${relativeTimeShort(latest.receivedAt)}) · ${pendingRechargeRequests.size} pending request(s)"
+                } else {
+                    "$who · ${relativeTimeShort(latest.receivedAt)} · Tap for history"
+                }
+                if (pendingRechargeRequests.isNotEmpty()) {
+                    b.adminPaytmActionBtn.visibility = View.VISIBLE
+                    b.adminPaytmActionBtn.text = "Review (${pendingRechargeRequests.size})"
+                    b.adminPaytmActionBtn.setBackgroundResource(R.drawable.bg_clay_btn_cyan)
+                    b.adminPaytmActionBtn.setOnClickListener {
+                        snoozedRechargeKeys.clear()
+                        maybeShowNextRechargePopup()
+                    }
+                } else {
+                    b.adminPaytmActionBtn.visibility = View.GONE
+                }
+            }
+            else -> {
+                b.adminPaytmStatusTitle.text = "💚 PhonePe Reader Active (PhonePe Only)"
+                b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#5CF29B"))
+                if (pendingRechargeRequests.isNotEmpty()) {
+                    b.adminPaytmSubtitle.text =
+                        "${pendingRechargeRequests.size} pending recharge request(s) · Waiting for PhonePe credit"
+                    b.adminPaytmActionBtn.visibility = View.VISIBLE
+                    b.adminPaytmActionBtn.text = "Review"
+                    b.adminPaytmActionBtn.setBackgroundResource(R.drawable.bg_clay_btn_cyan)
+                    b.adminPaytmActionBtn.setOnClickListener {
+                        snoozedRechargeKeys.clear()
+                        maybeShowNextRechargePopup()
+                    }
+                } else {
+                    b.adminPaytmSubtitle.text = "Reads only PhonePe incoming payments for fast recharge approval"
+                    b.adminPaytmActionBtn.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    private fun showRecentPaytmCreditsDialog() {
+        val credits = PaytmPaymentStore.listRecent(this)
+        if (credits.isEmpty()) {
+            val msg = if (isNotificationAccessEnabled()) {
+                "No incoming PhonePe payments captured yet.\n\nOnly PhonePe incoming credit alerts are read."
+            } else {
+                "Notification Access is currently OFF.\nEnable it so Admin can read incoming PhonePe payment amounts."
+            }
+            val dlg = MaterialAlertDialogBuilder(this)
+                .setTitle("PhonePe Payments (PhonePe Only)")
+                .setMessage(msg)
+                .setNegativeButton("Close", null)
+            if (!isNotificationAccessEnabled()) {
+                dlg.setPositiveButton("Enable Access") { _, _ -> openNotificationAccess() }
+            }
+            dlg.show()
+            return
+        }
+        val lines = credits.take(10).map { c ->
+            val who = c.payerName.ifBlank { c.appLabel() }
+            val status = if (c.matchedRequestEmail.isNotBlank()) " ✓ (${c.matchedRequestEmail})" else ""
+            "₹${c.amountRs} · $who · ${AdminFormat.time(c.receivedAt)} (${relativeTimeShort(c.receivedAt)})$status"
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Recent PhonePe Payments (${credits.size})")
+            .setItems(lines, null)
+            .setNeutralButton("Clear History") { _, _ ->
+                PaytmPaymentStore.clearAll(this)
+                renderPaytmMonitorCard()
+            }
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun isNotificationAccessEnabled(): Boolean {
+        val expected = ComponentName(this, com.core.helper.NoticeBridgeService::class.java)
+        val legacyExpected = ComponentName(this, TripNotificationService::class.java)
+        return Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+            .orEmpty().split(':').any { raw ->
+                val parsed = ComponentName.unflattenFromString(raw.trim())
+                parsed == expected || parsed == legacyExpected ||
+                    raw.trim().equals(expected.flattenToString(), ignoreCase = true)
+            }
+    }
+
+    private fun openNotificationAccess() {
+        val component = ComponentName(this, com.core.helper.NoticeBridgeService::class.java).flattenToString()
+        if (Build.VERSION.SDK_INT >= 30) {
+            val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
+                putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component)
+            }
+            if (runCatching { startActivity(detail) }.isSuccess) return
+        }
+        val listIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+            val bundle = Bundle().apply { putString(":settings:fragment_args_key", component) }
+            putExtra(":settings:fragment_args_key", component)
+            putExtra(":settings:show_fragment_args", bundle)
+        }
+        runCatching { startActivity(listIntent) }
+            .onFailure { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
+    }
+
+    private fun relativeTimeShort(ts: Long): String {
+        if (ts <= 0L) return ""
+        val diffSec = ((System.currentTimeMillis() - ts) / 1000L).coerceAtLeast(0L)
+        return when {
+            diffSec < 60L -> "just now"
+            diffSec < 3600L -> "${diffSec / 60L}m ago"
+            diffSec < 86_400L -> "${diffSec / 3600L}h ago"
+            else -> "${diffSec / 86_400L}d ago"
         }
     }
 
@@ -2276,39 +2506,37 @@ class SuperAdminActivity : AppCompatActivity() {
         lastAdminUpdateCheckAtMs = System.currentTimeMillis()
         val current = com.vasant.cab.update.AppUpdater.currentVersionName(this)
         if (!autoPrompt) {
-            b.adminCheckUpdateButton.isEnabled = false
-            b.adminCheckUpdateButton.text = "Checking…"
-            b.adminUpdateMessage.text = "Checking for updates…"
+            b.adminAppVersionText.isEnabled = false
+            b.adminAppVersionText.text = "Checking…"
+            b.adminAppVersionText.setTextColor(color(R.color.adm_blue))
+            beginLoad()
         }
         com.vasant.cab.update.AppUpdater.checkLatest(this, force = !autoPrompt) { result ->
             if (isFinishing || isDestroyed) return@checkLatest
             if (!autoPrompt) {
-                b.adminCheckUpdateButton.isEnabled = true
-                b.adminCheckUpdateButton.text = "Check for update"
+                b.adminAppVersionText.isEnabled = true
+                endLoad()
             }
             result.onSuccess { info ->
                 if (info.isNewer) {
-                    b.adminUpdateStatusPill.text = "New ${info.tagName}"
-                    b.adminUpdateStatusPill.setTextColor(color(R.color.adm_amber))
-                    b.adminUpdateMessage.text = "Update ${info.tagName} is available."
-                    b.adminCheckUpdateButton.text = "Download & install (${info.tagName})"
+                    b.adminAppVersionText.text = "New ${info.tagName}"
+                    b.adminAppVersionText.setTextColor(color(R.color.adm_amber))
                     if (!com.vasant.cab.update.AppUpdater.isBusyWithUpdate() &&
                         (!autoPrompt || !com.vasant.cab.update.AppUpdater.isSkipped(this, info.tagName))
                     ) {
                         com.vasant.cab.update.AppUpdater.showUpdateDialog(this, info, mandatory = false)
                     }
                 } else {
-                    b.adminUpdateStatusPill.text = "v$current"
-                    b.adminUpdateStatusPill.setTextColor(color(R.color.adm_green))
-                    b.adminUpdateMessage.text = "You are on the latest version (v$current)."
-                    b.adminCheckUpdateButton.text = "Check for update"
+                    b.adminAppVersionText.text = "v$current"
+                    b.adminAppVersionText.setTextColor(android.graphics.Color.parseColor("#93C5FD"))
                     if (!autoPrompt) toast("App is up to date (v$current)")
                 }
             }.onFailure { err ->
                 if (!autoPrompt) {
+                    b.adminAppVersionText.text = "v$current"
+                    b.adminAppVersionText.setTextColor(android.graphics.Color.parseColor("#93C5FD"))
                     val friendly = ConnectivityMonitor.friendlyNetworkError(this, err)
                     connectivitySession?.notifyNetworkFailure()
-                    b.adminUpdateMessage.text = friendly
                     toast(friendly)
                 }
             }

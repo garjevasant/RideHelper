@@ -37,8 +37,8 @@ open class TripAccessibilityService : AccessibilityService() {
     @Volatile private var lastScanCompletedMs = 0L
     private val winKickQueued = AtomicBoolean(false)
     private val winChangedAt = HashMap<Int, Long>()
-    private val winBounds = HashMap<Int, Rect>()
-    private val learnedWord = HashMap<String, String>()
+    private val winBounds = ConcurrentHashMap<Int, Rect>()
+    private val learnedWord = ConcurrentHashMap<String, String>()
     private val learnedSpots = ConcurrentHashMap<String, Pair<Int, Int>>()
     private val learnedViewIds = ConcurrentHashMap<String, String>()
     private val queuedTabTriedAt = ConcurrentHashMap<String, Long>()
@@ -665,6 +665,7 @@ open class TripAccessibilityService : AccessibilityService() {
         try {
         var devDialogSeen = false
         var bestOffer: Triple<Scan, RideParser.Trip, AccessibilityNodeInfo?>? = null
+        var bestOfferRoot: AccessibilityNodeInfo? = null
         var postAcceptSeen = false
         var lostSeen = false
         var unverifiedFareOffer = false
@@ -757,7 +758,8 @@ open class TripAccessibilityService : AccessibilityService() {
                 } else if (trip.fare >= 0.0 &&
                     (trip.hasDistances || !trip.pickupAddr.isNullOrBlank()) &&
                     !RideParser.isNonTripPromo(scan.texts.joinToString(" ")) &&
-                    scan.texts.count { it.contains('₹') } <= 3
+                    scan.texts.count { it.contains('₹') } <= 3 &&
+                    !(app == "Rapido" && RideParser.hasMultipleDistinctFares(scan.texts))
                 ) {
                     cardFareVerified = true
                 } else {
@@ -772,6 +774,7 @@ open class TripAccessibilityService : AccessibilityService() {
             if (!promoScreen && cardFareVerified && trip.fare >= 0.0 && (acceptNode != null || trip.hasDistances)) {
                 if (bestOffer == null || (bestOffer.third == null && acceptNode != null)) {
                     bestOffer = Triple(scan, trip, acceptNode)
+                    bestOfferRoot = root
                 }
             } else if (app == "Uber" && acceptNode != null && trip.fare < 0.0) {
                 TurboRuntime.observeTrip(pkg, -1.0, true, "Uber offer button visible; reading fare")
@@ -880,7 +883,7 @@ open class TripAccessibilityService : AccessibilityService() {
             return false
         }
 
-        return evaluateAndActOnOffer(app, pkg, scan, trip, acceptNode, acceptWords, startedNs)
+        return evaluateAndActOnOffer(app, pkg, scan, trip, acceptNode, acceptWords, startedNs, bestOfferRoot)
         } finally {
             lastScanCompletedMs = SystemClock.uptimeMillis()
         }
@@ -893,7 +896,8 @@ open class TripAccessibilityService : AccessibilityService() {
         trip: RideParser.Trip,
         acceptNode: AccessibilityNodeInfo,
         acceptWords: Array<String>,
-        startedNs: Long
+        startedNs: Long,
+        windowRoot: AccessibilityNodeInfo? = null
     ): Boolean {
         val st = stateFor(app)
         st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
@@ -922,6 +926,14 @@ open class TripAccessibilityService : AccessibilityService() {
             } else {
                 "Outside Go-To areas (${TurboRuntime.gotoAreas.joinToString(", ")})"
             }
+            if (app == "Rapido") {
+                markQueuedTabFareTried(pkg, trip.fare)
+                if (!st.sent) {
+                    st.clearRecentTap()
+                    TurboRuntime.clearPendingAcceptance(pkg)
+                    RideStore.get(this).expirePendingOffers("Rapido", "Superseded by skipped/declined offer ₹${trip.fare.toInt()}")
+                }
+            }
             if (TurboRuntime.autoDecline) {
                 tryAutoDecline(app, pkg, scan, acceptNode, tripKey, trip, acceptWords, reason)
                 Log.i("ServiceCore", "$app fare=${trip.fare} SKIPPED: $reason")
@@ -936,6 +948,20 @@ open class TripAccessibilityService : AccessibilityService() {
                 }
             }
             return false
+        }
+
+        if (app == "Rapido" && !st.sent && windowRoot != null) {
+            val rupeeCount = runCatching { windowRoot.findAccessibilityNodeInfosByText("₹").size }.getOrDefault(0)
+            if (rupeeCount >= 2 &&
+                trySwitchEligibleQueuedTab(
+                    "Rapido", pkg, windowRoot,
+                    requireMultipleTabs = true,
+                    minExclusiveFare = trip.fare + 1.0
+                )
+            ) {
+                kickAgain("Rapido", pkg)
+                return true
+            }
         }
 
         val label = nodeText(acceptNode).ifBlank { btnLabel(acceptNode) }
@@ -1984,10 +2010,11 @@ open class TripAccessibilityService : AccessibilityService() {
         pkg: String,
         backupIdx: Int,
         startedNs: Long,
-        hadVisibleNode: Boolean
+        hadVisibleNode: Boolean,
+        overrideDelayMs: Long = -1L
     ) {
         if (backupIdx >= TapPolicy.UBER_ONE_BACKUPS) return
-        val delayMs = TapPolicy.UBER_ONE_GAPS_MS[backupIdx]
+        val delayMs = if (overrideDelayMs >= 0L) overrideDelayMs else TapPolicy.UBER_ONE_GAPS_MS[backupIdx]
         val st = stateFor("Uber")
         engHandler.postDelayed({
             if (serial != st.touchSerial || !st.sent || tripKey != st.key ||
@@ -2012,8 +2039,11 @@ open class TripAccessibilityService : AccessibilityService() {
             if (uberMatchingShown()) {
                 return@postDelayed
             }
-            if (backupIdx > 0 && System.currentTimeMillis() - st.lastTapAt < TapPolicy.gapFor("Uber")) {
-                uberOneBackup(serial, tripKey, pkg, backupIdx + 1, startedNs, hadVisibleNode && btnVisible)
+            val elapsedSinceTap = System.currentTimeMillis() - st.lastTapAt
+            val minGap = TapPolicy.gapFor("Uber")
+            if (backupIdx > 0 && elapsedSinceTap < minGap && overrideDelayMs < 0L) {
+                val remMs = (minGap - elapsedSinceTap).coerceAtLeast(1L)
+                uberOneBackup(serial, tripKey, pkg, backupIdx, startedNs, hadVisibleNode && btnVisible, overrideDelayMs = remMs)
                 return@postDelayed
             }
             val ageMs = (System.nanoTime() - startedNs) / 1_000_000L
@@ -2129,7 +2159,13 @@ open class TripAccessibilityService : AccessibilityService() {
                 for (root in roots) {
                     val scan = scanRoot(root, 600)
                     if (scan.texts.isEmpty()) continue
+                    if (app == "Uber" && scan.texts.any { OutcomeText.isLost(it) }) continue
                     val parsed = RideParser.parse(scan.texts, acceptWords)
+                    if (app == "Uber") {
+                        val validOfferOrTrip = (parsed.fare >= 10.0 && parsed.hasDistances) ||
+                            (!OutcomeText.looksLikeOffer(scan.texts, acceptWords) && OutcomeText.hasStrongPostAccept(scan.texts))
+                        if (!validOfferOrTrip) continue
+                    }
                     if (bestPickup.isNullOrBlank() && !parsed.pickupAddr.isNullOrBlank()) {
                         bestPickup = parsed.pickupAddr
                     }
@@ -2273,7 +2309,8 @@ open class TripAccessibilityService : AccessibilityService() {
                 pickupAddr,
                 dropAddr,
                 pickupKm,
-                tripKm
+                tripKm,
+                speedMs
             )
         }
         TurboRuntime.confirmPendingAcceptance(pkg, this)
@@ -2470,11 +2507,18 @@ open class TripAccessibilityService : AccessibilityService() {
                 addressMatched = true
             }
             val parsed = RideParser.parse(scan.texts, acceptWords)
-            if (st.pickupAddr.isNullOrBlank() && !parsed.pickupAddr.isNullOrBlank()) {
-                st.pickupAddr = parsed.pickupAddr
-            }
-            if (st.dropAddr.isNullOrBlank() && !parsed.dropAddr.isNullOrBlank()) {
-                st.dropAddr = parsed.dropAddr
+            val allowAddrBackfill = app != "Uber" || (
+                scan.texts.none { OutcomeText.isLost(it) } &&
+                    ((parsed.fare >= 10.0 && parsed.hasDistances) ||
+                        (!OutcomeText.looksLikeOffer(scan.texts, acceptWords) && OutcomeText.hasStrongPostAccept(scan.texts)))
+                )
+            if (allowAddrBackfill) {
+                if (st.pickupAddr.isNullOrBlank() && !parsed.pickupAddr.isNullOrBlank()) {
+                    st.pickupAddr = parsed.pickupAddr
+                }
+                if (st.dropAddr.isNullOrBlank() && !parsed.dropAddr.isNullOrBlank()) {
+                    st.dropAddr = parsed.dropAddr
+                }
             }
             if (parsed.fare > 0 && st.fare > 0 && parsed.fare.toInt() == st.fare.toInt() &&
                 (parsed.hasDistances || st.pickupKm < 0.0)
@@ -2491,7 +2535,6 @@ open class TripAccessibilityService : AccessibilityService() {
             (!st.navAtStart && DriverApps.isNavApp(fgPkg)) ||
             (!offerStillShowing && !lostSeen && (
                 OutcomeText.buttonChangeIsProof(app, st.takenKey, st.key) ||
-                (app == "Uber" && st.uberMatched && ageMs > 1200L) ||
                 ((app == "Rapido" || app == "BharatTaxi") && matchingFareOnScreen && ageMs >= 600L) ||
                 (addressMatched && OutcomeText.placesAreProof(app, ageMs))
             ))
@@ -2611,8 +2654,10 @@ open class TripAccessibilityService : AccessibilityService() {
         if (instance === this) instance = null
         overlayController?.onServiceDetached()
         FloatingOverlayController.setTargetDriverAppForeground(false)
-        engHandler.removeCallbacksAndMessages(null)
-        engThread?.quitSafely()
+        engThread?.let { t ->
+            Handler(t.looper).removeCallbacksAndMessages(null)
+            t.quitSafely()
+        }
         engThread = null
         runCatching { DeviceTuning.restoreTransitions(this) }
         runCatching { acceptedSoundPool?.release() }
@@ -2686,6 +2731,7 @@ open class TripAccessibilityService : AccessibilityService() {
         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
         val bounds = Rect()
         val isUberPkg = btn.packageName?.toString()?.let { DriverApps.nameOf(it) == "Uber" } == true
+        val isRapidoPkg = btn.packageName?.toString()?.let { DriverApps.nameOf(it) == "Rapido" } == true
         for (depth in 0 until 10) {
             if (isUberPkg && depth > 0 && best != null) {
                 container.getBoundsInScreen(bounds)
@@ -2695,6 +2741,11 @@ open class TripAccessibilityService : AccessibilityService() {
                 }
             }
             val scan = scanRoot(container, maxNodes = 250)
+            val mixedMultiOrder = isRapidoPkg && depth > 0 && RideParser.hasMultipleDistinctFares(scan.texts)
+            if (mixedMultiOrder && best != null) {
+                // Stop before climbing into Rapido's outer multi-order wrapper where queued sidebar tabs sit.
+                return best
+            }
             val hasDigits = scan.texts.any { t -> t.any { it.isDigit() } }
             if (hasDigits && !RideParser.isNonTripPromo(scan.texts.joinToString(" "))) {
                 var trip = RideParser.parse(scan.texts, acceptWords)
@@ -2704,7 +2755,7 @@ open class TripAccessibilityService : AccessibilityService() {
                 }
                 val valid = trip.fare >= 0.0 &&
                     (allowFareOnly || trip.hasDistances || !trip.pickupAddr.isNullOrBlank() || !trip.dropAddr.isNullOrBlank())
-                if (valid) {
+                if (valid && !mixedMultiOrder) {
                     if (best == null) {
                         best = scan to trip
                     } else {
@@ -2816,7 +2867,8 @@ open class TripAccessibilityService : AccessibilityService() {
         app: String,
         pkg: String,
         root: AccessibilityNodeInfo,
-        requireMultipleTabs: Boolean
+        requireMultipleTabs: Boolean,
+        minExclusiveFare: Double = -1.0
     ): Boolean {
         val nowMs = SystemClock.uptimeMillis()
         if (nowMs - lastQueuedTabSwitchAt < 180L) return false
@@ -2845,6 +2897,8 @@ open class TripAccessibilityService : AccessibilityService() {
             val texts = collectSmallTexts(node, maxNodes = 12)
             val fare = RapidoTabRanker.tabFare(texts)
             if (fare < 10.0) continue
+            val fareCooldownAt = queuedTabTriedAt["$pkg:fare:${fare.toInt()}"] ?: 0L
+            if (fareCooldownAt > 0L && nowMs - fareCooldownAt <= 1_200L) continue
             val key = "$pkg:${rect.top}:${fare.toInt()}"
             val idx = nodes.size
             nodes.add(node)
@@ -2856,7 +2910,8 @@ open class TripAccessibilityService : AccessibilityService() {
             tabs = candidates,
             triedAtMs = queuedTabTriedAt,
             nowMs = nowMs,
-            minFareOk = { fare -> TurboRuntime.meetsFareBounds(pkg, fare) }
+            minFareOk = { fare -> TurboRuntime.meetsFareBounds(pkg, fare) },
+            minExclusiveFare = minExclusiveFare
         ) ?: return false
 
         val targetNode = nodes[picked.index]
@@ -2871,6 +2926,11 @@ open class TripAccessibilityService : AccessibilityService() {
             Log.i("ServiceCore", "$app switched to queued order tab fare=₹${picked.fare.toInt()}")
         }
         return clicked
+    }
+
+    private fun markQueuedTabFareTried(pkg: String, fare: Double) {
+        if (fare < 10.0) return
+        queuedTabTriedAt["$pkg:fare:${fare.toInt()}"] = SystemClock.uptimeMillis()
     }
 
     private fun collectSmallTexts(node: AccessibilityNodeInfo, maxNodes: Int = 12): List<String> {
@@ -3009,7 +3069,7 @@ open class TripAccessibilityService : AccessibilityService() {
             val scoped = scopedCardScan(button, root, acceptWords) ?: continue
             scopedCardSeen = true
             if (!seenTrips.add(offerTripKey(app, scoped.second))) continue
-            if (evaluateAndActOnOffer(app, pkg, scoped.first, scoped.second, button, acceptWords, startedNs)) {
+            if (evaluateAndActOnOffer(app, pkg, scoped.first, scoped.second, button, acceptWords, startedNs, root)) {
                 return true
             }
         }
@@ -3059,7 +3119,7 @@ open class TripAccessibilityService : AccessibilityService() {
         startedNs: Long
     ): Boolean? {
         val searchWords = LinkedHashSet<String>()
-        learnedWord[pkg]?.let { searchWords.add(it) }
+        learnedWord[pkg]?.takeIf { !it.startsWith("id:") }?.let { searchWords.add(it) }
         searchWords.add("Accept")
         searchWords.add("Accept Ride")
         searchWords.add("Confirm")
@@ -3323,13 +3383,18 @@ open class TripAccessibilityService : AccessibilityService() {
             "com.olacabs.olamoney"
         )
 
-        private val SENSITIVE_KEYWORDS = arrayOf(
+        private val SENSITIVE_EXACT_TOKENS = setOf(
             "upi", "bank", "banking", "yono", "imobile", "payzapp", "kotak",
             "bhim", "phonepe", "paytm", "cred", "fampay", "jupiter", "epifi",
             "vyom", "fedmobile", "mobikwik", "freecharge", "paisa", "gpay",
             "groww", "slice", "bajajfin", "jiofinance", "popclub", "hdfc",
             "icici", "sbi", "axis", "idfc", "indusind", "canara", "rblbank",
             "yesbank", "mahabank", "unionbank", "pnbpsp"
+        )
+        private val SENSITIVE_PREFIX_TOKENS = arrayOf(
+            "bank", "hdfc", "icici", "kotak", "phonepe", "paytm", "payzapp",
+            "mobikwik", "freecharge", "bajajfin", "jiofin", "idfc", "canara",
+            "indusind", "yesbank", "mahabank", "unionbank", "rblbank"
         )
 
         fun isSensitivePaymentOrBankingApp(pkg: String?): Boolean {
@@ -3343,7 +3408,14 @@ open class TripAccessibilityService : AccessibilityService() {
             ) {
                 return false
             }
-            return SENSITIVE_KEYWORDS.any { lower.contains(it) }
+            val segments = lower.split('.', '_', '-')
+            return segments.any { tok ->
+                tok.isNotEmpty() && (
+                    tok in SENSITIVE_EXACT_TOKENS ||
+                        SENSITIVE_PREFIX_TOKENS.any { tok.startsWith(it) } ||
+                        (tok.endsWith("bank") && !tok.contains("power"))
+                    )
+            }
         }
 
         fun isRunning(): Boolean = instance != null

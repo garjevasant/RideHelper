@@ -27,6 +27,10 @@ open class TripNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (PaytmNotificationParser.canReadPaytm(this)) {
+            handleAdminPaytmNotification(sbn)
+            return
+        }
         if (!TurboRuntime.enabled || TurboRuntime.pause || TurboRuntime.upiSafetyPaused || !TurboRuntime.isTarget(sbn.packageName)) return
         val extras = sbn.notification.extras ?: return
         val lines = listOf(
@@ -174,5 +178,22 @@ open class TripNotificationService : NotificationListenerService() {
                 .build()
             nm.notify(7201, notif)
         }
+    }
+
+    private fun handleAdminPaytmNotification(sbn: StatusBarNotification) {
+        if (!PaytmNotificationParser.isPhonePePackage(sbn.packageName)) return
+        val extras = sbn.notification.extras ?: return
+        val lines = listOf(
+            Notification.EXTRA_TITLE,
+            Notification.EXTRA_TEXT,
+            Notification.EXTRA_BIG_TEXT,
+            Notification.EXTRA_SUB_TEXT
+        ).mapNotNull { key ->
+            extras.getCharSequence(key)?.toString()?.takeIf { it.isNotBlank() }
+        }
+        if (lines.isEmpty()) return
+        val postedAt = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val event = PaytmNotificationParser.parseIncomingCredit(sbn.packageName, lines, postedAt) ?: return
+        PaytmPaymentStore.recordCredit(this, event)
     }
 }

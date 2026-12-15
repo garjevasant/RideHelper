@@ -52,11 +52,15 @@ service cloud.firestore {
           'registeredAt',
           'updatedBy',
           'updatedAt',
-          'appVersion'
+          'appVersion',
+          'photoUrl'
         ])
         && (!('appVersion' in request.resource.data)
           || (request.resource.data.appVersion is string
             && request.resource.data.appVersion.size() <= 32))
+        && (!('photoUrl' in request.resource.data)
+          || (request.resource.data.photoUrl is string
+            && request.resource.data.photoUrl.size() <= 400))
         && request.resource.data.email == request.auth.token.email.lower()
         && request.resource.data.username is string
         && request.resource.data.username.size() >= 2
@@ -96,12 +100,14 @@ service cloud.firestore {
       ) || (
         ownsUser(userId)
         && resource.data.get('active', true) == true
-        && request.resource.data.get('appVersion', '') is string
-        && request.resource.data.get('appVersion', '').size() <= 32
+        && (!('appVersion' in request.resource.data)
+          || (request.resource.data.appVersion is string && request.resource.data.appVersion.size() <= 32))
+        && (!('photoUrl' in request.resource.data)
+          || (request.resource.data.photoUrl is string && request.resource.data.photoUrl.size() <= 400))
         && request.resource.data.updatedAt is int
         && request.resource.data.diff(resource.data)
           .affectedKeys()
-          .hasOnly(['appVersion', 'updatedAt'])
+          .hasOnly(['appVersion', 'photoUrl', 'updatedAt'])
       );
     }
 
@@ -137,7 +143,8 @@ service cloud.firestore {
           'pickupAddr',
           'dropAddr',
           'pickupKm',
-          'tripKm'
+          'tripKm',
+          'speedMs'
         ])
         && request.resource.data.bookingId == bookingId
         && request.resource.data.driverEmail == request.auth.token.email.lower()
@@ -155,7 +162,9 @@ service cloud.firestore {
         && (!('pickupKm' in request.resource.data)
           || (request.resource.data.pickupKm is number && request.resource.data.pickupKm >= -1 && request.resource.data.pickupKm <= 500))
         && (!('tripKm' in request.resource.data)
-          || (request.resource.data.tripKm is number && request.resource.data.tripKm >= -1 && request.resource.data.tripKm <= 2000));
+          || (request.resource.data.tripKm is number && request.resource.data.tripKm >= -1 && request.resource.data.tripKm <= 2000))
+        && (!('speedMs' in request.resource.data)
+          || (request.resource.data.speedMs is int && request.resource.data.speedMs >= 0 && request.resource.data.speedMs <= 600000));
 
       allow update: if superadmin() || (
         isActiveDriver()
@@ -175,9 +184,11 @@ service cloud.firestore {
           || (request.resource.data.pickupKm is number && request.resource.data.pickupKm >= -1 && request.resource.data.pickupKm <= 500))
         && (!('tripKm' in request.resource.data)
           || (request.resource.data.tripKm is number && request.resource.data.tripKm >= -1 && request.resource.data.tripKm <= 2000))
+        && (!('speedMs' in request.resource.data)
+          || (request.resource.data.speedMs is int && request.resource.data.speedMs >= 0 && request.resource.data.speedMs <= 600000))
         && request.resource.data.diff(resource.data)
           .affectedKeys()
-          .hasOnly(['app', 'fare', 'bookedAt', 'pickupAddr', 'dropAddr', 'pickupKm', 'tripKm'])
+          .hasOnly(['app', 'fare', 'bookedAt', 'pickupAddr', 'dropAddr', 'pickupKm', 'tripKm', 'speedMs'])
       );
 
       allow delete: if superadmin();

@@ -111,6 +111,8 @@ class RegistrationActivity : AppCompatActivity() {
                 )
                 val registeredUser = result.getOrNull()
                 if (registeredUser != null) {
+                    val photoUrl = AuthSession.resolveGooglePhotoUrl(this)
+                    FirebaseUserRepo.syncDriverPhoto(this, token, registeredUser.email, photoUrl, "")
                     if (referrerOwner != null) {
                         ReferralRepo.recordReferralRegistration(
                             refereeEmailRaw = registeredUser.email,

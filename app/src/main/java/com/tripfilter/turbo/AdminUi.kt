@@ -134,11 +134,23 @@ data class AdminRowModel(
     val subtitle: String,
     val value: String,
     val valueColor: Int,
-    val fraction: Int = -1      // 0..100 draws a thin progress bar, -1 hides it
+    val fraction: Int = -1,     // 0..100 draws a thin progress bar, -1 hides it
+    val photoUrl: String = "",
+    val showAvatar: Boolean = false
 )
 
 fun ItemAdminRowBinding.bindRow(m: AdminRowModel) {
     rowRank.text = m.rank
+    if (m.showAvatar) {
+        rowAvatarBox.visibility = View.VISIBLE
+        rowAvatar.text = AdminFormat.initial(m.title)
+        rowAvatar.styleAvatar(Color.parseColor("#38BDF8"))
+        AdminAvatarLoader.load(m.photoUrl, rowPhoto)
+    } else {
+        rowAvatarBox.visibility = View.GONE
+        rowPhoto.tag = null
+        rowPhoto.visibility = View.GONE
+    }
     rowTitle.text = m.title
     rowSubtitle.text = m.subtitle
     rowValue.text = m.value

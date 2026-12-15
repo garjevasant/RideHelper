@@ -82,6 +82,20 @@
                 android:layout_marginTop="3dp"
                 android:textColor="#93C5FD"
                 android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/admReqPaytmBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_clay_pill"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="5dp"
+                android:textColor="#5CF29B"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
         </LinearLayout>
 
         <LinearLayout

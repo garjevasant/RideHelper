@@ -391,7 +391,7 @@ object RideParser {
         return out
     }
 
-    fun parse(rawTokens: List<String>, acceptWords: Array<String>? = null): Trip {
+    private fun buildNormalizedLines(rawTokens: List<String>): List<String> {
         val merged = mergeSplitTokens(rawTokens)
         val rawLines = ArrayList<String>(merged.size)
         for (token in merged) {
@@ -410,7 +410,50 @@ object RideParser {
                 }
             }
         }
-        val lines = joinSplitDistance(rawLines)
+        return joinSplitDistance(rawLines)
+    }
+
+    private fun extractLinePrice(lines: List<String>, i: Int): Double? {
+        val line = lines[i]
+        val prevLine = if (i > 0) lines[i - 1] else ""
+        val prevTwoHasPrice = i >= 2 && PRICE.matcher(lines[i - 2]).find()
+        val nextLine = if (i + 1 < lines.size) lines[i + 1] else ""
+        val headerContext = HEADER_NON_FARE.matcher(line).find() ||
+            (!prevTwoHasPrice && HEADER_NON_FARE.matcher(prevLine).find() && !PRICE.matcher(prevLine).find()) ||
+            (HEADER_NON_FARE.matcher(nextLine).find() && !PRICE.matcher(nextLine).find())
+        if (NON_TRIP_PROMO.matcher(line).find() || headerContext || PLUS_START.matcher(line).find()) {
+            return null
+        }
+        val priceMatcher = PRICE.matcher(line)
+        while (priceMatcher.find()) {
+            if (!RATE_AFTER.matcher(line.substring(priceMatcher.end())).matches()) {
+                val base = priceMatcher.group(1)?.replace(",", "")?.toDoubleOrNull()
+                if (base != null && base in 5.0..4999.99) {
+                    val candidate = base + extras(lines, i, line, priceMatcher.end())
+                    return if (candidate < 5000.0) candidate else null
+                }
+            }
+        }
+        return null
+    }
+
+    /** Returns distinct base trip fares present in [rawTokens] so multi-card containers are detected. */
+    fun distinctFares(rawTokens: List<String>): Set<Int> {
+        val lines = buildNormalizedLines(rawTokens)
+        val out = LinkedHashSet<Int>(4)
+        for (i in lines.indices) {
+            val candidate = extractLinePrice(lines, i)
+            if (candidate != null && candidate >= 10.0) {
+                out.add(candidate.toInt())
+            }
+        }
+        return out
+    }
+
+    fun hasMultipleDistinctFares(rawTokens: List<String>): Boolean = distinctFares(rawTokens).size >= 2
+
+    fun parse(rawTokens: List<String>, acceptWords: Array<String>? = null): Trip {
+        val lines = buildNormalizedLines(rawTokens)
 
         var fare = -1.0
         var farePerKm = -1.0
@@ -429,29 +472,9 @@ object RideParser {
                     farePerKm = rateMatcher.group(1)?.replace(",", "")?.toDoubleOrNull() ?: -1.0
                 }
             }
-            val prevLine = if (i > 0) lines[i - 1] else ""
-            val prevTwoHasPrice = i >= 2 && PRICE.matcher(lines[i - 2]).find()
-            val nextLine = if (i + 1 < lines.size) lines[i + 1] else ""
-            val headerContext = HEADER_NON_FARE.matcher(line).find() ||
-                (!prevTwoHasPrice && HEADER_NON_FARE.matcher(prevLine).find() && !PRICE.matcher(prevLine).find()) ||
-                (HEADER_NON_FARE.matcher(nextLine).find() && !PRICE.matcher(nextLine).find())
-            if (!NON_TRIP_PROMO.matcher(line).find() &&
-                !headerContext &&
-                !PLUS_START.matcher(line).find()
-            ) {
-                val priceMatcher = PRICE.matcher(line)
-                while (priceMatcher.find()) {
-                    if (!RATE_AFTER.matcher(line.substring(priceMatcher.end())).matches()) {
-                        val base = priceMatcher.group(1)?.replace(",", "")?.toDoubleOrNull()
-                        if (base != null && base in 5.0..4999.99) {
-                            val candidate = base + extras(lines, i, line, priceMatcher.end())
-                            if (candidate < 5000.0 && candidate > fare) {
-                                fare = candidate
-                            }
-                            break
-                        }
-                    }
-                }
+            val candidate = extractLinePrice(lines, i)
+            if (candidate != null && candidate > fare) {
+                fare = candidate
             }
             if (distances.size < 2) {
                 val distMatcher = DIST.matcher(line)
@@ -648,6 +671,15 @@ object RideParser {
         val lower = line.lowercase(Locale.ROOT)
         if (lower == "pick up" || lower == "pickup" || lower == "pickup location" ||
             lower == "drop" || lower == "drop location" || lower.startsWith("drop to be updated") ||
+            lower == "ride helper" || lower == "ridehelper" ||
+            lower.startsWith("ride helper ") || lower.startsWith("ridehelper ") ||
+            lower.contains("another driver") || lower.contains("other driver") ||
+            lower.contains("nmatched") || lower.contains("matched to") || lower.contains("matched with") ||
+            lower.contains("no longer available") || lower.contains("already accepted") ||
+            lower.contains("already taken") || lower.contains("request expired") ||
+            lower.contains("offer expired") || lower.contains("finding trips") ||
+            lower.contains("finding the best route") || lower.contains("you're online") ||
+            lower.contains("you are online") ||
             lower.contains("decline") || lower.contains("reject") || lower.contains("cancel") ||
             lower.contains("category icon") || lower.contains("sub category") ||
             lower.contains("rated for") || lower.contains("ask play") ||
@@ -715,12 +747,23 @@ object RideParser {
 object OutcomeText {
     private val LOST = arrayOf(
         "other driver has accepted", "another driver has accepted",
+        "another driver matched", "another driver nmatched",
+        "other driver matched", "other driver nmatched",
+        "another driver has matched", "other driver has matched",
+        "matched to another", "matched with another",
+        "nmatched to", "someone else matched", "someone else accepted",
         "already accepted", "already been accepted",
         "already taken", "already been taken",
         "no longer available", "customer has cancelled", "customer has canceled",
         "booking has been cancelled", "booking has been canceled",
         "ride has been cancelled", "ride has been canceled",
-        "request has expired", "request expired", "ride request expired", "missed this ride"
+        "request has expired", "request expired", "ride request expired",
+        "offer expired", "missed this ride",
+        "unable to match", "didn't match", "did not match",
+        "all requests are currently taken"
+    )
+    private val LOST_DRIVER_MATCH_RE = Regex(
+        "(?:another|other)\\s+driver.*(?:n?match(?:ed)?|accept(?:ed)?|taken)"
     )
     private val PENDING = arrayOf(
         "confirming order", "confirming ride", "please wait", "assigning ride",
@@ -763,7 +806,7 @@ object OutcomeText {
     fun isLost(text: String?): Boolean {
         if (text.isNullOrBlank()) return false
         val lower = text.lowercase(Locale.ROOT)
-        return LOST.any { lower.contains(it) }
+        return LOST.any { lower.contains(it) } || LOST_DRIVER_MATCH_RE.containsMatchIn(lower)
     }
 
     fun isPending(text: String?): Boolean {
@@ -806,10 +849,10 @@ object OutcomeText {
     }
 
     fun buttonChangeIsProof(app: String, takenKey: String, key: String): Boolean =
-        app != "Ola" && key.isNotEmpty() && takenKey == key
+        app != "Ola" && app != "Uber" && key.isNotEmpty() && takenKey == key
 
     fun placesAreProof(app: String, ageMs: Long): Boolean =
-        app != "Ola" || ageMs >= 2500L
+        app != "Uber" && (app != "Ola" || ageMs >= 2500L)
 
     fun looksLikeOffer(lines: List<String>, acceptWords: Array<String>): Boolean {
         for (raw in lines) {
@@ -911,6 +954,20 @@ object DeclinePick {
         "reject", "decline", "dismiss", "ignore", "skip", "no thanks", "not interested", "pass",
         "नाकार", "नाकारा", "अस्वीकार", "इनकार", "close", "बंद"
     )
+    private val WORD_PATTERNS = WORDS.map { w ->
+        w to Regex("(?<![\\p{L}\\p{N}])${Regex.escape(w)}(?![\\p{L}\\p{N}])")
+    }
+    private val STRICT_CONTROL_WORDS = setOf("pass", "close")
+
+    private fun isDeclineWordMatch(lower: String, clickable: Boolean): Boolean {
+        if (lower.isEmpty() || lower.length > 36) return false
+        for ((word, pattern) in WORD_PATTERNS) {
+            if (lower == word) return true
+            if (word in STRICT_CONTROL_WORDS && !clickable) continue
+            if (pattern.containsMatchIn(lower)) return true
+        }
+        return false
+    }
     private val ID_WORDS = arrayOf(
         "reject", "decline", "dismiss", "ignore", "skip", "close", "cross", "btn_x", "iv_x",
         "cancel_offer", "32e5d85e", "dispatch_reject_tap"
@@ -955,7 +1012,7 @@ object DeclinePick {
 
             val beside = besideAccept(n, accept, density)
             val rank = when {
-                WORDS.any { w -> lower == w || lower.startsWith("$w ") || lower.contains(w) } -> 0
+                isDeclineWordMatch(lower, n.clickable) -> 0
                 ID_WORDS.any { idw -> n.id.lowercase(Locale.ROOT).contains(idw) } -> 1
                 GLYPHS.any { g -> n.text.trim().equals(g, true) || n.desc.trim().equals(g, true) } -> 2
                 beside && MINUS.any { m -> n.text.trim() == m || n.desc.trim() == m } -> 2
@@ -1256,10 +1313,11 @@ object RapidoTabRanker {
         triedAtMs: Map<String, Long>,
         nowMs: Long,
         minFareOk: (Double) -> Boolean,
-        cooldownMs: Long = 1_200L
+        cooldownMs: Long = 1_200L,
+        minExclusiveFare: Double = -1.0
     ): TabCandidate? {
         return tabs.asSequence()
-            .filter { it.fare >= 10.0 && minFareOk(it.fare) }
+            .filter { it.fare >= 10.0 && it.fare > minExclusiveFare && minFareOk(it.fare) }
             .filter {
                 val prev = triedAtMs[it.key] ?: 0L
                 prev <= 0L || nowMs - prev > cooldownMs

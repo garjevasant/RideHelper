@@ -818,11 +818,11 @@ class MainActivity : AppCompatActivity() {
 
         val clipboard = getSystemService(android.content.ClipboardManager::class.java)
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.copyUpiIdButton).setOnClickListener {
-            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", "garjevithal@ybl"))
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", UpiPaymentHelper.MERCHANT_UPI_ID))
             Toast.makeText(this, getString(R.string.toast_upi_copied), Toast.LENGTH_SHORT).show()
         }
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.copyMobilePayButton).setOnClickListener {
-            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Mobile", "9422737984"))
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Mobile", UpiPaymentHelper.MERCHANT_MOBILE))
             Toast.makeText(this, getString(R.string.toast_mobile_copied), Toast.LENGTH_SHORT).show()
         }
         dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.downloadQrButton).setOnClickListener {
@@ -963,6 +963,9 @@ class MainActivity : AppCompatActivity() {
     private fun saveUpiQrToGallery() {
         runCatching {
             val fileName = "RideHelper_UPI_QR_${System.currentTimeMillis()}.jpg"
+            val writeQr: (java.io.OutputStream) -> Unit = { out ->
+                resources.openRawResource(R.drawable.upi_qr).use { input -> input.copyTo(out) }
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = android.content.ContentValues().apply {
                     put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
@@ -971,18 +974,14 @@ class MainActivity : AppCompatActivity() {
                 }
                 val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: error("Could not create MediaStore entry")
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    resources.openRawResource(R.drawable.upi_qr).use { input -> input.copyTo(out) }
-                }
+                contentResolver.openOutputStream(uri)?.use(writeQr)
             } else {
                 val dir = java.io.File(
                     android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
                     "RideHelper"
                 ).apply { mkdirs() }
                 val outFile = java.io.File(dir, fileName)
-                java.io.FileOutputStream(outFile).use { out ->
-                    resources.openRawResource(R.drawable.upi_qr).use { input -> input.copyTo(out) }
-                }
+                java.io.FileOutputStream(outFile).use(writeQr)
             }
             Toast.makeText(this, "QR saved to Gallery (Pictures/RideHelper)", Toast.LENGTH_SHORT).show()
         }.onFailure {
@@ -1577,158 +1576,162 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!::b.isInitialized || isFinishing) return@runOnUiThread
                         SkeletonPulse.setVisible(b.homeCloudSkeleton, false)
-                        b.announcementText.text = localizedMsg
-                        val showAnnouncement = announcement.active && localizedMsg.isNotBlank()
-                        val announcementWasVisible = b.announcementCard.visibility == View.VISIBLE
-                        b.announcementCard.visibility = if (showAnnouncement) View.VISIBLE else View.GONE
-                        if (showAnnouncement) {
-                            if (!announcementWasVisible && !Helper.animDisabledWanted()) {
-                                b.announcementCard.alpha = 0f
-                                b.announcementCard.translationY = 14f
-                                b.announcementCard.animate()
-                                    .alpha(1f)
-                                    .translationY(0f)
-                                    .setDuration(320L)
-                                    .start()
-                            }
-                            if (!Helper.animDisabledWanted() && announcementIconAnimator == null) {
-                                val icon = b.announcementCardIcon
-                                val px = android.animation.ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.16f, 1f).apply {
-                                    duration = 1_100L
-                                    repeatCount = android.animation.ValueAnimator.INFINITE
-                                }
-                                val py = android.animation.ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.16f, 1f).apply {
-                                    duration = 1_100L
-                                    repeatCount = android.animation.ValueAnimator.INFINITE
-                                }
-                                announcementIconAnimator = android.animation.AnimatorSet().apply {
-                                    playTogether(px, py)
-                                    start()
-                                }
-                            }
-                        } else {
+                        val localVer = AppUpdater.currentVersionName(this)
+                        val decision = AppUpdater.shouldShowAnnouncement(announcement, localVer)
+                        if (decision == null) {
+                            b.announcementCard.visibility = View.GONE
                             announcementIconAnimator?.cancel()
                             announcementIconAnimator = null
-                        }
-                        val localVer = AppUpdater.currentVersionName(this)
-                        val needsGlobalUpdate = announcement.active && announcement.mandatoryUpdate &&
-                            (announcement.minAppVersion.isBlank() || AppUpdater.isNewerVersion(announcement.minAppVersion, localVer))
-                        mandatoryGlobalForcedUpdate = !AuthSession.isSuperAdmin(this) && needsGlobalUpdate
-                        mandatoryUpdateRequired = !AuthSession.isSuperAdmin(this) &&
-                            (mandatoryGlobalForcedUpdate || mandatoryUserForcedUpdate)
-                        val looksLikeUpdateMsg = announcement.active && (
-                            announcement.message.contains("update", ignoreCase = true) ||
-                                announcement.message.contains("version", ignoreCase = true) ||
-                                announcement.message.contains("install", ignoreCase = true) ||
-                                announcement.message.contains("अपडेट", ignoreCase = true)
-                            )
-                        val wireInstallButton = { btn: com.google.android.material.button.MaterialButton, mandatory: Boolean ->
-                            btn.setOnClickListener {
-                                btn.isEnabled = false
-                                AppUpdater.checkLatest(this) { updRes ->
-                                    btn.isEnabled = true
-                                    updRes.onSuccess { info ->
-                                        if (!isFinishing && !isDestroyed) {
-                                            if (info.isNewer || mandatory) {
-                                                AppUpdater.showUpdateDialog(this, info, mandatory = mandatory)
-                                            } else {
-                                                Toast.makeText(this, getString(R.string.update_latest_msg_fmt, localVer), Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    }.onFailure { err ->
-                                        connectivitySession?.notifyNetworkFailure()
-                                        Toast.makeText(
-                                            this,
-                                            ConnectivityMonitor.friendlyNetworkError(this, err),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                }
-                            }
-                        }
-                        b.announcementUpdateButton.visibility = if (needsGlobalUpdate) View.VISIBLE else View.GONE
-                        wireInstallButton(b.announcementUpdateButton, needsGlobalUpdate)
-                        if (!needsGlobalUpdate && looksLikeUpdateMsg) {
+                            mandatoryGlobalForcedUpdate = false
+                            mandatoryUpdateRequired = !AuthSession.isSuperAdmin(this) && mandatoryUserForcedUpdate
                             AppUpdater.checkLatest(this) { updRes ->
-                                val info = updRes.getOrNull() ?: return@checkLatest
-                                if (!isFinishing && !isDestroyed && info.isNewer) {
-                                    b.announcementUpdateButton.visibility = View.VISIBLE
-                                }
+                                val latestVer = updRes.getOrNull()?.versionName ?: return@checkLatest
+                                if (!::b.isInitialized || isFinishing || isDestroyed) return@checkLatest
+                                applyAnnouncementUi(announcement, localizedMsg, localVer, latestVer)
                             }
-                        }
-                        if (needsGlobalUpdate && !AuthSession.isSuperAdmin(this) && !AppUpdater.isMandatoryShowing()) {
-                            triggerMandatoryUpdateDialogNow(localizedMsg)
-                        }
-                        if (announcement.active && localizedMsg.isNotBlank()) {
-                            val notifKey = "notified_announcement_${announcement.updatedAt}_${announcement.message.hashCode()}"
-                            if (!reminderPrefs.getBoolean(notifKey, false)) {
-                                reminderPrefs.edit().putBoolean(notifKey, true).apply()
-                                AppNotifier.showHeadsUpNotification(
-                                    this,
-                                    2002,
-                                    getString(R.string.msg_from_ridehelper),
-                                    localizedMsg
-                                )
-                            }
-                        }
-                        if (announcement.active && announcement.showAlert && localizedMsg.isNotBlank()) {
-                            val key = "announcement_${announcement.updatedAt}_${announcement.message.hashCode()}"
-                            if (!reminderPrefs.getBoolean(key, false)) {
-                                reminderPrefs.edit().putBoolean(key, true).apply()
-                                val dialogView = layoutInflater.inflate(R.layout.dialog_announcement, null, false)
-                                dialogView.findViewById<TextView>(R.id.announcementDialogBody).text = localizedMsg
-                                val alertIcon = dialogView.findViewById<android.widget.ImageView>(R.id.announcementDialogIcon)
-                                val installButton = dialogView.findViewById<com.google.android.material.button.MaterialButton>(
-                                    R.id.announcementInstallButton
-                                )
-                                installButton.visibility = if (needsGlobalUpdate) View.VISIBLE else View.GONE
-                                wireInstallButton(installButton, needsGlobalUpdate)
-                                if (!needsGlobalUpdate && looksLikeUpdateMsg) {
-                                    AppUpdater.checkLatest(this) { updRes ->
-                                        val info = updRes.getOrNull() ?: return@checkLatest
-                                        if (!isFinishing && !isDestroyed && info.isNewer) {
-                                            installButton.visibility = View.VISIBLE
-                                        }
-                                    }
-                                }
-                                val alertDialog = MaterialAlertDialogBuilder(this)
-                                    .setView(dialogView)
-                                    .setPositiveButton(getString(R.string.btn_got_it), null)
-                                    .create()
-                                val iconPulseX = android.animation.ObjectAnimator.ofFloat(
-                                    alertIcon, View.SCALE_X, 1f, 1.12f, 1f
-                                ).apply {
-                                    duration = 1_100L
-                                    repeatCount = android.animation.ValueAnimator.INFINITE
-                                }
-                                val iconPulseY = android.animation.ObjectAnimator.ofFloat(
-                                    alertIcon, View.SCALE_Y, 1f, 1.12f, 1f
-                                ).apply {
-                                    duration = 1_100L
-                                    repeatCount = android.animation.ValueAnimator.INFINITE
-                                }
-                                alertDialog.setOnShowListener {
-                                    dialogView.alpha = 0f
-                                    dialogView.scaleX = 0.94f
-                                    dialogView.scaleY = 0.94f
-                                    dialogView.animate()
-                                        .alpha(1f)
-                                        .scaleX(1f)
-                                        .scaleY(1f)
-                                        .setDuration(260L)
-                                        .start()
-                                    iconPulseX.start()
-                                    iconPulseY.start()
-                                }
-                                alertDialog.setOnDismissListener {
-                                    iconPulseX.cancel()
-                                    iconPulseY.cancel()
-                                }
-                                alertDialog.show()
-                            }
+                        } else {
+                            applyAnnouncementUi(announcement, localizedMsg, localVer, latestRemoteVer = null)
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private fun applyAnnouncementUi(
+        announcement: FirebaseUserRepo.Announcement,
+        localizedMsg: String,
+        localVer: String,
+        latestRemoteVer: String?
+    ) {
+        val showAnnouncement = AppUpdater.shouldShowAnnouncement(
+            announcement, localVer, latestRemoteVer
+        ) == true && localizedMsg.isNotBlank()
+        b.announcementText.text = localizedMsg
+        val announcementWasVisible = b.announcementCard.visibility == View.VISIBLE
+        b.announcementCard.visibility = if (showAnnouncement) View.VISIBLE else View.GONE
+        if (!showAnnouncement) {
+            announcementIconAnimator?.cancel()
+            announcementIconAnimator = null
+            mandatoryGlobalForcedUpdate = false
+            mandatoryUpdateRequired = !AuthSession.isSuperAdmin(this) && mandatoryUserForcedUpdate
+            b.announcementUpdateButton.visibility = View.GONE
+            return
+        }
+        if (!announcementWasVisible && !Helper.animDisabledWanted()) {
+            b.announcementCard.alpha = 0f
+            b.announcementCard.translationY = 14f
+            b.announcementCard.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(320L)
+                .start()
+        }
+        if (!Helper.animDisabledWanted() && announcementIconAnimator == null) {
+            val icon = b.announcementCardIcon
+            val px = android.animation.ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.16f, 1f).apply {
+                duration = 1_100L
+                repeatCount = android.animation.ValueAnimator.INFINITE
+            }
+            val py = android.animation.ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.16f, 1f).apply {
+                duration = 1_100L
+                repeatCount = android.animation.ValueAnimator.INFINITE
+            }
+            announcementIconAnimator = android.animation.AnimatorSet().apply {
+                playTogether(px, py)
+                start()
+            }
+        }
+        val needsGlobalUpdate = announcement.mandatoryUpdate && announcement.showAlert
+        mandatoryGlobalForcedUpdate = !AuthSession.isSuperAdmin(this) && needsGlobalUpdate
+        mandatoryUpdateRequired = !AuthSession.isSuperAdmin(this) &&
+            (mandatoryGlobalForcedUpdate || mandatoryUserForcedUpdate)
+        val looksLikeUpdateMsg = AppUpdater.isUpdateAnnouncementText(announcement.message) || announcement.mandatoryUpdate
+        val wireInstallButton = { btn: com.google.android.material.button.MaterialButton, mandatory: Boolean ->
+            btn.setOnClickListener {
+                btn.isEnabled = false
+                AppUpdater.checkLatest(this) { updRes ->
+                    btn.isEnabled = true
+                    updRes.onSuccess { info ->
+                        if (!isFinishing && !isDestroyed) {
+                            if (info.isNewer || mandatory) {
+                                AppUpdater.showUpdateDialog(this, info, mandatory = mandatory)
+                            } else {
+                                Toast.makeText(this, getString(R.string.update_latest_msg_fmt, localVer), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }.onFailure { err ->
+                        connectivitySession?.notifyNetworkFailure()
+                        Toast.makeText(
+                            this,
+                            ConnectivityMonitor.friendlyNetworkError(this, err),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
+        b.announcementUpdateButton.visibility = if (needsGlobalUpdate || looksLikeUpdateMsg) View.VISIBLE else View.GONE
+        wireInstallButton(b.announcementUpdateButton, needsGlobalUpdate)
+        if (needsGlobalUpdate && announcement.showAlert && !AuthSession.isSuperAdmin(this) && !AppUpdater.isMandatoryShowing()) {
+            triggerMandatoryUpdateDialogNow(localizedMsg)
+        }
+        val notifKey = "notified_announcement_${announcement.updatedAt}_${announcement.message.hashCode()}"
+        if (!reminderPrefs.getBoolean(notifKey, false)) {
+            reminderPrefs.edit().putBoolean(notifKey, true).apply()
+            AppNotifier.showHeadsUpNotification(
+                this,
+                2002,
+                getString(R.string.msg_from_ridehelper),
+                localizedMsg
+            )
+        }
+        if (announcement.showAlert && !needsGlobalUpdate) {
+            val key = "announcement_${announcement.updatedAt}_${announcement.message.hashCode()}"
+            if (!reminderPrefs.getBoolean(key, false)) {
+                reminderPrefs.edit().putBoolean(key, true).apply()
+                val dialogView = layoutInflater.inflate(R.layout.dialog_announcement, null, false)
+                dialogView.findViewById<TextView>(R.id.announcementDialogBody).text = localizedMsg
+                val alertIcon = dialogView.findViewById<android.widget.ImageView>(R.id.announcementDialogIcon)
+                val installButton = dialogView.findViewById<com.google.android.material.button.MaterialButton>(
+                    R.id.announcementInstallButton
+                )
+                installButton.visibility = if (needsGlobalUpdate || looksLikeUpdateMsg) View.VISIBLE else View.GONE
+                wireInstallButton(installButton, needsGlobalUpdate)
+                val alertDialog = MaterialAlertDialogBuilder(this)
+                    .setView(dialogView)
+                    .setPositiveButton(getString(R.string.btn_got_it), null)
+                    .create()
+                val iconPulseX = android.animation.ObjectAnimator.ofFloat(
+                    alertIcon, View.SCALE_X, 1f, 1.12f, 1f
+                ).apply {
+                    duration = 1_100L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                }
+                val iconPulseY = android.animation.ObjectAnimator.ofFloat(
+                    alertIcon, View.SCALE_Y, 1f, 1.12f, 1f
+                ).apply {
+                    duration = 1_100L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                }
+                alertDialog.setOnShowListener {
+                    dialogView.alpha = 0f
+                    dialogView.scaleX = 0.94f
+                    dialogView.scaleY = 0.94f
+                    dialogView.animate()
+                        .alpha(1f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(260L)
+                        .start()
+                    iconPulseX.start()
+                    iconPulseY.start()
+                }
+                alertDialog.setOnDismissListener {
+                    iconPulseX.cancel()
+                    iconPulseY.cancel()
+                }
+                alertDialog.show()
             }
         }
     }
@@ -2434,6 +2437,14 @@ class MainActivity : AppCompatActivity() {
                         outcome.user.email,
                         currentVer,
                         outcome.user.appVersion
+                    )
+                    val photoUrl = AuthSession.resolveGooglePhotoUrl(this)
+                    FirebaseUserRepo.syncDriverPhoto(
+                        this,
+                        token,
+                        outcome.user.email,
+                        photoUrl,
+                        outcome.user.photoUrl
                     )
                     FirebaseUserRepo.fetchMyRechargeRequest(token, outcome.user.email).getOrNull()
                 } else null

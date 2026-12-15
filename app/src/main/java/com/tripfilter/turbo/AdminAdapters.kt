@@ -169,6 +169,13 @@ class AdminBookingAdapter(
                 }
                 bookingStatusPill.text = statusLabel
                 bookingStatusPill.stylePill(statusColor, radiusDp = 14)
+                if (booking.speedMs > 0L) {
+                    bookingSpeedPill.visibility = View.VISIBLE
+                    bookingSpeedPill.text = "⚡ ${booking.speedMs} ms"
+                    bookingSpeedPill.stylePill(Color.parseColor("#38BDF8"), radiusDp = 10)
+                } else {
+                    bookingSpeedPill.visibility = View.GONE
+                }
 
                 bookingFare.text = AdminFormat.money(booking.fare)
                 bookingFare.setTextColor(

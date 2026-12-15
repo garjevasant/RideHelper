@@ -210,6 +210,21 @@ class RideStore private constructor(context: Context) :
         }
     }
 
+    /** Marks older pending TAPPED/ALERT rows as MISSED when a newer offer card is skipped or replaced. */
+    @Synchronized
+    fun expirePendingOffers(app: String, reason: String = "Superseded by newer offer") {
+        val cv = ContentValues().apply {
+            put("state", "MISSED")
+            put("reason", reason)
+        }
+        writableDatabase.update(
+            "rides",
+            cv,
+            "app=? AND state IN ('TAPPED','ALERT')",
+            arrayOf(app)
+        )
+    }
+
     @Synchronized
     fun confirmOrInsertAccepted(
         app: String,

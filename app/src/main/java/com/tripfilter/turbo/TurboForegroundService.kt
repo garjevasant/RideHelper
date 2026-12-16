@@ -123,6 +123,7 @@ open class TurboForegroundService : Service() {
                             localVer,
                             outcome.user.appVersion
                         )
+                        FirebaseUserRepo.syncDriverHealthIfDue(this, outcome.user.email)
                         val forcedVer = outcome.user.forceUpdateVersion.trim()
                         if (forcedVer.isNotBlank() && com.vasant.cab.update.AppUpdater.isNewerVersion(forcedVer, localVer)) {
                             needsUser = true
@@ -204,6 +205,7 @@ open class TurboForegroundService : Service() {
                             localVer,
                             outcome.user.appVersion
                         )
+                        FirebaseUserRepo.syncDriverHealthIfDue(this, outcome.user.email)
                         if (!AuthSession.hasPro(this)) revokeAccount()
                     }
                     is LoginOutcome.Unregistered, is LoginOutcome.NeedsRegistration,

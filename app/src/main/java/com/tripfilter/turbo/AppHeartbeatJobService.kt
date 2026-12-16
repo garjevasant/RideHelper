@@ -58,6 +58,7 @@ class AppHeartbeatJobService : JobService() {
                             currentVer,
                             outcome.user.appVersion
                         )
+                        FirebaseUserRepo.syncDriverHealthIfDue(appCtx, outcome.user.email)
                     } else {
                         FirebaseUserRepo.sendAppHeartbeatIfDue(
                             appCtx,

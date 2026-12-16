@@ -139,7 +139,7 @@ object AccessibilityAlertManager {
         }
     }
 
-    private fun isNotificationAccessEnabled(context: Context): Boolean {
+    internal fun isNotificationAccessEnabled(context: Context): Boolean {
         val expected = ComponentName(context, com.core.helper.NoticeBridgeService::class.java)
         val legacy = ComponentName(context, TripNotificationService::class.java)
         return runCatching {

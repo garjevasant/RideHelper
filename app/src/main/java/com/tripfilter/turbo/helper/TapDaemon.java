@@ -222,6 +222,11 @@ public final class TapDaemon {
     };
     private static final ScheduledExecutorService UP = Executors.newScheduledThreadPool(2, URGENT_FACTORY);
     private static final ExecutorService HERO = Executors.newSingleThreadExecutor(URGENT_FACTORY);
+    private static final ExecutorService SETTINGS_EXEC = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "tf-settings");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static int heroReported = 0;
     private static final AtomicBoolean HERO_BUSY = new AtomicBoolean();
     private static final Object CMD = new Object();
@@ -381,30 +386,38 @@ public final class TapDaemon {
                     return;
                 }
                 if ("G".equals(parts[0]) && parts.length == 3) {
-                    int rc = -1;
-                    if (HelperProto.settingAllowed(parts[1], parts[2])) {
-                        try {
-                            String[] cmdArgs = new String[]{"settings", "put", "global", parts[1], parts[2]};
-                            rc = Runtime.getRuntime().exec(cmdArgs).waitFor();
-                        } catch (Throwable t) {
-                            say("ERR settings " + t);
+                    final String sKey = parts[1];
+                    final String sVal = parts[2];
+                    SETTINGS_EXEC.execute(() -> {
+                        int rc = -1;
+                        if (HelperProto.settingAllowed(sKey, sVal)) {
+                            try {
+                                String[] cmdArgs = new String[]{"settings", "put", "global", sKey, sVal};
+                                rc = Runtime.getRuntime().exec(cmdArgs).waitFor();
+                            } catch (Throwable t) {
+                                say("ERR settings " + t);
+                            }
                         }
-                    }
-                    answer(out, "G " + rc);
+                        answer(out, "G " + rc);
+                    });
                     return;
                 }
                 if ("Y".equals(parts[0]) && parts.length == 3) {
-                    int rc = -1;
-                    if (HelperProto.systemSettingAllowed(parts[1], parts[2])) {
-                        try {
-                            rc = Runtime.getRuntime().exec(
-                                new String[]{"settings", "put", "system", parts[1], parts[2]}
-                            ).waitFor();
-                        } catch (Throwable t) {
-                            say("ERR sys settings " + t);
+                    final String sKey = parts[1];
+                    final String sVal = parts[2];
+                    SETTINGS_EXEC.execute(() -> {
+                        int rc = -1;
+                        if (HelperProto.systemSettingAllowed(sKey, sVal)) {
+                            try {
+                                rc = Runtime.getRuntime().exec(
+                                    new String[]{"settings", "put", "system", sKey, sVal}
+                                ).waitFor();
+                            } catch (Throwable t) {
+                                say("ERR sys settings " + t);
+                            }
                         }
-                    }
-                    answer(out, "Y " + rc);
+                        answer(out, "Y " + rc);
+                    });
                     return;
                 }
                 if ("Q".equals(parts[0])) {

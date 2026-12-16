@@ -130,6 +130,16 @@
         android:textStyle="bold" />
 
     <TextView
+        android:id="@+id/userHealthPill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:maxLines="2"
+        android:text="⚪ Settings status pending"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <TextView
         android:id="@+id/userMeta"
         style="@style/AdmCaption"
         android:layout_width="match_parent"
@@ -208,7 +218,7 @@
             android:maxLines="1"
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
-            android:text="Manage"
+            android:text="More"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="12sp"

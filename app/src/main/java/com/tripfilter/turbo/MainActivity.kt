@@ -377,8 +377,10 @@ class MainActivity : AppCompatActivity() {
         b.bharatTaxiSwitch.isChecked = TurboRuntime.targetBharatTaxi
         b.autoDeclineSwitch.isChecked = TurboRuntime.autoDecline
         b.gotoEnabledSwitch.isChecked = TurboRuntime.gotoEnabled
-        b.gotoAreasInput.setText(TurboRuntime.gotoAreas.joinToString(", "))
         b.gotoAreasContainer.visibility = if (TurboRuntime.gotoEnabled) View.VISIBLE else View.GONE
+        renderGotoAreasList()
+        b.maxPickupKmInput.setText(formatKmInput(TurboRuntime.maxPickupKm))
+        b.maxDropKmInput.setText(formatKmInput(TurboRuntime.maxDropKm))
         b.keywords.setText(TurboRuntime.defaultKeywords().joinToString(", "))
         b.disableAnimSwitch.isChecked = Helper.animDisabledWanted()
         b.autoDisableDeveloperOptionsSwitch.isChecked = Helper.autoDisableDeveloperOptionsAfterPairing()
@@ -484,18 +486,24 @@ class MainActivity : AppCompatActivity() {
         b.gotoEnabledSwitch.setOnCheckedChangeListener { _, value ->
             TurboRuntime.gotoEnabled = value
             b.gotoAreasContainer.visibility = if (value) View.VISIBLE else View.GONE
-            TurboRuntime.gotoAreas = TurboRuntime.parseAreas(b.gotoAreasInput.text?.toString())
+            if (value) renderGotoAreasList()
             TurboRuntime.save(this)
         }
-        b.gotoSaveButton.setOnClickListener {
-            TurboRuntime.gotoAreas = TurboRuntime.parseAreas(b.gotoAreasInput.text?.toString())
-            TurboRuntime.save(this)
+        b.gotoAddButton.setOnClickListener { addGotoAreaFromInput() }
+        b.gotoAreasInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                addGotoAreaFromInput()
+                true
+            } else {
+                false
+            }
+        }
+        b.distanceLimitSaveButton.setOnClickListener {
+            if (!applyDistanceInputs(showError = true)) return@setOnClickListener
+            b.maxPickupKmInput.clearFocus()
+            b.maxDropKmInput.clearFocus()
             hideKeyboard()
-            Toast.makeText(
-                this,
-                if (TurboRuntime.gotoAreas.isEmpty()) "Go-To areas cleared" else "Go-To areas saved (${TurboRuntime.gotoAreas.size})",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(this, getString(R.string.toast_distance_saved), Toast.LENGTH_SHORT).show()
         }
 
         b.helperPairButton.setOnClickListener {
@@ -2152,7 +2160,7 @@ class MainActivity : AppCompatActivity() {
         TurboRuntime.bharatTaxiMinFare = dashFare
         refreshFareUi(syncInputs = false)
         TurboRuntime.minFarePerKm = 0.0
-        TurboRuntime.maxPickupKm = 0.0
+        applyDistanceInputs(showError = false)
         TurboRuntime.airportOnly = false
         TurboRuntime.longTripOnly = false
         TurboRuntime.surgeRequired = false
@@ -2188,6 +2196,155 @@ class MainActivity : AppCompatActivity() {
             FloatingOverlayController.clearPausedBadge()
         }
         TripAccessibilityService.refreshPill(this)
+        adminIo.execute {
+            runCatching {
+                val e = AuthSession.email(applicationContext)
+                if (e.isNotBlank()) FirebaseUserRepo.syncDriverHealthIfDue(applicationContext, e, force = false)
+            }
+        }
+    }
+
+    private fun formatKmInput(value: Double): String {
+        if (!value.isFinite() || value <= 0.0) return ""
+        val rounded = kotlin.math.round(value * 100.0) / 100.0
+        return if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
+    }
+
+    private fun parseDistanceKm(raw: String?): Double? {
+        val clean = raw.orEmpty().trim()
+        if (clean.isEmpty()) return 0.0
+        val parsed = clean.toDoubleOrNull() ?: return null
+        if (!parsed.isFinite() || parsed < 0.0) return null
+        return parsed
+    }
+
+    private fun applyDistanceInputs(showError: Boolean): Boolean {
+        val pickupKm = parseDistanceKm(b.maxPickupKmInput.text?.toString())
+        val dropKm = parseDistanceKm(b.maxDropKmInput.text?.toString())
+        if (pickupKm == null || dropKm == null) {
+            if (showError) {
+                Toast.makeText(this, getString(R.string.toast_invalid_distance), Toast.LENGTH_SHORT).show()
+            }
+            return false
+        }
+        TurboRuntime.maxPickupKm = pickupKm
+        TurboRuntime.maxDropKm = dropKm
+        if (showError) {
+            b.maxPickupKmInput.setText(formatKmInput(pickupKm))
+            b.maxDropKmInput.setText(formatKmInput(dropKm))
+            TurboRuntime.save(this)
+        }
+        return true
+    }
+
+    private fun addGotoAreaFromInput() {
+        val raw = b.gotoAreasInput.text?.toString().orEmpty()
+        val entries = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (entries.isEmpty()) {
+            Toast.makeText(this, getString(R.string.goto_enter_area_toast), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val list = TurboRuntime.gotoAreas.toMutableList()
+        if (list.size >= TurboRuntime.MAX_GOTO_AREAS) {
+            Toast.makeText(this, getString(R.string.goto_max_limit_toast), Toast.LENGTH_SHORT).show()
+            return
+        }
+        var lastAdded: String? = null
+        var sawDuplicate = false
+        var hitLimit = false
+        for (entry in entries) {
+            if (list.any { it.equals(entry, ignoreCase = true) }) {
+                sawDuplicate = true
+                continue
+            }
+            if (list.size >= TurboRuntime.MAX_GOTO_AREAS) {
+                hitLimit = true
+                break
+            }
+            list.add(entry)
+            lastAdded = entry
+        }
+        if (lastAdded != null) {
+            TurboRuntime.gotoAreas = list.toTypedArray()
+            TurboRuntime.save(this)
+            b.gotoAreasInput.setText("")
+            hideKeyboard()
+            renderGotoAreasList()
+            val msg = if (hitLimit) {
+                getString(R.string.goto_max_limit_toast)
+            } else {
+                getString(R.string.goto_added_fmt, lastAdded, list.size)
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        } else if (hitLimit) {
+            Toast.makeText(this, getString(R.string.goto_max_limit_toast), Toast.LENGTH_SHORT).show()
+        } else if (sawDuplicate) {
+            Toast.makeText(this, getString(R.string.goto_duplicate_toast), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun removeGotoArea(index: Int) {
+        val list = TurboRuntime.gotoAreas.toMutableList()
+        if (index !in list.indices) return
+        val removed = list.removeAt(index)
+        TurboRuntime.gotoAreas = list.toTypedArray()
+        TurboRuntime.save(this)
+        renderGotoAreasList()
+        Toast.makeText(this, getString(R.string.goto_removed_fmt, removed), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun renderGotoAreasList() {
+        val areas = TurboRuntime.gotoAreas
+        b.gotoAreaCountText.text = getString(R.string.goto_count_fmt, areas.size)
+        b.gotoAddButton.alpha = if (areas.size >= TurboRuntime.MAX_GOTO_AREAS) 0.55f else 1f
+        val container = b.gotoAreasListContainer
+        container.removeAllViews()
+        val d = resources.displayMetrics.density
+        fun dp(v: Float) = (v * d + 0.5f).toInt()
+        if (areas.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = getString(R.string.goto_empty_list)
+                textSize = 11.5f
+                setTextColor(0xFF94A3B8.toInt())
+                setPadding(dp(4f), dp(4f), dp(4f), dp(2f))
+            }
+            container.addView(emptyTv)
+            return
+        }
+        areas.forEachIndexed { index, area ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_hero_msg)
+                setPadding(dp(12f), dp(6f), dp(6f), dp(6f))
+            }
+            val label = TextView(this).apply {
+                text = "${index + 1}. $area"
+                textSize = 13f
+                setTextColor(0xFFFFFFFF.toInt())
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            val delBtn = android.widget.ImageButton(this).apply {
+                setImageResource(android.R.drawable.ic_menu_delete)
+                setColorFilter(0xFFF87171.toInt())
+                contentDescription = "Remove $area"
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(0x29EF4444)
+                }
+                setOnClickListener { removeGotoArea(index) }
+            }
+            row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8f)
+            })
+            row.addView(delBtn, LinearLayout.LayoutParams(dp(34f), dp(34f)))
+            container.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = if (index == 0) 0 else dp(6f)
+            })
+        }
     }
 
     private fun restoreCloudBookingsFromFirebase() {
@@ -2446,6 +2603,7 @@ class MainActivity : AppCompatActivity() {
                         photoUrl,
                         outcome.user.photoUrl
                     )
+                    FirebaseUserRepo.syncDriverHealthIfDue(this, outcome.user.email)
                     FirebaseUserRepo.fetchMyRechargeRequest(token, outcome.user.email).getOrNull()
                 } else null
                 runOnUiThread {

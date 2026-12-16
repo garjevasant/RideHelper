@@ -330,4 +330,23 @@
     <string name="referral_step3_title">3. पहिला रिचार्ज = तुमच्या प्लॅनमध्ये +3 दिवस मोफत!</string>
     <string name="referral_step3_desc">मित्राने पहिला रिचार्ज प्लॅन अ‍ॅक्टिव्ह करताच तुमच्या प्लॅनमध्ये आपोआप +3 मोफत दिवस वाढतील!</string>
     <string name="referral_example_chip">उदाहरण: वैधता 15 Dec  ➔  18 Dec (+3 दिवस आपोआप वाढतील)</string>
+    <string name="auto_decline_title">कमी भाड्याच्या राइड ऑटो-रिजेक्ट</string>
+    <string name="auto_decline_sub">स्किप केलेल्या राइडवर आपोआप Reject / × दाबा</string>
+    <string name="goto_filter_title">गो-टू एरिया फिल्टर (Go-To)</string>
+    <string name="goto_filter_sub">फक्त तुमच्या जोडलेल्या एरियातील राइड स्वीकारा (कमाल 10 · EN / HI / MR)</string>
+    <string name="goto_area_hint">एरिया जोडा (उदा. Airport, Wakad, पुणे)</string>
+    <string name="goto_add_btn">+ जोडा</string>
+    <string name="goto_count_fmt">%1$d / 10 एरिया</string>
+    <string name="goto_empty_list">अजून कोणताही एरिया जोडलेला नाही. वर कमाल 10 एरिया जोडा.</string>
+    <string name="goto_enter_area_toast">जोडण्यासाठी एरियाचे नाव टाका</string>
+    <string name="goto_max_limit_toast">कमाल 10 गो-टू एरियाच जोडता येतात</string>
+    <string name="goto_duplicate_toast">हा एरिया आधीच जोडलेला आहे</string>
+    <string name="goto_added_fmt">\"%1$s\" जोडला (%2$d/10)</string>
+    <string name="goto_removed_fmt">\"%1$s\" काढला</string>
+    <string name="distance_limits_title">पिकअप आणि ड्रॉप अंतर फिल्टर (किमी)</string>
+    <string name="max_pickup_km_hint">कमाल पिकअप (km)</string>
+    <string name="max_drop_km_hint">कमाल ड्रॉप (km)</string>
+    <string name="distance_limits_helper">रिकामा किंवा 0 = मर्यादा नाही. सेट केलेल्या किमीपेक्षा जास्त अंतराची पिकअप किंवा ड्रॉप राइड स्वीकारली जाणार नाही.</string>
+    <string name="toast_invalid_distance">किमीमध्ये योग्य अंतर टाका (मर्यादा नसल्यास 0 किंवा रिकामा ठेवा)</string>
+    <string name="toast_distance_saved">अंतर फिल्टर सेव्ह झाले</string>
 </resources>

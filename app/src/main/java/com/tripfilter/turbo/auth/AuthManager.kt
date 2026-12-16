@@ -15,6 +15,104 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+data class DriverHealthStatus(
+    val engineEnabled: Boolean = false,
+    val rtActive: Boolean = false,
+    val rtPaired: Boolean = false,
+    val rtStatus: String = "",
+    val accessibilityOn: Boolean = false,
+    val devOptionsOn: Boolean = false,
+    val overlayOk: Boolean = false,
+    val notifAccessOk: Boolean = false,
+    val batteryOk: Boolean = false,
+    val oemSecurityBlocked: Boolean = false,
+    val oemSettingName: String = "",
+    val deviceModel: String = "",
+    val updatedAt: Long = 0L
+) {
+    fun issuesList(): List<String> {
+        val list = ArrayList<String>(8)
+        if (!accessibilityOn) list.add("Accessibility OFF")
+        if (oemSecurityBlocked) list.add(oemSettingName.ifBlank { "OEM Security Blocked" })
+        if (!overlayOk) list.add("Overlay OFF")
+        if (!notifAccessOk) list.add("Notification Access OFF")
+        if (!batteryOk) list.add("Battery Restricted")
+        if (rtPaired && !rtActive) list.add("RT Standby")
+        else if (!rtPaired) list.add("RT Not Paired")
+        if (!engineEnabled) list.add("Engine OFF")
+        return list
+    }
+
+    fun hasCriticalIssue(): Boolean =
+        !accessibilityOn || oemSecurityBlocked || !overlayOk || !notifAccessOk
+
+    fun isHealthy(): Boolean =
+        accessibilityOn && !oemSecurityBlocked && overlayOk && notifAccessOk && batteryOk && rtActive
+
+    fun fingerprint(): String = listOf(
+        engineEnabled, rtActive, rtPaired, accessibilityOn, devOptionsOn,
+        overlayOk, notifAccessOk, batteryOk, oemSecurityBlocked, oemSettingName
+    ).joinToString("|")
+
+    fun summaryBadge(): String {
+        val critical = ArrayList<String>(4)
+        if (!accessibilityOn) critical.add("Acc OFF")
+        if (oemSecurityBlocked) critical.add("OEM Blocked")
+        if (!overlayOk) critical.add("Overlay")
+        if (!notifAccessOk) critical.add("Notif")
+        if (critical.isNotEmpty()) {
+            return "⚠ Issue: ${critical.joinToString(" · ")}"
+        }
+        val rtTag = when {
+            rtActive -> "RT ON"
+            rtPaired -> "RT Standby"
+            else -> "No RT"
+        }
+        val engTag = if (engineEnabled) "Engine ON" else "Engine OFF"
+        val devTag = if (devOptionsOn) " · Dev ON" else ""
+        val prefix = if (rtActive && batteryOk) "✅ Settings OK" else "🟡 Setup OK"
+        return "$prefix · $rtTag · $engTag$devTag"
+    }
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("engineEnabled", engineEnabled)
+        .put("rtActive", rtActive)
+        .put("rtPaired", rtPaired)
+        .put("rtStatus", rtStatus)
+        .put("accessibilityOn", accessibilityOn)
+        .put("devOptionsOn", devOptionsOn)
+        .put("overlayOk", overlayOk)
+        .put("notifAccessOk", notifAccessOk)
+        .put("batteryOk", batteryOk)
+        .put("oemSecurityBlocked", oemSecurityBlocked)
+        .put("oemSettingName", oemSettingName)
+        .put("deviceModel", deviceModel)
+        .put("updatedAt", updatedAt)
+
+    companion object {
+        fun fromJson(obj: JSONObject?): DriverHealthStatus? {
+            if (obj == null || obj.length() == 0) return null
+            val updatedAt = obj.optLong("updatedAt", 0L)
+            if (updatedAt <= 0L && !obj.has("accessibilityOn")) return null
+            return DriverHealthStatus(
+                engineEnabled = obj.optBoolean("engineEnabled", false),
+                rtActive = obj.optBoolean("rtActive", false),
+                rtPaired = obj.optBoolean("rtPaired", false),
+                rtStatus = obj.optString("rtStatus", ""),
+                accessibilityOn = obj.optBoolean("accessibilityOn", false),
+                devOptionsOn = obj.optBoolean("devOptionsOn", false),
+                overlayOk = obj.optBoolean("overlayOk", false),
+                notifAccessOk = obj.optBoolean("notifAccessOk", false),
+                batteryOk = obj.optBoolean("batteryOk", false),
+                oemSecurityBlocked = obj.optBoolean("oemSecurityBlocked", false),
+                oemSettingName = obj.optString("oemSettingName", ""),
+                deviceModel = obj.optString("deviceModel", ""),
+                updatedAt = updatedAt
+            )
+        }
+    }
+}
+
 data class RegisteredUser(
     val email: String,
     val username: String,
@@ -31,7 +129,8 @@ data class RegisteredUser(
     val forceUpdateVersion: String = "",
     val photoUrl: String = "",
     val archivedRides: Long = 0L,
-    val archivedEarnings: Double = 0.0
+    val archivedEarnings: Double = 0.0,
+    val health: DriverHealthStatus? = null
 )
 
 sealed class LoginOutcome {
@@ -498,18 +597,17 @@ object FirebaseUserRepo {
             if (code !in 200..299) Result.failure(IllegalStateException(parseFirestoreError(code, body)))
             else {
                 val rtdbPhotos = fetchDriverPhotosMap()
+                val rtdbHealth = fetchDriverHealthMap()
                 val docs = JSONObject(body).optJSONArray("documents") ?: org.json.JSONArray()
                 Result.success((0 until docs.length()).mapNotNull { i ->
                     val doc = docs.optJSONObject(i) ?: return@mapNotNull null
                     val email = doc.optString("name").substringAfterLast('/').replace("_", ".")
                     runCatching {
                         val u = parseDoc(doc.toString(), email)
-                        if (u.photoUrl.isBlank()) {
-                            val rtdbUrl = rtdbPhotos[AuthValidator.normalizeEmail(u.email)]
-                            if (!rtdbUrl.isNullOrBlank()) u.copy(photoUrl = rtdbUrl) else u
-                        } else {
-                            u
-                        }
+                        val normEmail = AuthValidator.normalizeEmail(u.email)
+                        val photo = if (u.photoUrl.isBlank()) rtdbPhotos[normEmail].orEmpty() else u.photoUrl
+                        val health = rtdbHealth[normEmail]
+                        u.copy(photoUrl = photo, health = health)
                     }.getOrNull()
                 }.sortedBy { it.email })
             }
@@ -1691,6 +1789,80 @@ object FirebaseUserRepo {
             val url = item.optString("photoUrl").trim()
             if (email.isNotBlank() && url.startsWith("http")) {
                 out[email] = url
+            }
+        }
+        return out
+    }
+
+    fun collectDriverHealth(context: Context): DriverHealthStatus {
+        val ctx = context.applicationContext
+        val rtPaired = runCatching { Helper.paired() }.getOrDefault(false)
+        val rtActive = runCatching { HelperTap.available() }.getOrDefault(false)
+        val rtStatus = runCatching { Helper.statusSummary() }.getOrDefault("")
+        val accessibilityOn = AccessibilityAlertManager.isAccessibilityEnabled(ctx)
+        val devOptionsOn = runCatching {
+            Settings.Global.getInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        val overlayOk = android.os.Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx)
+        val notifAccessOk = AccessibilityAlertManager.isNotificationAccessEnabled(ctx)
+        val batteryOk = AccessibilityAlertManager.isBatteryExemptSatisfied(ctx)
+        val advice = runCatching { Helper.oemSecurityAdvice(ctx) }.getOrNull()
+        val oemBlocked = advice?.blocked == true
+        val oemSetting = if (oemBlocked) advice?.settingName.orEmpty() else ""
+        val model = listOf(android.os.Build.MANUFACTURER.orEmpty(), android.os.Build.MODEL.orEmpty())
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString(" ")
+        return DriverHealthStatus(
+            engineEnabled = TurboRuntime.enabled,
+            rtActive = rtActive,
+            rtPaired = rtPaired,
+            rtStatus = rtStatus,
+            accessibilityOn = accessibilityOn,
+            devOptionsOn = devOptionsOn,
+            overlayOk = overlayOk,
+            notifAccessOk = notifAccessOk,
+            batteryOk = batteryOk,
+            oemSecurityBlocked = oemBlocked,
+            oemSettingName = oemSetting,
+            deviceModel = model,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    /** Syncs compact driver device/settings health status to RTDB when state changes or every 15 min. */
+    fun syncDriverHealthIfDue(context: Context, emailRaw: String, force: Boolean = false): Boolean {
+        val normEmail = AuthValidator.normalizeEmail(emailRaw)
+        if (normEmail.isBlank() || AuthValidator.isSuperAdmin(normEmail)) return false
+        val status = collectDriverHealth(context)
+        val fp = status.fingerprint()
+        val sp = context.applicationContext.getSharedPreferences("tf_health_sync", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val prevFp = sp.getString("fp_$normEmail", "").orEmpty()
+        val prevAt = sp.getLong("at_$normEmail", 0L)
+        if (!force && fp == prevFp && now - prevAt < TimeUnit.MINUTES.toMillis(15)) {
+            return false
+        }
+        val payload = status.toJson().put("email", normEmail).toString()
+        val ok = rtdbPutJson("$RTDB_ROOT/driver_health/${ReferralRepo.rtdbKey(normEmail)}.json", payload)
+        if (ok) {
+            sp.edit().putString("fp_$normEmail", fp).putLong("at_$normEmail", now).apply()
+        }
+        return ok
+    }
+
+    private fun fetchDriverHealthMap(): Map<String, DriverHealthStatus> {
+        val obj = rtdbGetObject("$RTDB_ROOT/driver_health.json") ?: return emptyMap()
+        val out = HashMap<String, DriverHealthStatus>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val item = obj.optJSONObject(k) ?: continue
+            val email = AuthValidator.normalizeEmail(item.optString("email"))
+            val parsed = DriverHealthStatus.fromJson(item)
+            if (email.isNotBlank() && parsed != null) {
+                out[email] = parsed
             }
         }
         return out

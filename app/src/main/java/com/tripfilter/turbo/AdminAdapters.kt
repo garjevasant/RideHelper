@@ -83,13 +83,33 @@ class AdminUserAdapter(
         val allIncome = stat?.total ?: user.archivedEarnings.coerceAtLeast(0.0)
         b.userAllTimeStats.text = "🏁 All-Time: ${AdminFormat.plural(allRides, "ride")} · ${AdminFormat.money(allIncome)}"
 
+        val health = user.health
+        when {
+            health == null -> {
+                b.userHealthPill.text = "⚪ Settings status: Waiting for driver app sync"
+                b.userHealthPill.stylePill(ctx.color(R.color.adm_text_dim))
+            }
+            health.hasCriticalIssue() -> {
+                b.userHealthPill.text = health.summaryBadge()
+                b.userHealthPill.stylePill(ctx.color(R.color.adm_red))
+            }
+            health.isHealthy() -> {
+                b.userHealthPill.text = health.summaryBadge()
+                b.userHealthPill.stylePill(ctx.color(R.color.adm_green))
+            }
+            else -> {
+                b.userHealthPill.text = health.summaryBadge()
+                b.userHealthPill.stylePill(ctx.color(R.color.adm_amber))
+            }
+        }
+
         val joined = user.registeredAt.takeIf { it > 0L }?.let { "Joined ${AdminFormat.date(it)}" }
             ?: "Join date unavailable"
         val installLine = user.installStatusText(now)
         b.userMeta.text = when (state) {
             UserState.PRO, UserState.EXPIRING ->
-                "Renews ${AdminFormat.date(user.renewalAt)} · ${user.daysLeft(now)} days left\n$joined\n$installLine"
-            UserState.EXPIRED -> "Expired ${AdminFormat.date(user.renewalAt)}\n$joined\n$installLine"
+                "Expires ${AdminFormat.dateTimeSec(user.renewalAt)} · ${user.daysLeft(now)} days left\n$joined\n$installLine"
+            UserState.EXPIRED -> "Expired ${AdminFormat.dateTimeSec(user.renewalAt)}\n$joined\n$installLine"
             UserState.BLOCKED -> "Access blocked by admin\n$joined\n$installLine"
             UserState.PENDING -> "No Pro plan activated yet\n$joined\n$installLine"
         }

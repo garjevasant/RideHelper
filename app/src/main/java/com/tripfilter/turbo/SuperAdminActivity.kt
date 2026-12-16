@@ -1,6 +1,7 @@
 package com.vasant.cab
 
 import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -32,6 +33,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.vasant.cab.databinding.ActivitySuperadminBinding
+import com.vasant.cab.databinding.SheetAdminDriverDetailsBinding
 import com.vasant.cab.databinding.SheetAdminUserFormBinding
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -44,6 +46,7 @@ import java.util.concurrent.TimeUnit
 internal enum class UserFilter(val label: String) {
     ALL("All"), ACTIVE("Active Pro"), EXPIRING("Expiring"),
     EXPIRED("Expired"), PENDING("No plan"), BLOCKED("Blocked"),
+    RT_ACTIVE("RT Active"), HEALTH_ISSUES("Issues"),
     INSTALLED("Installed"), UNINSTALLED("Uninstalled (5d+)");
 
     fun matches(user: RegisteredUser, now: Long): Boolean = when (this) {
@@ -56,6 +59,8 @@ internal enum class UserFilter(val label: String) {
         EXPIRED -> user.state(now) == UserState.EXPIRED
         PENDING -> user.state(now) == UserState.PENDING
         BLOCKED -> user.state(now) == UserState.BLOCKED
+        RT_ACTIVE -> user.health?.rtActive == true
+        HEALTH_ISSUES -> user.health?.hasCriticalIssue() == true
         INSTALLED -> {
             val ins = user.installState(now)
             ins == AppInstallState.ACTIVE || ins == AppInstallState.IDLE
@@ -221,7 +226,7 @@ class SuperAdminActivity : AppCompatActivity() {
         userAdapter = AdminUserAdapter(
             onCall = { dial(it) },
             onWhatsApp = { openWhatsApp(it) },
-            onManage = { showManageSheet(it) },
+            onManage = { showDriverDetailsSheet(it) },
             onSendUpdate = { confirmSendMandatoryUpdate(it) }
         )
         b.adminUsersList.layoutManager = LinearLayoutManager(this)
@@ -1129,6 +1134,321 @@ class SuperAdminActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
+        }
+    }
+
+    private fun showDriverDetailsSheet(user: RegisteredUser) {
+        val now = System.currentTimeMillis()
+        val dialog = BottomSheetDialog(this)
+        val db = SheetAdminDriverDetailsBinding.inflate(layoutInflater)
+        dialog.setContentView(db.root)
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.behavior.skipCollapsed = true
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialog.setOnShowListener {
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        val state = user.state(now)
+        val accent = state.color(this)
+        db.detailDriverAvatar.text = AdminFormat.initial(user.username)
+        db.detailDriverAvatar.styleAvatar(accent)
+        AdminAvatarLoader.load(user.photoUrl, db.detailDriverPhoto)
+        db.detailDriverName.text = user.username.ifBlank { "Driver" }
+        db.detailDriverEmail.text = user.email
+        db.detailDriverState.text = state.label
+        db.detailDriverState.stylePill(accent)
+
+        val verText = user.appVersion.trim().takeIf { it.isNotBlank() }?.let { "v$it" } ?: "—"
+        val joinedText = user.registeredAt.takeIf { it > 0L }?.let { AdminFormat.dateTimeSec(it) } ?: "—"
+        db.detailDriverMeta.text = buildString {
+            appendLine("☎ Mobile: ${user.mobile.ifBlank { "—" }}   ·   🚘 ${user.vehicleNo.ifBlank { "No vehicle" }}")
+            appendLine("📱 App: $verText   ·   Joined: $joinedText")
+            append(user.installStatusText(now))
+        }
+
+        // Settings & RT Health rows
+        val health = user.health
+        db.detailHealthRows.removeAllViews()
+        if (health == null) {
+            db.detailHealthBadge.text = "No Sync (Old App)"
+            db.detailHealthBadge.stylePill(color(R.color.adm_text_dim))
+            db.detailHealthUpdated.text = "Driver needs latest app update to report RT & permissions status."
+        } else {
+            val badgeColor = when {
+                health.hasCriticalIssue() -> color(R.color.adm_red)
+                health.isHealthy() -> color(R.color.adm_green)
+                else -> color(R.color.adm_amber)
+            }
+            db.detailHealthBadge.text = when {
+                health.hasCriticalIssue() -> "⚠ Issue Found"
+                health.isHealthy() -> "✅ All OK"
+                else -> "🟡 Check Setup"
+            }
+            db.detailHealthBadge.stylePill(badgeColor)
+            val modelPrefix = health.deviceModel.takeIf { it.isNotBlank() }?.let { "$it · " }.orEmpty()
+            val syncText = if (health.updatedAt > 0L) AdminFormat.dateTimeSec(health.updatedAt) else "—"
+            db.detailHealthUpdated.text = "${modelPrefix}Synced: $syncText"
+
+            fun addHealthRow(label: String, value: String, valueColor: Int) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                row.addView(TextView(this).apply {
+                    text = label
+                    textSize = 12.5f
+                    setTextColor(color(R.color.adm_text_dim))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(TextView(this).apply {
+                    text = value
+                    textSize = 11.5f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    stylePill(valueColor, radiusDp = 8)
+                })
+                db.detailHealthRows.addView(row)
+            }
+
+            addHealthRow(
+                "Auto-Booking Engine",
+                if (health.engineEnabled) "ON" else "OFF",
+                color(if (health.engineEnabled) R.color.adm_green else R.color.adm_amber)
+            )
+            addHealthRow(
+                "Real-Touch Helper (RT)",
+                when {
+                    health.rtActive -> "RT ACTIVE"
+                    health.rtPaired -> "STANDBY"
+                    else -> "NOT PAIRED"
+                },
+                color(
+                    when {
+                        health.rtActive -> R.color.adm_green
+                        health.rtPaired -> R.color.adm_amber
+                        else -> R.color.adm_red
+                    }
+                )
+            )
+            addHealthRow(
+                "Accessibility Service",
+                if (health.accessibilityOn) "ON" else "OFF",
+                color(if (health.accessibilityOn) R.color.adm_green else R.color.adm_red)
+            )
+            addHealthRow(
+                "Developer Options",
+                if (health.devOptionsOn) "ON" else "OFF / Hidden",
+                color(if (health.devOptionsOn) R.color.adm_amber else R.color.adm_green)
+            )
+            addHealthRow(
+                "Floating Overlay",
+                if (health.overlayOk) "Allowed" else "Missing",
+                color(if (health.overlayOk) R.color.adm_green else R.color.adm_red)
+            )
+            addHealthRow(
+                "Notification Access",
+                if (health.notifAccessOk) "Allowed" else "Missing",
+                color(if (health.notifAccessOk) R.color.adm_green else R.color.adm_red)
+            )
+            addHealthRow(
+                "Battery Unrestricted",
+                if (health.batteryOk) "Allowed" else "Restricted",
+                color(if (health.batteryOk) R.color.adm_green else R.color.adm_amber)
+            )
+            if (health.oemSecurityBlocked) {
+                addHealthRow(
+                    "OEM Security",
+                    health.oemSettingName.ifBlank { "Blocked" },
+                    color(R.color.adm_red)
+                )
+            }
+        }
+
+        // Expiry details (with seconds)
+        db.detailSubStartText.text = if (user.subscriptionStartAt > 0L) {
+            "Started: ${AdminFormat.dateTimeSec(user.subscriptionStartAt)}"
+        } else {
+            "Started: —"
+        }
+        db.detailCurrentExpiryText.text = if (user.renewalAt > 0L) {
+            "Expires: ${AdminFormat.dateTimeSec(user.renewalAt)}"
+        } else {
+            "Expires: No active plan"
+        }
+        db.detailCurrentExpiryText.setTextColor(accent)
+        db.detailRemainingText.text = when {
+            user.renewalAt <= 0L -> "Validity not set yet"
+            user.renewalAt > now -> {
+                val remSec = (user.renewalAt - now) / 1000L
+                val d = remSec / 86_400L
+                val h = (remSec % 86_400L) / 3_600L
+                val m = (remSec % 3_600L) / 60L
+                val s = remSec % 60L
+                "Remaining: ${d}d ${h}h ${m}m ${s}s"
+            }
+            else -> "Expired ${AdminTime.daysBetween(user.renewalAt, now)}d ago"
+        }
+
+        // Exact expiry Date + Time + Seconds picker
+        val selectedCal = Calendar.getInstance().apply {
+            timeInMillis = if (user.renewalAt > 0L) user.renewalAt else AdminTime.endOfDay(now)
+        }
+        db.detailSecInput.setText(String.format(Locale.US, "%02d", selectedCal.get(Calendar.SECOND)))
+
+        fun refreshExactPickerUi() {
+            db.detailPickDateBtn.text = "📅 ${AdminFormat.date(selectedCal.timeInMillis)}"
+            db.detailPickTimeBtn.text = "🕒 ${AdminFormat.time(selectedCal.timeInMillis)}"
+            db.detailNewExpiryPreview.text = "Selected: ${AdminFormat.dateTimeSec(selectedCal.timeInMillis)}"
+        }
+        refreshExactPickerUi()
+
+        db.detailPickDateBtn.setOnClickListener {
+            chooseDate(selectedCal.timeInMillis) { chosenDay ->
+                val dayCal = Calendar.getInstance().apply { timeInMillis = chosenDay }
+                selectedCal.set(Calendar.YEAR, dayCal.get(Calendar.YEAR))
+                selectedCal.set(Calendar.MONTH, dayCal.get(Calendar.MONTH))
+                selectedCal.set(Calendar.DAY_OF_MONTH, dayCal.get(Calendar.DAY_OF_MONTH))
+                refreshExactPickerUi()
+            }
+        }
+        db.detailPickTimeBtn.setOnClickListener {
+            TimePickerDialog(
+                this,
+                { _, hourOfDay, minute ->
+                    selectedCal.set(Calendar.HOUR_OF_DAY, hourOfDay)
+                    selectedCal.set(Calendar.MINUTE, minute)
+                    refreshExactPickerUi()
+                },
+                selectedCal.get(Calendar.HOUR_OF_DAY),
+                selectedCal.get(Calendar.MINUTE),
+                false
+            ).show()
+        }
+        db.detailSecInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val sec = s?.toString()?.trim()?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+                selectedCal.set(Calendar.SECOND, sec)
+                selectedCal.set(Calendar.MILLISECOND, 0)
+                refreshExactPickerUi()
+            }
+        })
+        db.detailEndOfDayBtn.setOnClickListener {
+            selectedCal.set(Calendar.HOUR_OF_DAY, 23)
+            selectedCal.set(Calendar.MINUTE, 59)
+            selectedCal.set(Calendar.SECOND, 59)
+            selectedCal.set(Calendar.MILLISECOND, 0)
+            db.detailSecInput.setText("59")
+            refreshExactPickerUi()
+        }
+        db.detailApplyExactExpiryBtn.setOnClickListener {
+            val secVal = db.detailSecInput.text?.toString()?.trim()?.toIntOrNull()
+            if (secVal == null || secVal !in 0..59) {
+                toast("Enter seconds between 00 and 59")
+                return@setOnClickListener
+            }
+            selectedCal.set(Calendar.SECOND, secVal)
+            selectedCal.set(Calendar.MILLISECOND, 0)
+            val chosenExpiry = selectedCal.timeInMillis
+            dialog.dismiss()
+            setMembershipExact(user, chosenExpiry)
+        }
+
+        // Load Referral profile & referred drivers live from RTDB
+        db.detailRefCode.stylePill(color(R.color.adm_blue), radiusDp = 8)
+        io.execute {
+            val profile = ReferralRepo.fetchUserProfile(user.email).getOrNull()
+            runUi {
+                if (!dialog.isShowing || isFinishing || isDestroyed) return@runUi
+                db.detailReferralList.removeAllViews()
+                if (profile == null) {
+                    db.detailRefCode.text = "Code: —"
+                    db.detailRefBy.text = "Referred by: None / Old app"
+                    db.detailRefTotal.text = "0"
+                    db.detailRefClaimed.text = "0d (0)"
+                    db.detailRefPending.text = "0"
+                    db.detailReferralStatus.text = "No referral record yet for this driver."
+                } else {
+                    db.detailRefCode.text = if (profile.code.isNotBlank()) "Code: ${profile.code}" else "Code: —"
+                    db.detailRefBy.text = when {
+                        profile.referredByCode.isNotBlank() && profile.referredByEmail.isNotBlank() ->
+                            "Joined using code ${profile.referredByCode} (${profile.referredByEmail})"
+                        profile.referredByCode.isNotBlank() -> "Joined using code ${profile.referredByCode}"
+                        else -> "Joined directly (no referral code used)"
+                    }
+                    val total = profile.invites.size
+                    val rewarded = profile.invites.filter { it.status == "REWARDED" }
+                    val pending = total - rewarded.size
+                    val daysClaimed = rewarded.size * ReferralRepo.REFERRAL_BONUS_DAYS
+                    db.detailRefTotal.text = total.toString()
+                    db.detailRefClaimed.text = "+${daysClaimed}d (${rewarded.size})"
+                    db.detailRefPending.text = pending.toString()
+                    db.detailReferralStatus.text = if (profile.invites.isEmpty()) {
+                        "Driver has not referred anyone yet."
+                    } else {
+                        "Referred drivers list (${profile.invites.size}):"
+                    }
+                    profile.invites.forEachIndexed { idx, inv ->
+                        val itemCard = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setBackgroundResource(R.drawable.bg_adm_chip_idle)
+                            setPadding(dp(10), dp(8), dp(10), dp(8))
+                        }
+                        val isRewarded = inv.status == "REWARDED"
+                        itemCard.addView(TextView(this).apply {
+                            text = "${idx + 1}. ${inv.refereeName} · ${inv.refereeEmail}"
+                            textSize = 12f
+                            setTextColor(color(R.color.adm_text))
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        })
+                        val regAt = if (inv.registeredAt > 0L) AdminFormat.dateTimeSec(inv.registeredAt) else "—"
+                        val stLine = if (isRewarded) {
+                            val rewAt = if (inv.rewardedAt > 0L) " on ${AdminFormat.dateTimeSec(inv.rewardedAt)}" else ""
+                            "✅ +${ReferralRepo.REFERRAL_BONUS_DAYS} Days Claimed$rewAt"
+                        } else {
+                            "⏳ Pending first recharge"
+                        }
+                        itemCard.addView(TextView(this).apply {
+                            text = "Joined: $regAt\n$stLine"
+                            textSize = 11f
+                            setTextColor(color(if (isRewarded) R.color.adm_green else R.color.adm_amber))
+                            setPadding(0, dp(2), 0, 0)
+                        })
+                        db.detailReferralList.addView(
+                            itemCard,
+                            LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = if (idx == 0) 0 else dp(6) }
+                        )
+                    }
+                }
+            }
+        }
+
+        db.detailPlanBtn.setOnClickListener { dialog.dismiss(); pickPlan(user, extend = user.renewalAt > now) }
+        db.detailEditBtn.setOnClickListener { dialog.dismiss(); showUserForm(user) }
+        db.detailMoreActionsBtn.setOnClickListener { dialog.dismiss(); showManageSheet(user) }
+        db.detailCloseBtn.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
+    private fun setMembershipExact(user: RegisteredUser, chosenExpiryMs: Long) {
+        val now = System.currentTimeMillis()
+        val start = when {
+            chosenExpiryMs <= now -> (chosenExpiryMs - 60_000L).coerceAtLeast(1L)
+            user.subscriptionStartAt in 1 until chosenExpiryMs -> user.subscriptionStartAt
+            else -> now
+        }
+        mutate("Exact expiry updated: ${AdminFormat.dateTimeSec(chosenExpiryMs)}") { token ->
+            val adminEmail = AuthSession.email(this)
+            val err = FirebaseUserRepo.setSubscription(token, adminEmail, user.email, start, chosenExpiryMs)
+            if (err == null && chosenExpiryMs > now) {
+                ReferralRepo.grantFirstActivationBonusIfEligible(token, adminEmail, user.email, user.username, now)
+            }
+            err
         }
     }
 

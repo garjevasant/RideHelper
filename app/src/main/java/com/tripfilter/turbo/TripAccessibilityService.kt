@@ -293,8 +293,8 @@ open class TripAccessibilityService : AccessibilityService() {
                         postWatchdog(250L)
                         return
                     }
-                    if (drainQueued.get() || SystemClock.uptimeMillis() - lastScanCompletedMs < 8L) {
-                        postWatchdog(10L)
+                    if (drainQueued.get() || SystemClock.uptimeMillis() - lastScanCompletedMs < 15L) {
+                        postWatchdog(20L)
                         return
                     }
                     val windowList = runCatching { windows }.getOrNull()
@@ -316,13 +316,12 @@ open class TripAccessibilityService : AccessibilityService() {
                             var actedThisCycle = false
                             for ((pkg, roots) in byPkg) {
                                 val app = resolveApp(pkg) ?: continue
-                                roots.forEach { runCatching { it.refresh() } }
                                 if (scanWindowAndAct(app, pkg, roots, startedNs, suppressIdleObserve = actedThisCycle)) {
                                     actedThisCycle = true
                                 }
                             }
                         }
-                        val nextDelayMs = if (byPkg.isNotEmpty()) 10L else 80L
+                        val nextDelayMs = if (byPkg.isNotEmpty()) 30L else 100L
                         postWatchdog(nextDelayMs)
                         return
                     }
@@ -582,13 +581,13 @@ open class TripAccessibilityService : AccessibilityService() {
                 if (isOcrPostAccept || (trip.fare >= 5000.0 && !trip.hasDistances)) return@post
                 val tripKey = "$app:OCR:${trip.fare.toInt()}"
                 val fareEligible = TurboRuntime.shouldAccept(
-                    pkg, trip.fare, trip.pickupKm, trip.airport, trip.longTrip, trip.surge, trip.displayedFarePerKm
+                    pkg, trip.fare, trip.pickupKm, trip.airport, trip.longTrip, trip.surge, trip.displayedFarePerKm, trip.tripKm
                 )
                 val gotoEligible = !TurboRuntime.gotoEnabled || TurboRuntime.gotoAreas.isEmpty() ||
                     PlaceMatch.matchesTrip(trip.pickupAddr, trip.dropAddr, match.texts, TurboRuntime.gotoAreas)
                 if (!fareEligible || !gotoEligible) {
                     val reason = if (!fareEligible) {
-                        TurboRuntime.fareSkipReason(pkg, trip.fare)
+                        TurboRuntime.skipReason(pkg, trip.fare, trip.pickupKm, trip.tripKm, trip.displayedFarePerKm)
                     } else {
                         "Outside Go-To areas (${TurboRuntime.gotoAreas.joinToString(", ")})"
                     }
@@ -898,13 +897,13 @@ open class TripAccessibilityService : AccessibilityService() {
         }
 
         val fareEligible = TurboRuntime.shouldAccept(
-            pkg, trip.fare, trip.pickupKm, trip.airport, trip.longTrip, trip.surge, trip.displayedFarePerKm
+            pkg, trip.fare, trip.pickupKm, trip.airport, trip.longTrip, trip.surge, trip.displayedFarePerKm, trip.tripKm
         )
         val gotoEligible = !TurboRuntime.gotoEnabled || TurboRuntime.gotoAreas.isEmpty() ||
             PlaceMatch.matchesTrip(trip.pickupAddr, trip.dropAddr, scan.texts, TurboRuntime.gotoAreas)
         if (!fareEligible || !gotoEligible) {
             val reason = if (!fareEligible) {
-                TurboRuntime.fareSkipReason(pkg, trip.fare)
+                TurboRuntime.skipReason(pkg, trip.fare, trip.pickupKm, trip.tripKm, trip.displayedFarePerKm)
             } else {
                 "Outside Go-To areas (${TurboRuntime.gotoAreas.joinToString(", ")})"
             }
@@ -1014,7 +1013,10 @@ open class TripAccessibilityService : AccessibilityService() {
         val nodes = ArrayList<AccessibilityNodeInfo>(128)
         val texts = ArrayList<String>(128)
         val tabRect = if (skipRapidoLeftTabs) Rect() else null
-        collectScan(root, maxNodes, 0, nodes, texts, skipRapidoLeftTabs, tabRect)
+        val dm = if (skipRapidoLeftTabs) resources.displayMetrics else null
+        val screenW = dm?.widthPixels?.coerceAtLeast(1) ?: 0
+        val screenH = dm?.heightPixels?.coerceAtLeast(1) ?: 0
+        collectScan(root, maxNodes, 0, nodes, texts, skipRapidoLeftTabs, tabRect, screenW, screenH)
         return Scan(nodes, texts)
     }
 
@@ -1025,14 +1027,13 @@ open class TripAccessibilityService : AccessibilityService() {
         nodes: ArrayList<AccessibilityNodeInfo>,
         texts: ArrayList<String>,
         skipRapidoLeftTabs: Boolean = false,
-        tabRect: Rect? = null
+        tabRect: Rect? = null,
+        screenW: Int = 0,
+        screenH: Int = 0
     ) {
         if (nodes.size >= maxNodes || depth > 48) return
-        if (skipRapidoLeftTabs && depth > 0 && node.isClickable && tabRect != null) {
+        if (skipRapidoLeftTabs && depth > 0 && node.isClickable && tabRect != null && screenW > 0) {
             node.getBoundsInScreen(tabRect)
-            val dm = resources.displayMetrics
-            val screenW = dm.widthPixels.coerceAtLeast(1)
-            val screenH = dm.heightPixels.coerceAtLeast(1)
             if (!tabRect.isEmpty &&
                 tabRect.left <= (screenW * 0.08f).toInt() &&
                 tabRect.right <= (screenW * 0.25f).toInt() &&
@@ -1056,7 +1057,7 @@ open class TripAccessibilityService : AccessibilityService() {
         for (i in 0 until childCount) {
             if (nodes.size >= maxNodes) break
             node.getChild(i)?.let { child ->
-                collectScan(child, maxNodes, depth + 1, nodes, texts, skipRapidoLeftTabs, tabRect)
+                collectScan(child, maxNodes, depth + 1, nodes, texts, skipRapidoLeftTabs, tabRect, screenW, screenH)
             }
         }
         // Only emit contentDescription when node.text is absent and child nodes did not already emit overlapping text
@@ -1335,7 +1336,8 @@ open class TripAccessibilityService : AccessibilityService() {
         }
 
         val dispatchStartedNs = System.nanoTime()
-        val sent = performClickOrTouch(node, app, tapIdx = 0, zeroHold = HelperTap.available(), skipRefresh = alreadyVerified)
+        val useZeroHold = app != "Rapido" && HelperTap.available()
+        val sent = performClickOrTouch(node, app, tapIdx = 0, zeroHold = useZeroHold, skipRefresh = alreadyVerified)
         val dispatchMs = (System.nanoTime() - dispatchStartedNs) / 1_000_000L
         val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
         st.speedMs = elapsedMs
@@ -1384,7 +1386,7 @@ open class TripAccessibilityService : AccessibilityService() {
         zeroHold: Boolean = false,
         skipRefresh: Boolean = false
     ): Boolean {
-        if (!isSafeToTap(stateFor(app).pkg, requireSameForeground = false)) return false
+        if (!isSafeFastInMemory()) return false
         val rect = Rect()
         val rectBefore = Rect()
         node.getBoundsInScreen(rectBefore)
@@ -1741,6 +1743,7 @@ open class TripAccessibilityService : AccessibilityService() {
             if (isLive && tapX > 0 && tapY > 0) {
                 val fareForTap = trip?.fare ?: stateFor("Ola").fare
                 if (!TurboRuntime.meetsFareBounds(pkg, fareForTap)) return
+                if (trip != null && !TurboRuntime.meetsDistanceBounds(trip.pickupKm, trip.tripKm)) return
                 if (!tapped) {
                     if (trip != null && !TurboRuntime.tryClaimTrip(pkg, trip)) {
                         return
@@ -2733,7 +2736,9 @@ open class TripAccessibilityService : AccessibilityService() {
                 }
             }
             val scan = scanRoot(container, maxNodes = 250, skipRapidoLeftTabs = isRapidoPkg)
-            val mixedMultiOrder = isRapidoPkg && depth > 0 && RideParser.hasMultipleDistinctFares(scan.texts)
+            val mightHaveMultiFares = isRapidoPkg && depth > 0 &&
+                scan.texts.count { it.contains('₹') || it.contains("Rs", ignoreCase = true) } >= 2
+            val mixedMultiOrder = mightHaveMultiFares && RideParser.hasMultipleDistinctFares(scan.texts)
             if (mixedMultiOrder && best != null) {
                 // Stop before climbing into Rapido's outer multi-order wrapper where queued sidebar tabs sit.
                 return best
@@ -2750,6 +2755,8 @@ open class TripAccessibilityService : AccessibilityService() {
                 if (valid && !mixedMultiOrder) {
                     if (best == null) {
                         best = scan to trip
+                        // Rapido fast-path: fire as soon as the first valid offer card is parsed (matches v1.0.3 latency).
+                        if (isRapidoPkg) return best
                     } else {
                         val sameFare = kotlin.math.abs(trip.fare - best.second.fare) < 1.0
                         if (!sameFare) {

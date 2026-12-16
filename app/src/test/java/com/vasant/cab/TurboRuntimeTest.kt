@@ -25,6 +25,7 @@ class TurboRuntimeTest {
         TurboRuntime.minFare = 400.0
         TurboRuntime.minFarePerKm = 0.0
         TurboRuntime.maxPickupKm = 0.0
+        TurboRuntime.maxDropKm = 0.0
         TurboRuntime.airportOnly = false
         TurboRuntime.longTripOnly = false
         TurboRuntime.surgeRequired = false
@@ -1460,5 +1461,77 @@ class TurboRuntimeTest {
                 requireSameForeground = true
             )
         )
+    }
+
+    @Test
+    fun maxPickupAndMaxDropKmFilterAndSkipReasons() {
+        TurboRuntime.minFare = 100.0
+        TurboRuntime.maxPickupKm = 0.0
+        TurboRuntime.maxDropKm = 0.0
+        // 0 means no limit
+        assertTrue(TurboRuntime.shouldAccept(TurboRuntime.RAPIDO, 150.0, 8.5, false, false, false, -1.0, 25.0))
+
+        TurboRuntime.maxPickupKm = 3.0
+        TurboRuntime.maxDropKm = 12.0
+        assertTrue(TurboRuntime.shouldAccept(TurboRuntime.RAPIDO, 150.0, 3.0, false, false, false, -1.0, 12.0))
+        assertTrue(TurboRuntime.shouldAccept(TurboRuntime.RAPIDO, 150.0, -1.0, false, false, false, -1.0, -1.0))
+        assertFalse(TurboRuntime.shouldAccept(TurboRuntime.RAPIDO, 150.0, 3.1, false, false, false, -1.0, 5.0))
+        assertFalse(TurboRuntime.shouldAccept(TurboRuntime.RAPIDO, 150.0, 2.0, false, false, false, -1.0, 12.5))
+
+        assertEquals(
+            "Pickup 3.1 km > max 3 km",
+            TurboRuntime.skipReason(TurboRuntime.RAPIDO, 150.0, 3.1, 5.0)
+        )
+        assertEquals(
+            "Drop 12.5 km > max 12 km",
+            TurboRuntime.skipReason(TurboRuntime.RAPIDO, 150.0, 2.0, 12.5)
+        )
+    }
+
+    @Test
+    fun parseAreasCapsAtTenAndDeduplicates() {
+        val raw = "Airport, Wakad, airport, Baner, Hinjewadi, Kothrud, Aundh, Kharadi, Viman Nagar, Hadapsar, Swargate, Katraj"
+        val parsed = TurboRuntime.parseAreas(raw)
+        assertEquals(TurboRuntime.MAX_GOTO_AREAS, parsed.size)
+        assertEquals("Airport", parsed.first())
+        assertEquals("Swargate", parsed.last())
+        assertFalse(parsed.any { it.equals("Katraj", ignoreCase = true) })
+    }
+
+    @Test
+    fun driverHealthStatusAndExactFormattingWorkSafely() {
+        val healthy = DriverHealthStatus(
+            engineEnabled = true,
+            rtActive = true,
+            rtPaired = true,
+            rtStatus = "Running",
+            accessibilityOn = true,
+            devOptionsOn = false,
+            overlayOk = true,
+            notifAccessOk = true,
+            batteryOk = true,
+            oemSecurityBlocked = false,
+            deviceModel = "OnePlus CPH2447",
+            updatedAt = 1_797_400_000_000L
+        )
+        assertTrue(healthy.isHealthy())
+        assertFalse(healthy.hasCriticalIssue())
+        assertTrue(healthy.summaryBadge().contains("Settings OK"))
+        assertTrue(healthy.summaryBadge().contains("RT ON"))
+        assertNull(DriverHealthStatus.fromJson(null))
+
+        val broken = healthy.copy(accessibilityOn = false, rtActive = false)
+        assertFalse(broken.isHealthy())
+        assertTrue(broken.hasCriticalIssue())
+        assertTrue(broken.issuesList().contains("Accessibility OFF"))
+        assertTrue(broken.summaryBadge().contains("Acc OFF"))
+        assertFalse(healthy.fingerprint() == broken.fingerprint())
+
+        val cal = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.DECEMBER, 16, 14, 25, 45)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val secFormatted = AdminFormat.dateTimeSec(cal.timeInMillis)
+        assertTrue("Expected :45 seconds in '$secFormatted'", secFormatted.contains(":25:45"))
     }
 }

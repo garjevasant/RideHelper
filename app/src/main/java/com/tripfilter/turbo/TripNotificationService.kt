@@ -63,7 +63,8 @@ open class TripNotificationService : NotificationListenerService() {
                 trip.airport,
                 trip.longTrip,
                 trip.surge,
-                trip.displayedFarePerKm
+                trip.displayedFarePerKm,
+                trip.tripKm
             )
         ) {
             if (trip.fare >= 0.0 && (hasAcceptAction || trip.hasDistances)) {
@@ -71,7 +72,7 @@ open class TripNotificationService : NotificationListenerService() {
                     TurboRuntime.appName(sbn.packageName),
                     trip,
                     "SKIPPED",
-                    "Notification below minimum fare"
+                    TurboRuntime.skipReason(sbn.packageName, trip.fare, trip.pickupKm, trip.tripKm, trip.displayedFarePerKm)
                 )
             }
             return

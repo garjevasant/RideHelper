@@ -1170,7 +1170,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Auto-Decline Low Rides"
+                                android:text="@string/auto_decline_title"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15sp"
                                 android:textStyle="bold" />
@@ -1179,7 +1179,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Automatically tap Reject / × on skipped rides"
+                                android:text="@string/auto_decline_sub"
                                 android:textColor="@color/turbo_text_dim"
                                 android:textSize="11.5sp" />
                         </LinearLayout>
@@ -1213,7 +1213,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Go-To Area Filter"
+                                android:text="@string/goto_filter_title"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15sp"
                                 android:textStyle="bold" />
@@ -1222,7 +1222,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Only accept rides matching your preferred areas (EN / HI / MR)"
+                                android:text="@string/goto_filter_sub"
                                 android:textColor="@color/turbo_text_dim"
                                 android:textSize="11.5sp" />
                         </LinearLayout>
@@ -1238,36 +1238,161 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
+                        android:orientation="vertical"
                         android:visibility="gone">
 
-                        <EditText
-                            android:id="@+id/gotoAreasInput"
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <EditText
+                                android:id="@+id/gotoAreasInput"
+                                android:layout_width="0dp"
+                                android:layout_height="44dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_hero_msg"
+                                android:hint="@string/goto_area_hint"
+                                android:imeOptions="actionDone"
+                                android:inputType="text"
+                                android:maxLines="1"
+                                android:paddingHorizontal="12dp"
+                                android:textColor="#FFFFFF"
+                                android:textColorHint="#94A3B8"
+                                android:textSize="13sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/gotoAddButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="44dp"
+                                android:layout_marginStart="8dp"
+                                android:minWidth="74dp"
+                                android:background="@drawable/bg_clay_btn_blue"
+                                android:paddingHorizontal="14dp"
+                                android:text="@string/goto_add_btn"
+                                android:textAllCaps="false"
+                                android:textColor="#FFFFFF"
+                                android:textStyle="bold"
+                                app:backgroundTint="@null" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/gotoAreaCountText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/goto_count_fmt"
+                            android:textColor="#93C5FD"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:id="@+id/gotoAreasListContainer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="14dp"
+                        android:background="#2AFFFFFF" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/distance_limits_title"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.textfield.TextInputLayout
+                            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_hero_msg"
-                            android:hint="e.g. Airport, Wakad, Aundh, पुणे"
-                            android:inputType="text"
-                            android:maxLines="2"
-                            android:paddingHorizontal="12dp"
-                            android:textColor="#FFFFFF"
-                            android:textColorHint="#94A3B8"
-                            android:textSize="13sp" />
+                            android:hint="@string/max_pickup_km_hint"
+                            android:textColorHint="#CBD5E1"
+                            app:boxBackgroundColor="#280B132B"
+                            app:boxCornerRadiusBottomEnd="14dp"
+                            app:boxCornerRadiusBottomStart="14dp"
+                            app:boxCornerRadiusTopEnd="14dp"
+                            app:boxCornerRadiusTopStart="14dp"
+                            app:boxStrokeColor="#5CF29B"
+                            app:hintTextColor="#5CF29B">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/maxPickupKmInput"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:inputType="numberDecimal"
+                                android:maxLines="1"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+                        </com.google.android.material.textfield.TextInputLayout>
+
+                        <com.google.android.material.textfield.TextInputLayout
+                            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:hint="@string/max_drop_km_hint"
+                            android:textColorHint="#CBD5E1"
+                            app:boxBackgroundColor="#280B132B"
+                            app:boxCornerRadiusBottomEnd="14dp"
+                            app:boxCornerRadiusBottomStart="14dp"
+                            app:boxCornerRadiusTopEnd="14dp"
+                            app:boxCornerRadiusTopStart="14dp"
+                            app:boxStrokeColor="#38BDF8"
+                            app:hintTextColor="#38BDF8">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/maxDropKmInput"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:inputType="numberDecimal"
+                                android:maxLines="1"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+                        </com.google.android.material.textfield.TextInputLayout>
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/gotoSaveButton"
+                            android:id="@+id/distanceLimitSaveButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="8dp"
-                            android:background="@drawable/bg_clay_btn_blue"
-                            android:text="Save"
+                            android:layout_height="52dp"
+                            android:minWidth="64dp"
+                            android:background="@drawable/bg_clay_btn_cyan"
+                            android:paddingHorizontal="12dp"
+                            android:text="@string/btn_set"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
+                            android:textSize="14sp"
                             android:textStyle="bold"
                             app:backgroundTint="@null" />
                     </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/distance_limits_helper"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
                 </LinearLayout>
 
                 <!-- RIDE HELPER TRIGGER ENGINE STATUS (ALWAYS VISIBLE) -->

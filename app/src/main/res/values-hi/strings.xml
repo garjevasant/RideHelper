@@ -330,4 +330,23 @@
     <string name="referral_step3_title">3. पहला रिचार्ज = आपके प्लान में +3 दिन फ्री!</string>
     <string name="referral_step3_desc">जैसे ही दोस्त अपना पहला रिचार्ज प्लान एक्टिवेट करेगा, आपकी वैलिडिटी में अपने-आप +3 दिन फ्री जुड़ जाएंगे!</string>
     <string name="referral_example_chip">उदाहरण: वैधता 15 Dec  ➔  18 Dec (+3 दिन ऑटो जुड़ेंगे)</string>
+    <string name="auto_decline_title">कम किराए की राइड ऑटो-रिजेक्ट</string>
+    <string name="auto_decline_sub">स्किप की गई राइड पर अपने-आप Reject / × दबाएं</string>
+    <string name="goto_filter_title">गो-टू एरिया फ़िल्टर (Go-To)</string>
+    <string name="goto_filter_sub">केवल आपके जोड़े गए एरिया की राइड स्वीकार करें (अधिकतम 10 · EN / HI / MR)</string>
+    <string name="goto_area_hint">एरिया जोड़ें (जैसे Airport, Wakad, पुणे)</string>
+    <string name="goto_add_btn">+ जोड़ें</string>
+    <string name="goto_count_fmt">%1$d / 10 एरिया</string>
+    <string name="goto_empty_list">अभी कोई एरिया नहीं जोड़ा गया। ऊपर अधिकतम 10 एरिया जोड़ें।</string>
+    <string name="goto_enter_area_toast">जोड़ने के लिए एरिया का नाम लिखें</string>
+    <string name="goto_max_limit_toast">अधिकतम 10 गो-टू एरिया ही जोड़ सकते हैं</string>
+    <string name="goto_duplicate_toast">यह एरिया पहले से जुड़ा है</string>
+    <string name="goto_added_fmt">\"%1$s\" जोड़ा गया (%2$d/10)</string>
+    <string name="goto_removed_fmt">\"%1$s\" हटाया गया</string>
+    <string name="distance_limits_title">पिकअप और ड्रॉप दूरी फ़िल्टर (किमी)</string>
+    <string name="max_pickup_km_hint">अधिकतम पिकअप (km)</string>
+    <string name="max_drop_km_hint">अधिकतम ड्रॉप (km)</string>
+    <string name="distance_limits_helper">खाली या 0 = कोई सीमा नहीं। सेट किए गए किमी से ज़्यादा दूर की पिकअप या ड्रॉप राइड स्वीकार नहीं होगी।</string>
+    <string name="toast_invalid_distance">किमी में सही दूरी लिखें (कोई सीमा नहीं के लिए 0 या खाली रखें)</string>
+    <string name="toast_distance_saved">दूरी फ़िल्टर सेव हो गया</string>
 </resources>

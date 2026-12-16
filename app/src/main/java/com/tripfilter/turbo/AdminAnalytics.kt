@@ -135,6 +135,8 @@ object AdminFormat {
 
     fun date(t: Long): String = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(t))
     fun time(t: Long): String = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(t))
+    fun timeSec(t: Long): String = SimpleDateFormat("hh:mm:ss a", Locale.getDefault()).format(Date(t))
+    fun dateTimeSec(t: Long): String = SimpleDateFormat("dd MMM yyyy, hh:mm:ss a", Locale.getDefault()).format(Date(t))
     fun weekday(t: Long): String = SimpleDateFormat("EEE", Locale.getDefault()).format(Date(t))
 
     fun dayLabel(day: Long, now: Long): String {

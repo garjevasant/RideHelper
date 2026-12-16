@@ -23,6 +23,7 @@ data class SpeedLog(
 object TurboRuntime {
     const val CLICK_COOLDOWN_MS = 3_000L
     const val DUPLICATE_TRIP_WINDOW_MS = 4_000L
+    const val MAX_GOTO_AREAS = 10
     private const val PENDING_ACCEPTANCE_WINDOW_MS = 180_000L
     const val OLA = "com.olacabs.oladriver"
     const val UBER = "com.ubercab.driver"
@@ -56,6 +57,7 @@ object TurboRuntime {
     @Volatile var perAppKeywordsCustom = false
     @Volatile var minFarePerKm = 0.0
     @Volatile var maxPickupKm = 0.0
+    @Volatile var maxDropKm = 0.0
     @Volatile var airportOnly = false
     @Volatile var longTripOnly = false
     @Volatile var surgeRequired = false
@@ -335,6 +337,21 @@ object TurboRuntime {
     fun meetsFareBounds(packageName: String, fare: Double): Boolean =
         meetsMinFare(packageName, fare) && meetsMaxFare(fare)
 
+    fun meetsDistanceBounds(pickupKm: Double, tripKm: Double): Boolean {
+        if (maxPickupKm.isFinite() && maxPickupKm > 0.0 && pickupKm.isFinite() && pickupKm >= 0.0 && pickupKm > maxPickupKm) {
+            return false
+        }
+        if (maxDropKm.isFinite() && maxDropKm > 0.0 && tripKm.isFinite() && tripKm >= 0.0 && tripKm > maxDropKm) {
+            return false
+        }
+        return true
+    }
+
+    private fun formatKm(value: Double): String {
+        val rounded = kotlin.math.round(value * 10.0) / 10.0
+        return if (rounded % 1.0 == 0.0) rounded.toInt().toString() else String.format(Locale.US, "%.1f", rounded)
+    }
+
     fun fareSkipReason(packageName: String, fare: Double): String {
         val maximum = maxFare
         return if (maximum.isFinite() && maximum > 0.0 && fare.isFinite() && fare > maximum) {
@@ -343,6 +360,29 @@ object TurboRuntime {
             val minRequired = minFareFor(packageName).toInt()
             "Below minimum fare (₹${fare.toInt()} < ₹$minRequired)"
         }
+    }
+
+    fun skipReason(
+        packageName: String,
+        fare: Double,
+        pickupKm: Double = -1.0,
+        tripKm: Double = -1.0,
+        displayedFarePerKm: Double = -1.0
+    ): String {
+        if (!meetsFareBounds(packageName, fare)) {
+            return fareSkipReason(packageName, fare)
+        }
+        if (maxPickupKm.isFinite() && maxPickupKm > 0.0 && pickupKm.isFinite() && pickupKm >= 0.0 && pickupKm > maxPickupKm) {
+            return "Pickup ${formatKm(pickupKm)} km > max ${formatKm(maxPickupKm)} km"
+        }
+        if (maxDropKm.isFinite() && maxDropKm > 0.0 && tripKm.isFinite() && tripKm >= 0.0 && tripKm > maxDropKm) {
+            return "Drop ${formatKm(tripKm)} km > max ${formatKm(maxDropKm)} km"
+        }
+        if (minFarePerKm > 0.0) {
+            val eff = if (displayedFarePerKm > 0.0) displayedFarePerKm else if (pickupKm > 0.0) fare / pickupKm else -1.0
+            if (eff < minFarePerKm) return "Below min ₹/km"
+        }
+        return fareSkipReason(packageName, fare)
     }
 
     fun shouldAccept(packageName: String, fare: Double, pickupKm: Double, text: String): Boolean {
@@ -357,21 +397,31 @@ object TurboRuntime {
             text.contains("airport", true) || RULE_AIRPORT.matcher(text).find(),
             RULE_LONG_TRIP.matcher(text).find(),
             RULE_SURGE.matcher(text).find(),
-            displayedFarePerKm
+            displayedFarePerKm,
+            -1.0
         )
     }
 
     fun shouldAccept(packageName: String, fare: Double, pickupKm: Double, airport: Boolean, longTrip: Boolean, surge: Boolean): Boolean {
-        return shouldAccept(packageName, fare, pickupKm, airport, longTrip, surge, -1.0)
+        return shouldAccept(packageName, fare, pickupKm, airport, longTrip, surge, -1.0, -1.0)
     }
 
     fun trustedNowMs(): Long = TrustedClock.nowMs(lastContext)
 
-    fun shouldAccept(packageName: String, fare: Double, pickupKm: Double, airport: Boolean, longTrip: Boolean, surge: Boolean, displayedFarePerKm: Double): Boolean {
+    fun shouldAccept(
+        packageName: String,
+        fare: Double,
+        pickupKm: Double,
+        airport: Boolean,
+        longTrip: Boolean,
+        surge: Boolean,
+        displayedFarePerKm: Double,
+        tripKm: Double = -1.0
+    ): Boolean {
         if (!enabled || pause || trustedNowMs() >= proUntilAt || !isTarget(packageName) || dryRun || manualConfirm) return false
         if (!meetsFareBounds(packageName, fare) || !isWithinWorkingHours()) return false
         if (dailyLimit > 0 && acceptedToday >= dailyLimit) return false
-        if (maxPickupKm > 0 && pickupKm >= 0 && pickupKm > maxPickupKm) return false
+        if (!meetsDistanceBounds(pickupKm, tripKm)) return false
         if (longTripOnly && !longTrip) return false
         if (airportOnly && !airport) return false
         if (surgeRequired && !surge) return false
@@ -410,9 +460,9 @@ object TurboRuntime {
         uberKeywords = keywords
         rapidoKeywords = keywords
         bharatTaxiKeywords = keywords
-        // Advanced rule controls are no longer exposed in the app UI. Ignore legacy
-        // persisted values so a previous hidden rule cannot skip an eligible fare.
-        minFarePerKm = 0.0; maxPickupKm = 0.0
+        minFarePerKm = 0.0
+        maxPickupKm = readDouble(p, "max_pickup_km", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        maxDropKm = readDouble(p, "max_drop_km", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0
         airportOnly = false; longTripOnly = false; surgeRequired = false
         dryRun = false; manualConfirm = false; dailyLimit = 0
         autoDecline = p.getBoolean("auto_decline", false)
@@ -434,15 +484,26 @@ object TurboRuntime {
             .putBoolean("enabled", enabled).putString("min_fare", minFare.toString()).putString("max_fare", maxFare.toString()).putString("ola_min_fare", olaMinFare.toString()).putString("uber_min_fare", uberMinFare.toString()).putString("rapido_min_fare", rapidoMinFare.toString()).putString("bharattaxi_min_fare", bharatTaxiMinFare.toString())
             .putLong("delay", clickDelayMs).putBoolean("ola", targetOla).putBoolean("uber", targetUber).putBoolean("rapido", targetRapido).putBoolean("bharattaxi", targetBharatTaxi)
             .putString("keywords", keywords.joinToString(",")).putString("ola_keywords", olaKeywords.joinToString(",")).putString("uber_keywords", uberKeywords.joinToString(",")).putString("rapido_keywords", rapidoKeywords.joinToString(",")).putString("bharattaxi_keywords", bharatTaxiKeywords.joinToString(","))
-            .putString("min_fare_per_km", minFarePerKm.toString()).putString("max_pickup_km", maxPickupKm.toString()).putBoolean("airport_only", airportOnly).putBoolean("long_trip_only", longTripOnly).putBoolean("surge_required", surgeRequired)
+            .putString("min_fare_per_km", minFarePerKm.toString()).putString("max_pickup_km", maxPickupKm.toString()).putString("max_drop_km", maxDropKm.toString()).putBoolean("airport_only", airportOnly).putBoolean("long_trip_only", longTripOnly).putBoolean("surge_required", surgeRequired)
             .putBoolean("dry_run", dryRun).putBoolean("manual_confirm", manualConfirm)
             .putBoolean("auto_decline", autoDecline).putBoolean("goto_enabled", gotoEnabled).putString("goto_areas", gotoAreas.joinToString(","))
             .putInt("daily_limit", dailyLimit).putInt("working_start", workingStartHour).putInt("working_end", workingEndHour).putBoolean("per_app_fares_custom", perAppFareRulesCustom).putBoolean("per_app_keywords_custom", perAppKeywordsCustom)
             .putString("day_key", dayKey).putInt("accepted_today", acceptedToday).putString("last_error", lastError).apply()
     }
 
-    fun parseAreas(value: String?): Array<String> =
-        value.orEmpty().split(',').asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList().toTypedArray()
+    fun parseAreas(value: String?): Array<String> {
+        val seen = HashSet<String>()
+        val out = ArrayList<String>(MAX_GOTO_AREAS)
+        for (raw in value.orEmpty().split(',')) {
+            val clean = raw.trim()
+            if (clean.isEmpty()) continue
+            if (seen.add(clean.lowercase(Locale.ROOT))) {
+                out.add(clean)
+                if (out.size >= MAX_GOTO_AREAS) break
+            }
+        }
+        return out.toTypedArray()
+    }
 
     fun parseKeywords(value: String?): Array<String> = value.orEmpty().ifBlank { defaultKeywords().joinToString(",") }.split(',').asSequence().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toList().toTypedArray().ifEmpty { arrayOf("accept") }
     fun defaultKeywords() = arrayOf(
@@ -459,10 +520,10 @@ object TurboRuntime {
     fun clearLogs(context: Context) { synchronized(logs) { logs.clear() }; context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("logs_json").apply() }
 
     fun exportConfig(context: Context): String {
-        val json = JSONObject(); json.put("version", 2); json.put("minFare", minFare); json.put("maxFare", maxFare); json.put("olaMinFare", olaMinFare); json.put("uberMinFare", uberMinFare); json.put("rapidoMinFare", rapidoMinFare); json.put("delay", clickDelayMs); json.put("targetOla", targetOla); json.put("targetUber", targetUber); json.put("targetRapido", targetRapido); json.put("keywords", keywords.joinToString(",")); json.put("olaKeywords", olaKeywords.joinToString(",")); json.put("uberKeywords", uberKeywords.joinToString(",")); json.put("rapidoKeywords", rapidoKeywords.joinToString(",")); json.put("minFarePerKm", minFarePerKm); json.put("maxPickupKm", maxPickupKm); json.put("airportOnly", airportOnly); json.put("longTripOnly", longTripOnly); json.put("surgeRequired", surgeRequired); json.put("dryRun", dryRun); json.put("manualConfirm", manualConfirm); json.put("dailyLimit", dailyLimit); json.put("workingStart", workingStartHour); json.put("workingEnd", workingEndHour); return json.toString(2)
+        val json = JSONObject(); json.put("version", 2); json.put("minFare", minFare); json.put("maxFare", maxFare); json.put("olaMinFare", olaMinFare); json.put("uberMinFare", uberMinFare); json.put("rapidoMinFare", rapidoMinFare); json.put("delay", clickDelayMs); json.put("targetOla", targetOla); json.put("targetUber", targetUber); json.put("targetRapido", targetRapido); json.put("keywords", keywords.joinToString(",")); json.put("olaKeywords", olaKeywords.joinToString(",")); json.put("uberKeywords", uberKeywords.joinToString(",")); json.put("rapidoKeywords", rapidoKeywords.joinToString(",")); json.put("minFarePerKm", minFarePerKm); json.put("maxPickupKm", maxPickupKm); json.put("maxDropKm", maxDropKm); json.put("gotoEnabled", gotoEnabled); json.put("gotoAreas", gotoAreas.joinToString(",")); json.put("airportOnly", airportOnly); json.put("longTripOnly", longTripOnly); json.put("surgeRequired", surgeRequired); json.put("dryRun", dryRun); json.put("manualConfirm", manualConfirm); json.put("dailyLimit", dailyLimit); json.put("workingStart", workingStartHour); json.put("workingEnd", workingEndHour); return json.toString(2)
     }
 
-    fun importConfig(context: Context, value: String) { val json = JSONObject(value); minFare = json.optDouble("minFare", minFare); maxFare = json.optDouble("maxFare", maxFare).takeIf { it.isFinite() && it > 0.0 } ?: 0.0; olaMinFare = json.optDouble("olaMinFare", minFare); uberMinFare = json.optDouble("uberMinFare", minFare); rapidoMinFare = json.optDouble("rapidoMinFare", minFare); clickDelayMs = json.optLong("delay", clickDelayMs); targetOla = json.optBoolean("targetOla", targetOla); targetUber = json.optBoolean("targetUber", targetUber); targetRapido = json.optBoolean("targetRapido", targetRapido); keywords = parseKeywords(json.optString("keywords", "")); olaKeywords = parseKeywords(json.optString("olaKeywords", "")); uberKeywords = parseKeywords(json.optString("uberKeywords", "")); rapidoKeywords = parseKeywords(json.optString("rapidoKeywords", "")); minFarePerKm = json.optDouble("minFarePerKm", minFarePerKm); maxPickupKm = json.optDouble("maxPickupKm", maxPickupKm); airportOnly = json.optBoolean("airportOnly", airportOnly); longTripOnly = json.optBoolean("longTripOnly", longTripOnly); surgeRequired = json.optBoolean("surgeRequired", surgeRequired); dryRun = json.optBoolean("dryRun", dryRun); manualConfirm = json.optBoolean("manualConfirm", manualConfirm); dailyLimit = json.optInt("dailyLimit", dailyLimit); workingStartHour = json.optInt("workingStart", workingStartHour); workingEndHour = json.optInt("workingEnd", workingEndHour); save(context) }
+    fun importConfig(context: Context, value: String) { val json = JSONObject(value); minFare = json.optDouble("minFare", minFare); maxFare = json.optDouble("maxFare", maxFare).takeIf { it.isFinite() && it > 0.0 } ?: 0.0; olaMinFare = json.optDouble("olaMinFare", minFare); uberMinFare = json.optDouble("uberMinFare", minFare); rapidoMinFare = json.optDouble("rapidoMinFare", minFare); clickDelayMs = json.optLong("delay", clickDelayMs); targetOla = json.optBoolean("targetOla", targetOla); targetUber = json.optBoolean("targetUber", targetUber); targetRapido = json.optBoolean("targetRapido", targetRapido); keywords = parseKeywords(json.optString("keywords", "")); olaKeywords = parseKeywords(json.optString("olaKeywords", "")); uberKeywords = parseKeywords(json.optString("uberKeywords", "")); rapidoKeywords = parseKeywords(json.optString("rapidoKeywords", "")); minFarePerKm = json.optDouble("minFarePerKm", minFarePerKm); maxPickupKm = json.optDouble("maxPickupKm", maxPickupKm).takeIf { it.isFinite() && it > 0.0 } ?: 0.0; maxDropKm = json.optDouble("maxDropKm", maxDropKm).takeIf { it.isFinite() && it > 0.0 } ?: 0.0; gotoEnabled = json.optBoolean("gotoEnabled", gotoEnabled); if (json.has("gotoAreas")) gotoAreas = parseAreas(json.optString("gotoAreas", "")); airportOnly = json.optBoolean("airportOnly", airportOnly); longTripOnly = json.optBoolean("longTripOnly", longTripOnly); surgeRequired = json.optBoolean("surgeRequired", surgeRequired); dryRun = json.optBoolean("dryRun", dryRun); manualConfirm = json.optBoolean("manualConfirm", manualConfirm); dailyLimit = json.optInt("dailyLimit", dailyLimit); workingStartHour = json.optInt("workingStart", workingStartHour); workingEndHour = json.optInt("workingEnd", workingEndHour); save(context) }
 
     private fun persistLogs(context: Context) { val array = JSONArray(); synchronized(logs) { logs.forEach { item -> array.put(JSONObject().put("time", item.timestamp).put("app", item.app).put("fare", item.fare).put("status", item.status).put("ms", item.executionMs).put("reason", item.reason)) } }; context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("logs_json", array.toString()).apply() }
     private fun todayKey() = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())

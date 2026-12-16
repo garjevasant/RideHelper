@@ -331,4 +331,23 @@
     <string name="referral_step3_title">3. First Recharge = +3 Days Added to YOU!</string>
     <string name="referral_step3_desc">The moment your friend activates their 1st paid recharge plan, +3 Free Days validity is auto-added to YOUR plan (even extends active plans!).</string>
     <string name="referral_example_chip">Example: Expiry 15 Dec  ➔  18 Dec (+3 Days Auto Added)</string>
+    <string name="auto_decline_title">Auto-Decline Low Rides</string>
+    <string name="auto_decline_sub">Automatically tap Reject / × on skipped rides</string>
+    <string name="goto_filter_title">Go-To Area Filter</string>
+    <string name="goto_filter_sub">Only accept rides matching your added areas (max 10 · EN / HI / MR)</string>
+    <string name="goto_area_hint">Add area (e.g. Airport, Wakad, पुणे)</string>
+    <string name="goto_add_btn">+ Add</string>
+    <string name="goto_count_fmt">%1$d / 10 areas</string>
+    <string name="goto_empty_list">No areas added yet. Add up to 10 area names above.</string>
+    <string name="goto_enter_area_toast">Enter an area name to add</string>
+    <string name="goto_max_limit_toast">Maximum 10 Go-To areas allowed</string>
+    <string name="goto_duplicate_toast">Area already added</string>
+    <string name="goto_added_fmt">Added \"%1$s\" (%2$d/10)</string>
+    <string name="goto_removed_fmt">Removed \"%1$s\"</string>
+    <string name="distance_limits_title">Pickup &amp; Drop Distance Filter</string>
+    <string name="max_pickup_km_hint">Max Pickup (km)</string>
+    <string name="max_drop_km_hint">Max Drop (km)</string>
+    <string name="distance_limits_helper">Empty or 0 = No limit. Rides farther than your Max Pickup or Max Drop km will not be accepted.</string>
+    <string name="toast_invalid_distance">Enter a valid distance in km (0 or empty for no limit)</string>
+    <string name="toast_distance_saved">Distance filters saved</string>
 </resources>

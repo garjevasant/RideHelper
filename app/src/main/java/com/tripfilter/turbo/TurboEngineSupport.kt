@@ -122,9 +122,25 @@ object ButtonText {
             folded.contains("unable to") ||
             folded.contains("we are unable") ||
             folded.contains("something went wrong") ||
+            folded.contains("confirmed") ||
+            folded.contains("confirming") ||
+            folded.contains("confirm cancel") ||
+            folded.contains("cancel confirm") ||
             folded.contains("terms") ||
             folded.contains("policy") ||
             folded.contains("conditions")
+    }
+
+    private val DIALOG_ACK_FOLDED = arrayOf(
+        "ok", "okay", "got it", "done", "enable", "turn on", "settings", "allow", "retry",
+        "ठीक आहे", "ठीक है", "होय", "हां", "सक्षम करा", "सक्षम करें", "चालू करा", "चालू करें",
+        "समजले", "समझ गया", "सेटिंग्ज", "सेटिंग्स"
+    ).map { fold(it) }
+
+    fun isDialogAck(text: String?): Boolean {
+        val folded = fold(text)
+        if (folded.isEmpty()) return false
+        return DIALOG_ACK_FOLDED.any { folded == it }
     }
 
     fun isAccept(text: String?, acceptWords: Array<String>?): Boolean {
@@ -287,6 +303,10 @@ object RideParser {
         "\\b(?:today(?:'s)?(?:\\s+earn(?:ing|ings)?)?|total\\s+earn(?:ing|ings)?|net\\s+earn(?:ing|ings)?|earnings?|balance|collected|payout|cash\\s+limit|due\\s+amount|withdraw|(?:wallet\\s+(?:balance|amount|cash|top\\s*-?\\s*up|limit)|(?:my|add\\s+to)\\s+wallet)|quest|target|bonus|incentive|guarantee)\\b|आजची\\s+कमाई|आज\\s+की\\s+कमाई|एकूण\\s+कमाई|कुल\\s+कमाई|बॅलन्स|बैलेंस|वॉलेट",
         Pattern.CASE_INSENSITIVE
     )
+    private val CUSTOMER_EXTRA_BANNER = Pattern.compile(
+        "\\b(?:customer\\s+added|added\\s+by\\s+customer|extra\\s+from\\s+customer)\\b",
+        Pattern.CASE_INSENSITIVE
+    )
     private val NOT_PLACE_WORD = Pattern.compile(
         "\\b(?:payment|exclusive|trip|away|fare|rating|verified|surge|included|toll|bonus|incentive|match|confirm|accept|decline|online|offline|per\\s+km|view\\s+all|bharattaxi|rapido|uber|ola|captain|bike|auto|cab|parcel|cash|upi|wallet|otp)\\b|/km",
         Pattern.CASE_INSENSITIVE
@@ -428,7 +448,10 @@ object RideParser {
         val prevLine = if (i > 0) lines[i - 1] else ""
         val prevTwoHasPrice = i >= 2 && PRICE.matcher(lines[i - 2]).find()
         val nextLine = if (i + 1 < lines.size) lines[i + 1] else ""
-        val headerContext = HEADER_NON_FARE.matcher(line).find() ||
+        val customerBanner = CUSTOMER_EXTRA_BANNER.matcher(line).find() ||
+            (CUSTOMER_EXTRA_BANNER.matcher(prevLine).find() && !PRICE.matcher(prevLine).find())
+        val headerContext = customerBanner ||
+            HEADER_NON_FARE.matcher(line).find() ||
             (!prevTwoHasPrice && HEADER_NON_FARE.matcher(prevLine).find() && !PRICE.matcher(prevLine).find()) ||
             (HEADER_NON_FARE.matcher(nextLine).find() && !PRICE.matcher(nextLine).find())
         if (NON_TRIP_PROMO.matcher(line).find() || headerContext || PLUS_START.matcher(line).find()) {
@@ -461,6 +484,13 @@ object RideParser {
     }
 
     fun hasMultipleDistinctFares(rawTokens: List<String>): Boolean = distinctFares(rawTokens).size >= 2
+
+    fun fareLooksWrong(fare: Double, tripKm: Double = -1.0): Boolean {
+        if (!fare.isFinite()) return true
+        if (fare > 20_000.0) return true
+        if (tripKm <= 0.0) return fare > 5_000.0
+        return fare > 1_500.0 && fare > tripKm * 120.0
+    }
 
     fun parse(rawTokens: List<String>, acceptWords: Array<String>? = null): Trip {
         val lines = buildNormalizedLines(rawTokens)
@@ -768,9 +798,10 @@ object OutcomeText {
         "booking has been cancelled", "booking has been canceled",
         "ride has been cancelled", "ride has been canceled",
         "request has expired", "request expired", "ride request expired",
-        "offer expired", "missed this ride",
+        "offer expired", "missed this ride", "missed this order", "order missed",
         "unable to match", "didn't match", "did not match",
-        "all requests are currently taken"
+        "all requests are currently taken",
+        "तुमची ऑर्डर चुकली", "ऑर्डर चुकली", "ऑर्डर मिस", "मिस्ड"
     )
     private val LOST_DRIVER_MATCH_RE = Regex(
         "(?:another|other)\\s+driver.*(?:n?match(?:ed)?|accept(?:ed)?|taken)"
@@ -856,6 +887,35 @@ object OutcomeText {
         if (text.isNullOrBlank()) return false
         val lower = text.lowercase(Locale.ROOT)
         return ROUTE_WORDS.any { lower.contains(it) }
+    }
+
+    private val NON_OFFER_SCREEN_PHRASES = arrayOf(
+        "booking cancelled", "booking canceled", "booking has been cancelled", "booking has been canceled",
+        "why do you want to cancel", "customer asked me to cancel", "unable to contact",
+        "select a reason", "cancel reason", "mobile data is off", "mobile data is disabled",
+        "enable mobile data", "turn on mobile data", "please enable mobile data",
+        "close sheet", "sheet icon", "pune_east_mc", "you are offline", "google map", "google maps",
+        "google नकाशा", "गूगल मैप", "गूगल मानचित्र",
+        "keep right to stay", "keep left to stay", "head north", "head south", "head east", "head west",
+        "confirming order", "ऑर्डरची पुष्टी करत आहे",
+        "शीट बंद करा", "सर्व्हिस बंद करायची", "स्विच ऑफ करू",
+        "missed this order", "order missed",
+        "तुमची ऑर्डर चुकली", "ऑर्डर चुकली", "मिस्ड",
+        "बुकिंग रद्द झाली", "बुकिंग यशस्वीरित्या रद्द", "रद्द का करायचे",
+        "बुकिंग रद्द हो गई", "रद्द करने का कारण",
+        "मोबाइल डेटा अक्षम", "मोबाइल डेटा सक्षम", "मोबाइल डेटा चालू", "मोबाइल डेटा बंद",
+        "कृपया मोबाइल डेटा",
+        "मोबाईल डेटा अक्षम", "मोबाईल डेटा सक्षम", "मोबाईल डेटा चालू", "मोबाईल डेटा बंद",
+        "मोबाईल डेटा", "कृपया मोबाईल डेटा"
+    )
+
+    fun isNonOfferScreen(lines: List<String>): Boolean {
+        for (raw in lines) {
+            if (raw.isBlank()) continue
+            val lower = raw.lowercase(Locale.ROOT)
+            if (NON_OFFER_SCREEN_PHRASES.any { lower.contains(it) }) return true
+        }
+        return false
     }
 
     fun buttonChangeIsProof(app: String, takenKey: String, key: String): Boolean =
@@ -1092,8 +1152,26 @@ object DeclinePick {
 object PlaceMatch {
     fun matchesTrip(pickupAddr: String?, dropAddr: String?, lines: List<String>, targets: Array<String>): Boolean {
         if (targets.isEmpty()) return true
-        if (!dropAddr.isNullOrBlank() && match(dropAddr, targets) != null) return true
-        if (!pickupAddr.isNullOrBlank() && match(pickupAddr, targets) != null) return true
+        // When drop address is parsed, match strictly against drop only (never pickup).
+        if (!dropAddr.isNullOrBlank()) {
+            return match(dropAddr, targets) != null
+        }
+        // If only pickup was parsed (drop missing), never fall back to pickup or full-card lines.
+        if (!pickupAddr.isNullOrBlank()) {
+            val pickupHead = pickupAddr.split(',').firstOrNull()?.trim().orEmpty()
+            val afterPickup = if (pickupHead.length >= 4) {
+                val idx = lines.indexOfLast { it.contains(pickupHead, ignoreCase = true) }
+                if (idx >= 0 && idx + 1 < lines.size) lines.subList(idx + 1, lines.size) else emptyList()
+            } else {
+                emptyList()
+            }
+            for (line in afterPickup) {
+                if (line.length >= 4 && !line.equals(pickupAddr, ignoreCase = true) && match(line, targets) != null) {
+                    return true
+                }
+            }
+            return false
+        }
         for (line in lines) {
             if (line.length >= 4 && match(line, targets) != null) return true
         }

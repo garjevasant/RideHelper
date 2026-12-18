@@ -287,10 +287,10 @@
     <string name="home_whatsapp_help_btn">Help</string>
     <string name="reg_hint_referral">Referral code (Optional · friend\'s code)</string>
     <string name="reg_referral_invalid">Referral code not found. Check the 6-character code or leave it blank.</string>
-    <string name="reg_referral_bonus_toast">Registration complete! Referral code linked. Pro access activates after admin verifies your payment.</string>
+    <string name="reg_referral_bonus_toast">Registration complete! 1-Day FREE Pro activated via referral code.</string>
     <string name="referral_card_badge">🎁 REFER &amp; EARN · +3 DAYS FREE</string>
     <string name="referral_card_title">Invite Drivers &amp; Earn Free Validity</string>
-    <string name="referral_card_sub">Share your unique 6-character code with driver friends. When a friend registers using your code and activates their first recharge plan, YOU earn +3 Free Days automatically!</string>
+    <string name="referral_card_sub">Share your unique 6-character code with driver friends. Friends joining with your code get +1 Day FREE Pro automatically, and YOU earn +3 Free Days when their first recharge plan activates!</string>
     <string name="referral_your_code_label">YOUR UNIQUE REFERRAL CODE</string>
     <string name="referral_copy_btn">📋 Copy Code</string>
     <string name="referral_share_btn">💬 Share Invite</string>

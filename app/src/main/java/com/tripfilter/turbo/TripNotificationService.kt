@@ -14,9 +14,21 @@ import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 
 open class TripNotificationService : NotificationListenerService() {
+    override fun onCreate() {
+        super.onCreate()
+        if (PaytmNotificationParser.canReadPaytm(this)) {
+            AdminSoundBox.warmUp(this)
+            AdminSoundBoxService.sync(this)
+        }
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         TurboRuntime.lastError = ""
+        if (PaytmNotificationParser.canReadPaytm(this)) {
+            AdminSoundBox.warmUp(this)
+            AdminSoundBoxService.sync(this)
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -183,6 +195,7 @@ open class TripNotificationService : NotificationListenerService() {
 
     private fun handleAdminPaytmNotification(sbn: StatusBarNotification) {
         if (!PaytmNotificationParser.isPhonePePackage(sbn.packageName)) return
+        AdminSoundBoxService.sync(this)
         val extras = sbn.notification.extras ?: return
         val lines = listOf(
             Notification.EXTRA_TITLE,

@@ -46,9 +46,9 @@ object TurboRuntime {
     @Volatile var pause = false
     @Volatile var upiSafetyPaused = false
     @Volatile var targetOla = true
-    @Volatile var targetUber = true
+    @Volatile var targetUber = false
     @Volatile var targetRapido = true
-    @Volatile var targetBharatTaxi = true
+    @Volatile var targetBharatTaxi = false
     @Volatile var keywords: Array<String> = defaultKeywords()
     @Volatile var olaKeywords: Array<String> = defaultKeywords()
     @Volatile var uberKeywords: Array<String> = defaultKeywords()
@@ -377,6 +377,7 @@ object TurboRuntime {
         if (trustedNowMs() >= proUntilAt) return "Pro plan expired"
         if (dryRun) return "Dry run mode active"
         if (manualConfirm) return "Manual confirm mode active"
+        if (RideParser.fareLooksWrong(fare, tripKm)) return "Fare looks misread (₹${fare.toInt()})"
         if (!meetsFareBounds(packageName, fare)) {
             return fareSkipReason(packageName, fare)
         }
@@ -432,6 +433,7 @@ object TurboRuntime {
         tripKm: Double = -1.0
     ): Boolean {
         if (!enabled || pause || trustedNowMs() >= proUntilAt || !isTarget(packageName) || dryRun || manualConfirm) return false
+        if (RideParser.fareLooksWrong(fare, tripKm)) return false
         if (!meetsFareBounds(packageName, fare) || !isWithinWorkingHours()) return false
         if (dailyLimit > 0 && acceptedToday >= dailyLimit) return false
         if (!meetsDistanceBounds(pickupKm, tripKm)) return false
@@ -467,7 +469,20 @@ object TurboRuntime {
         perAppFareRulesCustom = false
         perAppKeywordsCustom = false
         clickDelayMs = 0L
-        targetOla = p.getBoolean("ola", true); targetUber = p.getBoolean("uber", true); targetRapido = p.getBoolean("rapido", true); targetBharatTaxi = p.getBoolean("bharattaxi", true)
+        targetOla = p.getBoolean("ola", true)
+        targetRapido = p.getBoolean("rapido", true)
+        if (!p.getBoolean("uber_bharat_default_off_v1", false)) {
+            targetUber = false
+            targetBharatTaxi = false
+            p.edit()
+                .putBoolean("uber_bharat_default_off_v1", true)
+                .putBoolean("uber", false)
+                .putBoolean("bharattaxi", false)
+                .apply()
+        } else {
+            targetUber = p.getBoolean("uber", false)
+            targetBharatTaxi = p.getBoolean("bharattaxi", false)
+        }
         keywords = defaultKeywords()
         olaKeywords = keywords
         uberKeywords = keywords

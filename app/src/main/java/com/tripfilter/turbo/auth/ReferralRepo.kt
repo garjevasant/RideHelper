@@ -19,6 +19,7 @@ object ReferralRepo {
     private const val RTDB_BASE = "https://ride-helper-41df9-default-rtdb.asia-southeast1.firebasedatabase.app/referrals"
     private const val CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
     private const val CODE_DIGITS = "23456789"
+    const val REFEREE_WELCOME_DAYS = 1
     const val REFERRAL_BONUS_DAYS = 3
     private val rng = SecureRandom()
 
@@ -102,6 +103,12 @@ object ReferralRepo {
             chars[j] = tmp
         }
         return String(chars)
+    }
+
+    /** Computes 1-day auto trial expiry for registrations using a valid referral code (0 otherwise). */
+    fun computeWelcomeBonusUntil(registeredAtMs: Long, hasReferral: Boolean): Long {
+        if (!hasReferral || registeredAtMs <= 0L) return 0L
+        return registeredAtMs + TimeUnit.DAYS.toMillis(REFEREE_WELCOME_DAYS.toLong())
     }
 
     /** Computes updated subscription window when granting [bonusDays] on top of [oldRenewalAt]. */
@@ -194,8 +201,9 @@ object ReferralRepo {
     }
 
     /**
-     * Records a successful new driver registration made with [referrerOwner]'s code and notifies
-     * the referrer. Only the referrer earns the +3 days bonus once the new driver's first plan activates.
+     * Records a successful new driver registration made with [referrerOwner]'s code, grants
+     * a 1-day automatic welcome Pro trial to the new referred driver, and notifies the referrer.
+     * The referrer earns +3 days once the new driver's first paid plan activates.
      */
     fun recordReferralRegistration(
         refereeEmailRaw: String,
@@ -210,7 +218,7 @@ object ReferralRepo {
         }
         val refereeKey = rtdbKey(refereeEmail)
         val referrerKey = rtdbKey(referrerOwner.email)
-        val welcomeBonusUntil = 0L
+        val welcomeBonusUntil = computeWelcomeBonusUntil(registeredAtMs, hasReferral = true)
         val ownCode = claimUniqueCode(refereeEmail, refereeName).getOrDefault(generateCodeCandidate())
 
         val refereeObj = JSONObject()

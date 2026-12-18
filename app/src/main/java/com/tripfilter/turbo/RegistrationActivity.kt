@@ -113,15 +113,18 @@ class RegistrationActivity : AppCompatActivity() {
                 if (registeredUser != null) {
                     val photoUrl = AuthSession.resolveGooglePhotoUrl(this)
                     FirebaseUserRepo.syncDriverPhoto(this, token, registeredUser.email, photoUrl, "")
+                    var welcomeBonusUntil = 0L
                     if (referrerOwner != null) {
-                        ReferralRepo.recordReferralRegistration(
+                        welcomeBonusUntil = ReferralRepo.recordReferralRegistration(
                             refereeEmailRaw = registeredUser.email,
                             refereeNameRaw = registeredUser.username,
                             referrerOwner = referrerOwner,
                             registeredAtMs = registeredUser.registeredAt
+                        ).getOrDefault(
+                            ReferralRepo.computeWelcomeBonusUntil(registeredUser.registeredAt, hasReferral = true)
                         )
                     }
-                    AuthSession.saveReferralBonusUntil(this, 0L)
+                    AuthSession.saveReferralBonusUntil(this, welcomeBonusUntil)
                     runCatching {
                         ReferralRepo.ensureUserProfile(registeredUser.email, registeredUser.username).getOrNull()
                             ?.let { AuthSession.saveReferralCode(this, it.code) }
@@ -131,6 +134,7 @@ class RegistrationActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     result.onSuccess { registered ->
                         AuthSession.save(this, registered)
+                        TurboRuntime.proUntilAt = AuthSession.renewalAt(this)
                         val toastMsg = if (referrerOwner != null) {
                             getString(R.string.reg_referral_bonus_toast)
                         } else {

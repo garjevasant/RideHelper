@@ -10,6 +10,9 @@ open class TurboBootReceiver : BroadcastReceiver() {
         TurboRuntime.load(context)
         runCatching { Helper.init(context) }
         runCatching { AppHeartbeatJobService.schedule(context) }
+        if (AdminSoundBoxService.isEligibleAdmin(context)) {
+            AdminSoundBoxService.sync(context)
+        }
         if (!TurboRuntime.enabled) return
         runCatching {
             ContextCompat.startForegroundService(context, Intent(context, com.core.helper.BackgroundKeepService::class.java))

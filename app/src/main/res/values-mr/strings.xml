@@ -286,10 +286,10 @@
     <string name="home_whatsapp_help_btn">मदत</string>
     <string name="reg_hint_referral">रेफरल कोड (ऐच्छिक · मित्राचा कोड)</string>
     <string name="reg_referral_invalid">हा रेफरल कोड सापडला नाही. 6 अक्षरे/अंकांचा कोड तपासा किंवा रिकामा ठेवा.</string>
-    <string name="reg_referral_bonus_toast">नोंदणी पूर्ण! रेफरल कोड जोडला गेला. अ‍ॅडमिनने पेमेंट तपासल्यानंतर Pro सक्रिय होईल.</string>
+    <string name="reg_referral_bonus_toast">नोंदणी पूर्ण! रेफरल कोडमुळे 1 दिवस मोफत Pro आपोआप सुरू झाले आहे.</string>
     <string name="referral_card_badge">🎁 रेफर करा आणि कमवा · +3 दिवस मोफत</string>
     <string name="referral_card_title">ड्रायव्हर मित्रांना जोडा आणि मोफत दिवस मिळवा</string>
-    <string name="referral_card_sub">तुमचा 6-अक्षरी युनिक कोड ड्रायव्हर मित्रांसोबत शेअर करा. मित्राने तुमच्या कोडने नोंदणी करून पहिला रिचार्ज प्लॅन अ‍ॅक्टिव्ह केल्यावर तुमच्या प्लॅनमध्ये आपोआप +3 दिवस मोफत वाढतील!</string>
+    <string name="referral_card_sub">तुमचा 6-अक्षरी युनिक कोड ड्रायव्हर मित्रांसोबत शेअर करा. तुमच्या कोडने नोंदणी करणाऱ्या मित्राला आपोआप +1 दिवस मोफत Pro मिळेल आणि त्यांच्या पहिल्या रिचार्जवर तुम्हाला +3 दिवस मोफत वाढतील!</string>
     <string name="referral_your_code_label">तुमचा युनिक रेफरल कोड</string>
     <string name="referral_copy_btn">📋 कोड कॉपी</string>
     <string name="referral_share_btn">💬 शेअर करा</string>

@@ -456,14 +456,13 @@ class MainActivity : AppCompatActivity() {
                     !TurboRuntime.targetRapido && !TurboRuntime.targetBharatTaxi
                 ) {
                     TurboRuntime.targetOla = true
-                    TurboRuntime.targetUber = true
                     TurboRuntime.targetRapido = true
-                    TurboRuntime.targetBharatTaxi = true
                     b.olaSwitch.isChecked = true
-                    b.uberSwitch.isChecked = true
                     b.rapidoSwitch.isChecked = true
-                    b.bharatTaxiSwitch.isChecked = true
                 }
+            }
+            if (b.gotoEnabledSwitch.isChecked && !b.gotoAreasInput.text.isNullOrBlank()) {
+                addGotoAreaFromInput(silent = true)
             }
             saveAndService()
             refreshDashboard()
@@ -2215,6 +2214,10 @@ class MainActivity : AppCompatActivity() {
         TurboRuntime.uberKeywords = TurboRuntime.keywords
         TurboRuntime.rapidoKeywords = TurboRuntime.keywords
         TurboRuntime.bharatTaxiKeywords = TurboRuntime.keywords
+        if (b.gotoEnabledSwitch.isChecked && !b.gotoAreasInput.text.isNullOrBlank()) {
+            addGotoAreaFromInput(silent = true)
+        }
+        TurboRuntime.gotoEnabled = b.gotoEnabledSwitch.isChecked
         TurboRuntime.targetOla = b.olaSwitch.isChecked
         TurboRuntime.targetUber = b.uberSwitch.isChecked
         TurboRuntime.targetRapido = b.rapidoSwitch.isChecked
@@ -2276,16 +2279,20 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    private fun addGotoAreaFromInput() {
+    private fun addGotoAreaFromInput(silent: Boolean = false) {
         val raw = b.gotoAreasInput.text?.toString().orEmpty()
         val entries = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         if (entries.isEmpty()) {
-            Toast.makeText(this, getString(R.string.goto_enter_area_toast), Toast.LENGTH_SHORT).show()
+            if (!silent) {
+                Toast.makeText(this, getString(R.string.goto_enter_area_toast), Toast.LENGTH_SHORT).show()
+            }
             return
         }
         val list = TurboRuntime.gotoAreas.toMutableList()
         if (list.size >= TurboRuntime.MAX_GOTO_AREAS) {
-            Toast.makeText(this, getString(R.string.goto_max_limit_toast), Toast.LENGTH_SHORT).show()
+            if (!silent) {
+                Toast.makeText(this, getString(R.string.goto_max_limit_toast), Toast.LENGTH_SHORT).show()
+            }
             return
         }
         var lastAdded: String? = null
@@ -2307,17 +2314,19 @@ class MainActivity : AppCompatActivity() {
             TurboRuntime.gotoAreas = list.toTypedArray()
             TurboRuntime.save(this)
             b.gotoAreasInput.setText("")
-            hideKeyboard()
+            if (!silent) hideKeyboard()
             renderGotoAreasList()
-            val msg = if (hitLimit) {
-                getString(R.string.goto_max_limit_toast)
-            } else {
-                getString(R.string.goto_added_fmt, lastAdded, list.size)
+            if (!silent) {
+                val msg = if (hitLimit) {
+                    getString(R.string.goto_max_limit_toast)
+                } else {
+                    getString(R.string.goto_added_fmt, lastAdded, list.size)
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-        } else if (hitLimit) {
+        } else if (!silent && hitLimit) {
             Toast.makeText(this, getString(R.string.goto_max_limit_toast), Toast.LENGTH_SHORT).show()
-        } else if (sawDuplicate) {
+        } else if (!silent && sawDuplicate) {
             Toast.makeText(this, getString(R.string.goto_duplicate_toast), Toast.LENGTH_SHORT).show()
         }
     }
@@ -3041,15 +3050,14 @@ class MainActivity : AppCompatActivity() {
             if (ReferralRepo.isValidCodeFormat(profile.code)) {
                 AuthSession.saveReferralCode(this, profile.code)
             }
-            if (profile.welcomeBonusUntil > 0L) {
-                AuthSession.saveReferralBonusUntil(this, profile.welcomeBonusUntil)
-            }
+            val prevBonus = AuthSession.referralBonusUntil(this)
+            AuthSession.saveReferralBonusUntil(this, profile.welcomeBonusUntil)
             runOnUiThread {
                 if (isFinishing || isDestroyed || !::b.isInitialized) return@runOnUiThread
                 SkeletonPulse.setVisible(b.referralSkeleton, false)
                 renderReferralProfile(profile)
-                if (profile.welcomeBonusUntil > 0L) {
-                    TurboRuntime.proUntilAt = AuthSession.renewalAt(this)
+                if (profile.welcomeBonusUntil > 0L || prevBonus != profile.welcomeBonusUntil) {
+                    TurboRuntime.proUntilAt = if (AuthSession.isSuperAdmin(this)) Long.MAX_VALUE else AuthSession.renewalAt(this)
                     updateProMembershipUi()
                 }
             }

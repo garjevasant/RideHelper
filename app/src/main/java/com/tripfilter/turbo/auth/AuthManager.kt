@@ -208,9 +208,12 @@ object AuthSession {
 
     fun save(context: Context, user: RegisteredUser) {
         val dev = deviceId(context)
-        prefs(context).edit()
+        val p = prefs(context)
+        val newEmail = AuthValidator.normalizeEmail(user.email)
+        val prevEmail = p.getString("email", "").orEmpty()
+        val editor = p.edit()
             .putBoolean("logged_in", true)
-            .putString("email", AuthValidator.normalizeEmail(user.email))
+            .putString("email", newEmail)
             .putString("username", user.username.ifBlank { user.email.substringBefore('@') })
             .putString("mobile", AuthValidator.normalizeMobile10(user.mobile))
             .putString("vehicle_no", user.vehicleNo)
@@ -219,7 +222,10 @@ object AuthSession {
             .putLong("pro_renewal_at", user.renewalAt)
             .putString("device_id", dev)
             .putLong("login_at", System.currentTimeMillis())
-            .apply()
+        if (prevEmail.isNotBlank() && prevEmail != newEmail) {
+            editor.remove("referral_bonus_until").remove("referral_code")
+        }
+        editor.apply()
     }
 
     fun clear(context: Context) {

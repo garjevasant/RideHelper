@@ -313,62 +313,239 @@
                         android:textSize="11sp" />
                 </LinearLayout>
 
-                <!-- Paytm Fast Approval Monitor (Admin Only) -->
+                <!-- PhonePe SoundBox & Fast Approval Monitor (Admin Only) -->
                 <LinearLayout
                     android:id="@+id/adminPaytmMonitorCard"
-                    style="@style/AdmCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:background="@drawable/bg_soundbox_card"
+                    android:orientation="vertical"
+                    android:padding="13dp">
 
+                    <!-- Top Status & Quick Action Row -->
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical"
-                        android:paddingEnd="8dp">
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <FrameLayout
+                            android:id="@+id/adminSoundBoxBadgeBg"
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:background="@drawable/bg_adm_chip_active_cyan"
+                            android:padding="9dp">
+
+                            <ImageView
+                                android:id="@+id/adminSoundBoxIcon"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:contentDescription="PhonePe SoundBox"
+                                android:src="@drawable/ic_soundbox_speaker" />
+                        </FrameLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="10dp">
+
+                            <TextView
+                                android:id="@+id/adminPaytmStatusTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="PhonePe SoundBox Active"
+                                android:textColor="#5CF29B"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/adminPaytmSubtitle"
+                                style="@style/AdmCaption"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="Instant voice + vibrate alerts for incoming PhonePe credits"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/adminPaytmActionBtn"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:background="@drawable/bg_clay_btn_cyan"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="12dp"
+                            android:text="Enable"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold"
+                            android:visibility="gone"
+                            app:backgroundTint="@null" />
+                    </LinearLayout>
+
+                    <!-- SoundBox Audio + Language Control Strip -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_adm_booking_inner"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="5dp">
 
                         <TextView
-                            android:id="@+id/adminPaytmStatusTitle"
+                            android:id="@+id/adminSoundBoxAudioToggle"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="PhonePe Reader (PhonePe Only)"
-                            android:textColor="#5CF29B"
-                            android:textSize="12.5sp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_adm_chip_active_cyan"
+                            android:gravity="center"
+                            android:paddingHorizontal="10dp"
+                            android:text="🔊 Voice ON"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
 
                         <TextView
-                            android:id="@+id/adminPaytmSubtitle"
-                            style="@style/AdmCaption"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:maxLines="2"
-                            android:ellipsize="end"
-                            android:text="Listening only for PhonePe incoming payments"
-                            android:textSize="11sp" />
+                            android:id="@+id/adminSoundBoxLangAuto"
+                            android:layout_width="0dp"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_adm_chip_idle"
+                            android:gravity="center"
+                            android:text="Auto"
+                            android:textColor="#CBD5E1"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/adminSoundBoxLangHi"
+                            android:layout_width="0dp"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_adm_chip_idle"
+                            android:gravity="center"
+                            android:text="हिंदी"
+                            android:textColor="#CBD5E1"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/adminSoundBoxLangEn"
+                            android:layout_width="0dp"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_adm_chip_idle"
+                            android:gravity="center"
+                            android:text="EN"
+                            android:textColor="#CBD5E1"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/adminSoundBoxTestBtn"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="5dp"
+                            android:background="@drawable/bg_clay_pill"
+                            android:gravity="center"
+                            android:paddingHorizontal="10dp"
+                            android:text="▶ Test"
+                            android:textColor="#F8FAFC"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
                     </LinearLayout>
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/adminPaytmActionBtn"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:background="@drawable/bg_clay_btn_cyan"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:minHeight="0dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:text="Enable"
-                        android:textAllCaps="false"
-                        android:textColor="#FFFFFF"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold"
-                        android:visibility="gone"
-                        app:backgroundTint="@null" />
+                    <!-- Collapsible Last 10 Transactions Header (Minimized by default) -->
+                    <LinearLayout
+                        android:id="@+id/adminSoundBoxTxnHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_adm_booking_inner"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="7dp">
+
+                        <TextView
+                            android:id="@+id/adminSoundBoxTxnTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Last 10 PhonePe Txns (0)"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/adminSoundBoxTxnToggle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Maximize ▾"
+                            android:textColor="#7DD3FC"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Collapsible Last 10 Transactions Body (GONE by default) -->
+                    <LinearLayout
+                        android:id="@+id/adminSoundBoxTxnBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/adminSoundBoxTxnList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+
+                        <TextView
+                            android:id="@+id/adminSoundBoxEmptyText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingVertical="10dp"
+                            android:text="No PhonePe incoming payments captured yet."
+                            android:textAlignment="center"
+                            android:textColor="#94A3B8"
+                            android:textSize="11.5sp"
+                            android:visibility="gone" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:gravity="end|center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/adminSoundBoxClearBtn"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_adm_chip_idle"
+                                android:paddingHorizontal="10dp"
+                                android:paddingVertical="5dp"
+                                android:text="Clear History"
+                                android:textColor="#FCA5A5"
+                                android:textSize="11sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+                        </LinearLayout>
+                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- KPI single row (3 compact cards: Drivers, Active Pro, Bookings Today) -->

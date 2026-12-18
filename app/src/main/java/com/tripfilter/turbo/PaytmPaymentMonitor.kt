@@ -181,11 +181,11 @@ object PaytmNotificationParser {
 object PaytmPaymentStore {
     private const val PREFS = "tf_admin_paytm_credits"
     private const val KEY_LIST = "credits_json"
-    private const val MAX_ITEMS = 25
+    private const val MAX_ITEMS = 100
     private const val DEDUP_WINDOW_MS = 20_000L
-    private const val RETENTION_MS = 7L * 24L * 60L * 60L * 1000L
     private const val MATCH_WINDOW_MS = 6L * 60L * 60L * 1000L
 
+    private val storeLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<(PaytmCreditEvent?) -> Unit>()
 
@@ -199,61 +199,67 @@ object PaytmPaymentStore {
 
     fun recordCredit(context: Context, event: PaytmCreditEvent): Boolean {
         val appCtx = context.applicationContext
-        val existing = listRecent(appCtx).toMutableList()
-        val now = event.receivedAt
-        val duplicateIdx = existing.indexOfFirst { prev ->
-            prev.amountRs == event.amountRs &&
-                abs(now - prev.receivedAt) <= DEDUP_WINDOW_MS &&
-                (prev.payerName.equals(event.payerName, ignoreCase = true) ||
-                    prev.payerName.isBlank() || event.payerName.isBlank())
-        }
         val recorded: PaytmCreditEvent
-        if (duplicateIdx >= 0) {
-            val prev = existing[duplicateIdx]
-            // Preserve any richer payer name or prior match state if Android re-posted BigText update.
-            recorded = prev.copy(
-                payerName = event.payerName.ifBlank { prev.payerName },
-                summary = if (event.summary.length > prev.summary.length) event.summary else prev.summary
-            )
-            existing[duplicateIdx] = recorded
+        synchronized(storeLock) {
+            val existing = listRecent(appCtx).toMutableList()
+            val now = event.receivedAt
+            val duplicateIdx = existing.indexOfFirst { prev ->
+                prev.amountRs == event.amountRs &&
+                    abs(now - prev.receivedAt) <= DEDUP_WINDOW_MS &&
+                    (prev.payerName.equals(event.payerName, ignoreCase = true) ||
+                        prev.payerName.isBlank() || event.payerName.isBlank())
+            }
+            if (duplicateIdx >= 0) {
+                val prev = existing[duplicateIdx]
+                // Preserve any richer payer name or prior match state if Android re-posted BigText update.
+                recorded = prev.copy(
+                    payerName = event.payerName.ifBlank { prev.payerName },
+                    summary = if (event.summary.length > prev.summary.length) event.summary else prev.summary
+                )
+                existing[duplicateIdx] = recorded
+                saveList(appCtx, existing)
+                return false
+            }
+            recorded = event
+            existing.add(0, recorded)
             saveList(appCtx, existing)
-            return false
         }
-        recorded = event
-        existing.add(0, recorded)
-        saveList(appCtx, existing)
+        AdminSoundBox.onIncomingCredit(appCtx, recorded)
+        AdminSoundBoxService.onIncomingCredit(appCtx, recorded)
         notifyListeners(recorded)
         return true
     }
 
-    fun listRecent(context: Context, nowMs: Long = System.currentTimeMillis()): List<PaytmCreditEvent> {
-        val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_LIST, null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            val list = ArrayList<PaytmCreditEvent>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val ts = o.optLong("receivedAt", 0L)
-                if (ts <= 0L || nowMs - ts > RETENTION_MS) continue
-                val amountRs = o.optInt("amountRs", 0)
-                if (amountRs <= 0) continue
-                list.add(
-                    PaytmCreditEvent(
-                        id = o.optString("id"),
-                        amountRs = amountRs,
-                        rawAmount = o.optDouble("rawAmount", amountRs.toDouble()),
-                        payerName = o.optString("payerName"),
-                        summary = o.optString("summary"),
-                        packageName = o.optString("packageName", PaytmNotificationParser.PKG_PHONEPE),
-                        receivedAt = ts,
-                        matchedRequestEmail = o.optString("matchedRequestEmail"),
-                        matchedAt = o.optLong("matchedAt", 0L)
+    fun listRecent(context: Context, @Suppress("UNUSED_PARAMETER") nowMs: Long = System.currentTimeMillis()): List<PaytmCreditEvent> {
+        synchronized(storeLock) {
+            val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_LIST, null) ?: return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                val list = ArrayList<PaytmCreditEvent>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val ts = o.optLong("receivedAt", 0L)
+                    if (ts <= 0L) continue
+                    val amountRs = o.optInt("amountRs", 0)
+                    if (amountRs <= 0) continue
+                    list.add(
+                        PaytmCreditEvent(
+                            id = o.optString("id"),
+                            amountRs = amountRs,
+                            rawAmount = o.optDouble("rawAmount", amountRs.toDouble()),
+                            payerName = o.optString("payerName"),
+                            summary = o.optString("summary"),
+                            packageName = o.optString("packageName", PaytmNotificationParser.PKG_PHONEPE),
+                            receivedAt = ts,
+                            matchedRequestEmail = o.optString("matchedRequestEmail"),
+                            matchedAt = o.optLong("matchedAt", 0L)
+                        )
                     )
-                )
-            }
-            list.sortedByDescending { it.receivedAt }.take(MAX_ITEMS)
-        }.getOrElse { emptyList() }
+                }
+                list.sortedByDescending { it.receivedAt }.take(MAX_ITEMS)
+            }.getOrElse { emptyList() }
+        }
     }
 
     /**
@@ -287,22 +293,25 @@ object PaytmPaymentStore {
     fun markMatched(context: Context, creditId: String, driverEmail: String, nowMs: Long = System.currentTimeMillis()) {
         if (creditId.isBlank()) return
         val appCtx = context.applicationContext
-        val list = listRecent(appCtx, nowMs).map { item ->
-            if (item.id == creditId) item.copy(matchedRequestEmail = driverEmail, matchedAt = nowMs) else item
+        synchronized(storeLock) {
+            val list = listRecent(appCtx, nowMs).map { item ->
+                if (item.id == creditId) item.copy(matchedRequestEmail = driverEmail, matchedAt = nowMs) else item
+            }
+            saveList(appCtx, list)
         }
-        saveList(appCtx, list)
         notifyListeners(null)
     }
 
     fun clearAll(context: Context) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().remove(KEY_LIST).apply()
+        synchronized(storeLock) {
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().remove(KEY_LIST).commit()
+        }
         notifyListeners(null)
     }
 
     private fun saveList(context: Context, items: List<PaytmCreditEvent>) {
-        val now = System.currentTimeMillis()
-        val trimmed = items.filter { now - it.receivedAt <= RETENTION_MS }
+        val trimmed = items
             .sortedByDescending { it.receivedAt }
             .take(MAX_ITEMS)
         val arr = JSONArray()
@@ -321,7 +330,7 @@ object PaytmPaymentStore {
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_LIST, arr.toString()).apply()
+            .edit().putString(KEY_LIST, arr.toString()).commit()
     }
 
     private fun notifyListeners(latest: PaytmCreditEvent?) {

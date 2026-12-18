@@ -1,7 +1,11 @@
 package com.vasant.cab
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import java.util.Locale
@@ -9,8 +13,10 @@ import java.util.Locale
 /** Speaks ride confirmations and manual-action prompts, muted during active calls. */
 class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInitListener {
     private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     @Volatile private var ready = false
+    @Volatile private var initializing = false
     @Volatile private var pending: String? = null
     @Volatile private var lastAnnouncedKey = ""
     @Volatile private var lastAnnouncedAt = 0L
@@ -20,16 +26,36 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
     @Volatile private var lastRechargeAt = 0L
 
     init {
+        initTts()
+    }
+
+    private fun initTts() {
+        if (tts != null || initializing) return
+        initializing = true
         runCatching { tts = TextToSpeech(appContext, this) }
+            .onFailure {
+                initializing = false
+                tts = null
+                ready = false
+            }
     }
 
     override fun onInit(status: Int) {
+        initializing = false
         val engine = tts
         if (status != TextToSpeech.SUCCESS || engine == null) {
+            runCatching { engine?.shutdown() }
             tts = null
+            ready = false
             return
         }
         runCatching {
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
             val langRes = engine.setLanguage(Locale("en", "IN"))
             if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
                 engine.setLanguage(Locale.US)
@@ -49,7 +75,7 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
             ready = true
             pending?.let { text ->
                 pending = null
-                say(text)
+                sayInternal(text, retried = true)
             }
         }
     }
@@ -109,13 +135,33 @@ class VoiceAnnouncer private constructor(context: Context) : TextToSpeech.OnInit
 
     fun say(text: String) {
         if (isOnPhoneCall()) return
-        val engine = tts ?: return
-        if (!ready) {
+        mainHandler.post { sayInternal(text, retried = false) }
+    }
+
+    private fun sayInternal(text: String, retried: Boolean) {
+        if (isOnPhoneCall()) return
+        val engine = tts
+        if (engine == null || !ready) {
             pending = text
+            initTts()
             return
         }
-        runCatching {
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "rh-trip-accepted")
+        val params = Bundle().apply {
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_NOTIFICATION)
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        val ok = runCatching {
+            engine.speak(text, TextToSpeech.QUEUE_ADD, params, "rh-voice-${System.currentTimeMillis()}") == TextToSpeech.SUCCESS
+        }.getOrDefault(false)
+        if (!ok) {
+            runCatching { engine.shutdown() }
+            tts = null
+            ready = false
+            initializing = false
+            if (!retried) {
+                pending = text
+                initTts()
+            }
         }
     }
 

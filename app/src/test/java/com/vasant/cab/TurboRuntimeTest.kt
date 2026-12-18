@@ -19,6 +19,7 @@ class TurboRuntimeTest {
         TurboRuntime.targetOla = true
         TurboRuntime.targetUber = true
         TurboRuntime.targetRapido = true
+        TurboRuntime.targetBharatTaxi = true
         TurboRuntime.olaMinFare = 400.0
         TurboRuntime.uberMinFare = 500.0
         TurboRuntime.rapidoMinFare = 300.0
@@ -854,6 +855,13 @@ class TurboRuntimeTest {
         val (keptStart, extendedEnd) = ReferralRepo.computeExtendedPlanWindow(now, oldStart, oldEnd, 3)
         assertEquals(oldStart, keptStart)
         assertEquals(oldEnd + threeDaysMs, extendedEnd)
+
+        // Referred driver auto-gets +1 day welcome bonus; direct signups without referral code get 0.
+        assertEquals(1, ReferralRepo.REFEREE_WELCOME_DAYS)
+        assertEquals(3, ReferralRepo.REFERRAL_BONUS_DAYS)
+        val oneDayMs = java.util.concurrent.TimeUnit.DAYS.toMillis(1)
+        assertEquals(now + oneDayMs, ReferralRepo.computeWelcomeBonusUntil(now, hasReferral = true))
+        assertEquals(0L, ReferralRepo.computeWelcomeBonusUntil(now, hasReferral = false))
     }
 
     @Test
@@ -1586,5 +1594,201 @@ class TurboRuntimeTest {
         assertTrue(trip.pickupKm >= 1.4)
         assertFalse(RideParser.isHardAdPromo(walletCard.joinToString(" ")))
         assertTrue(RideParser.isHardAdPromo("Ad Choices Icon Sponsored Hero Exchange Bike"))
+    }
+
+    @Test
+    fun adminSoundBoxLanguageTextAndRingerRulesWork() {
+        assertEquals(AdminSoundBox.MODE_HI, AdminSoundBox.resolveLanguage("hi", AdminSoundBox.MODE_AUTO))
+        assertEquals(AdminSoundBox.MODE_HI, AdminSoundBox.resolveLanguage("mr", AdminSoundBox.MODE_AUTO))
+        assertEquals(AdminSoundBox.MODE_EN, AdminSoundBox.resolveLanguage("en", AdminSoundBox.MODE_AUTO))
+        assertEquals(AdminSoundBox.MODE_HI, AdminSoundBox.resolveLanguage("en", AdminSoundBox.MODE_HI))
+        assertEquals(AdminSoundBox.MODE_EN, AdminSoundBox.resolveLanguage("hi", AdminSoundBox.MODE_EN))
+
+        assertEquals(
+            "फ़ोनपे पर Rahul Sharma से 299 रुपये प्राप्त हुए",
+            AdminSoundBox.buildAnnouncementText(AdminSoundBox.MODE_HI, 299, "Rahul   Sharma")
+        )
+        assertEquals(
+            "फ़ोनपे पर 149 रुपये प्राप्त हुए",
+            AdminSoundBox.buildAnnouncementText(AdminSoundBox.MODE_HI, 149, "")
+        )
+        assertEquals(
+            "299 rupees received from Rahul Sharma on PhonePe",
+            AdminSoundBox.buildAnnouncementText(AdminSoundBox.MODE_EN, 299, "Rahul Sharma")
+        )
+        assertEquals(
+            "149 rupees received on PhonePe",
+            AdminSoundBox.buildAnnouncementText(AdminSoundBox.MODE_EN, 149, "")
+        )
+
+        // Normal ringer: audio + vibrate ON when SoundBox enabled & not in call
+        assertTrue(
+            AdminSoundBox.shouldPlayAudio(
+                android.media.AudioManager.RINGER_MODE_NORMAL,
+                android.media.AudioManager.MODE_NORMAL,
+                true
+            )
+        )
+        assertTrue(
+            AdminSoundBox.shouldVibrate(
+                android.media.AudioManager.RINGER_MODE_NORMAL,
+                true
+            )
+        )
+
+        // Vibrate mode: vibrate ON, audio OFF
+        assertFalse(
+            AdminSoundBox.shouldPlayAudio(
+                android.media.AudioManager.RINGER_MODE_VIBRATE,
+                android.media.AudioManager.MODE_NORMAL,
+                true
+            )
+        )
+        assertTrue(
+            AdminSoundBox.shouldVibrate(
+                android.media.AudioManager.RINGER_MODE_VIBRATE,
+                true
+            )
+        )
+
+        // Silent mode: both OFF
+        assertFalse(
+            AdminSoundBox.shouldPlayAudio(
+                android.media.AudioManager.RINGER_MODE_SILENT,
+                android.media.AudioManager.MODE_NORMAL,
+                true
+            )
+        )
+        assertFalse(
+            AdminSoundBox.shouldVibrate(
+                android.media.AudioManager.RINGER_MODE_SILENT,
+                true
+            )
+        )
+
+        // Active phone call mutes voice, SoundBox OFF disables both
+        assertFalse(
+            AdminSoundBox.shouldPlayAudio(
+                android.media.AudioManager.RINGER_MODE_NORMAL,
+                android.media.AudioManager.MODE_IN_CALL,
+                true
+            )
+        )
+        assertFalse(
+            AdminSoundBox.shouldPlayAudio(
+                android.media.AudioManager.RINGER_MODE_NORMAL,
+                android.media.AudioManager.MODE_NORMAL,
+                false
+            )
+        )
+        assertFalse(
+            AdminSoundBox.shouldVibrate(
+                android.media.AudioManager.RINGER_MODE_NORMAL,
+                false
+            )
+        )
+    }
+
+    @Test
+    fun nonOfferDialogsAndConfirmedStatusLabelsAreIgnored() {
+        // Real cases captured in v1.0.12 Admin telemetry
+        assertTrue(ButtonText.isDialogAck("ठीक आहे"))
+        assertTrue(ButtonText.isDialogAck("सक्षम करा"))
+        assertTrue(ButtonText.isDialogAck("OK"))
+        assertFalse(ButtonText.isDialogAck("Accept"))
+        assertFalse(ButtonText.isDialogAck("ACCEPT IN 2"))
+        assertFalse(ButtonText.isDialogAck("Confirm"))
+
+        assertTrue(ButtonText.isNonButtonLabel("Pune_East_MC Confirmed"))
+        assertFalse(ButtonText.isAccept("Pune_East_MC Confirmed", arrayOf("Accept", "Confirm")))
+        assertTrue(ButtonText.isAccept("Confirm", arrayOf("Accept", "Confirm")))
+        assertTrue(ButtonText.isAccept("ACCEPT", TurboRuntime.defaultKeywords()))
+
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("बुकिंग रद्द झाली आहे", "बुकिंग यशस्वीरित्या रद्द झाली.", "ठीक आहे")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("रद्द का करायचे?", "Customer asked me to cancel", "Unable to contact the customer")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("मोबाइल डेटा अक्षम केला आहे", "हा अँप वापरण्यासाठी, कृपया मोबाइल डेटा सक्षम करा")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("Close sheet", "sheet icon", "Pune_East_MC Confirmed")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("मिस्ड", "गो टू", "तुमची ऑर्डर चुकली")))
+        assertTrue(OutcomeText.isLost("तुमची ऑर्डर चुकली"))
+        assertTrue(OutcomeText.isLost("मिस्ड"))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("Google Map", "260 meters, Emerald Isle Row House", "260 m")))
+
+        assertFalse(OutcomeText.isNonOfferScreen(listOf("OLA Auto · Cash", "₹40", "₹21/km", "1.8 km · 7 mins", "1.9 km · 9 mins", "ACCEPT")))
+        assertFalse(OutcomeText.isNonOfferScreen(listOf("Bike", "₹85", "1.2 km", "3.4 km", "Accept")))
+    }
+
+    @Test
+    fun gotoFilterChecksDropAddressOnlyAndNeverAcceptsOnPickupMatch() {
+        val targets = arrayOf("Hadapsar", "Kharadi")
+        val cardPickupOnlyMatch = listOf(
+            "₹213",
+            "1.8 km",
+            "Hadapsar Pune - Seasons Mall",
+            "18.5 km",
+            "Pimpri Chinchwad, Maharashtra",
+            "Accept"
+        )
+        val parsedWrongDrop = RideParser.parse(cardPickupOnlyMatch, arrayOf("Accept"))
+        assertEquals("Hadapsar Pune - Seasons Mall", parsedWrongDrop.pickupAddr)
+        assertEquals("Pimpri Chinchwad, Maharashtra", parsedWrongDrop.dropAddr)
+        assertFalse(PlaceMatch.matchesTrip(parsedWrongDrop.pickupAddr, parsedWrongDrop.dropAddr, cardPickupOnlyMatch, targets))
+
+        val cardDropMatch = listOf(
+            "₹195",
+            "2.1 km",
+            "Pimpri Chinchwad, Maharashtra",
+            "19.0 km",
+            "Hadapsar Pune - Magarpatta",
+            "Accept"
+        )
+        val parsedRightDrop = RideParser.parse(cardDropMatch, arrayOf("Accept"))
+        assertTrue(PlaceMatch.matchesTrip(parsedRightDrop.pickupAddr, parsedRightDrop.dropAddr, cardDropMatch, targets))
+    }
+
+    @Test
+    fun fareLooksWrongBlocksMisreadFaresWhileAllowingGenuineLongTrips() {
+        assertTrue(RideParser.fareLooksWrong(2400.0, 3.0))
+        assertTrue(RideParser.fareLooksWrong(6000.0, -1.0))
+        assertTrue(RideParser.fareLooksWrong(25000.0, 300.0))
+        assertFalse(RideParser.fareLooksWrong(2200.0, 60.0))
+        assertFalse(RideParser.fareLooksWrong(1500.0, 1.0))
+
+        TurboRuntime.minFare = 100.0
+        assertFalse(TurboRuntime.shouldAccept(TurboRuntime.RAPIDO, 2400.0, 1.0, false, false, false, -1.0, 3.0))
+        assertTrue(TurboRuntime.skipReason(TurboRuntime.RAPIDO, 2400.0, 1.0, 3.0).startsWith("Fare looks misread"))
+        assertTrue(TurboRuntime.shouldAccept(TurboRuntime.OLA, 2200.0, 2.0, false, true, false, -1.0, 60.0))
+    }
+
+    @Test
+    fun rapidoExtraTipBannerDoesNotTriggerMultiFareAndMarathiDialogsAreIgnored() {
+        val singleRapidoWithTip = listOf(
+            "Auto",
+            "₹45 + ₹10",
+            "Customer added ₹20.0 extra",
+            "1.2 km",
+            "4.5 km",
+            "Accept"
+        )
+        val parsed = RideParser.parse(singleRapidoWithTip, arrayOf("Accept"))
+        assertEquals(55.0, parsed.fare, 0.01)
+        assertFalse(RideParser.hasMultipleDistinctFares(singleRapidoWithTip))
+
+        val splitRapidoWithTip = listOf(
+            "Auto",
+            "₹45 + ₹10",
+            "Customer added",
+            "₹20.0 extra",
+            "1.2 km",
+            "Accept"
+        )
+        assertEquals(55.0, RideParser.parse(splitRapidoWithTip, arrayOf("Accept")).fare, 0.01)
+        assertFalse(RideParser.hasMultipleDistinctFares(splitRapidoWithTip))
+
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("मोबाईल डेटा अक्षम केला आहे", "हा अ‍ॅप वापरण्यासाठी, कृपया मोबाईल डेटा सक्षम क")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("ऑर्डरची पुष्टी करत आहे")))
+        assertTrue(OutcomeText.isPending("ऑर्डरची पुष्टी करत आहे"))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("शीट बंद करा", "सर्व्हिस बंद करायची का?", "तुम्ही सर्व्हिस का स्विच ऑफ करू इच्")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("Google नकाशा", "६० meters, गोळीबार मैदान", "६० m")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("Google Map", "350 meters, Keep right to stay")))
     }
 }

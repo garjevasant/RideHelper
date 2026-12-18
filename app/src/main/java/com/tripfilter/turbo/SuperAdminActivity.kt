@@ -2,10 +2,15 @@ package com.vasant.cab
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -98,8 +103,16 @@ class SuperAdminActivity : AppCompatActivity() {
     private val alertedRechargeKeys = HashSet<String>()
     private var activeRechargeDialog: android.app.Dialog? = null
     private var activeRechargePaytmUpdater: (() -> Unit)? = null
+    private var soundBoxTxnsExpanded = false
     private val paytmCreditListener: (PaytmCreditEvent?) -> Unit = { event ->
         onAdminPaytmCreditUpdate(event)
+    }
+    private val planActivatedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (isFinishing || isDestroyed) return
+            renderPaytmMonitorCard()
+            refreshAll()
+        }
     }
 
     // ── UI state ────────────────────────────────────────────
@@ -168,6 +181,7 @@ class SuperAdminActivity : AppCompatActivity() {
             loadAnnouncement()
         }
         VoiceAnnouncer.get(this)
+        AdminSoundBoxService.sync(this)
         renderBookingChips()
         renderRevenueChips()
         renderTemplateChips()
@@ -192,7 +206,18 @@ class SuperAdminActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::b.isInitialized) return
+        AdminSoundBoxService.isAdminUiVisible = true
+        AdminSoundBoxService.sync(this)
         PaytmPaymentStore.addListener(paytmCreditListener)
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                planActivatedReceiver,
+                IntentFilter(AdminSoundBoxService.ACTION_PLAN_ACTIVATED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
+        AdminSoundBox.warmUp(this)
         renderPaytmMonitorCard()
         connectivitySession?.start()
         val age = System.currentTimeMillis() - maxOf(usersLoadedAt, bookingsLoadedAt)
@@ -204,6 +229,8 @@ class SuperAdminActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        AdminSoundBoxService.isAdminUiVisible = false
+        runCatching { unregisterReceiver(planActivatedReceiver) }
         SkeletonPulse.clearAll()
         PaytmPaymentStore.removeListener(paytmCreditListener)
         connectivitySession?.stop()
@@ -275,7 +302,7 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminSpeedTuningButton.setOnClickListener { showSpeedTuningDialog() }
         b.adminLogout.setOnClickListener {
             LogoutDialog.show(this, AuthSession.email(this)) {
-                PaytmPaymentStore.clearAll(this)
+                AdminSoundBoxService.stop(this)
                 AuthSession.clear(this)
                 startActivity(Intent(this, LoginActivity::class.java))
                 finish()
@@ -623,6 +650,7 @@ class SuperAdminActivity : AppCompatActivity() {
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT
         )
         if (alertedRechargeKeys.add(reqKey)) {
+            AdminSoundBoxService.markAlertedIfNew(this, reqKey)
             triggerRechargeAlertFeedback(driverName, req.priceRs, planLabel)
         }
     }
@@ -685,6 +713,10 @@ class SuperAdminActivity : AppCompatActivity() {
                 } else {
                     toast("✅ $planLabel (₹${req.priceRs}) activated for ${req.username.ifBlank { req.email }}")
                 }
+                if (subErr == null) {
+                    (getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager)
+                        ?.cancel(AdminSoundBoxService.notifIdForRequest(req.id))
+                }
                 pendingRechargeRequests = pendingRechargeRequests.filterNot { it.id == req.id }
                 renderPaytmMonitorCard()
                 refreshAll()
@@ -702,6 +734,10 @@ class SuperAdminActivity : AppCompatActivity() {
                     toast(err)
                 } else {
                     toast("Request rejected for ${req.username.ifBlank { req.email }}")
+                }
+                if (err == null) {
+                    (getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager)
+                        ?.cancel(AdminSoundBoxService.notifIdForRequest(req.id))
                 }
                 pendingRechargeRequests = pendingRechargeRequests.filterNot { it.id == req.id }
                 maybeShowNextRechargePopup()
@@ -1385,12 +1421,16 @@ class SuperAdminActivity : AppCompatActivity() {
                     db.detailReferralStatus.text = "No referral record yet for this driver."
                 } else {
                     db.detailRefCode.text = if (profile.code.isNotBlank()) "Code: ${profile.code}" else "Code: —"
-                    db.detailRefBy.text = when {
+                    val joinedLine = when {
                         profile.referredByCode.isNotBlank() && profile.referredByEmail.isNotBlank() ->
                             "Joined using code ${profile.referredByCode} (${profile.referredByEmail})"
                         profile.referredByCode.isNotBlank() -> "Joined using code ${profile.referredByCode}"
                         else -> "Joined directly (no referral code used)"
                     }
+                    val trialSuffix = if (profile.welcomeBonusUntil > 0L) {
+                        "\n🎁 1-Day Referral Trial till ${AdminFormat.dateTimeSec(profile.welcomeBonusUntil)}"
+                    } else ""
+                    db.detailRefBy.text = "$joinedLine$trialSuffix"
                     val total = profile.invites.size
                     val rewarded = profile.invites.filter { it.status == "REWARDED" }
                     val pending = total - rewarded.size
@@ -2823,8 +2863,9 @@ class SuperAdminActivity : AppCompatActivity() {
         renderPaytmMonitorCard()
         activeRechargePaytmUpdater?.invoke()
         if (event != null) {
+            pulseSoundBoxBadge()
             val who = if (event.payerName.isNotBlank()) " from ${event.payerName}" else ""
-            toast("💚 PhonePe ₹${event.amountRs} received$who")
+            toast("🔊 PhonePe ₹${event.amountRs} received$who")
             val matched = pendingRechargeRequests.firstOrNull { it.priceRs == event.amountRs }
             if (matched != null) {
                 snoozedRechargeKeys.removeAll { it.startsWith("${matched.id}@") }
@@ -2834,24 +2875,123 @@ class SuperAdminActivity : AppCompatActivity() {
         }
     }
 
+    private fun pulseSoundBoxBadge() {
+        if (!::b.isInitialized) return
+        b.adminSoundBoxBadgeBg.animate().cancel()
+        b.adminSoundBoxBadgeBg.scaleX = 1f
+        b.adminSoundBoxBadgeBg.scaleY = 1f
+        b.adminSoundBoxBadgeBg.animate()
+            .scaleX(1.18f)
+            .scaleY(1.18f)
+            .setDuration(180L)
+            .withEndAction {
+                if (!isFinishing && !isDestroyed && ::b.isInitialized) {
+                    b.adminSoundBoxBadgeBg.animate().scaleX(1f).scaleY(1f).setDuration(220L).start()
+                }
+            }
+            .start()
+    }
+
     private fun renderPaytmMonitorCard() {
         if (!::b.isInitialized) return
         val enabled = isNotificationAccessEnabled()
         val credits = PaytmPaymentStore.listRecent(this)
+        val recentTen = credits.take(10)
+        val soundEnabled = AdminSoundBox.isEnabled(this)
+        val langMode = AdminSoundBox.getLanguageMode(this)
+        val resolvedLang = AdminSoundBox.resolveLanguage(this)
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+
         val matchedPair = pendingRechargeRequests.firstNotNullOfOrNull { req ->
             PaytmPaymentStore.findMatchForRequest(this, req.priceRs, req.requestedAt)?.let { credit ->
                 req to credit
             }
         }
-        b.adminPaytmMonitorCard.setOnClickListener {
-            showRecentPaytmCreditsDialog()
+
+        // Control strip: Voice ON/OFF, Language (Auto/Hindi/EN), Test
+        b.adminSoundBoxAudioToggle.text = if (soundEnabled) "🔊 Voice ON" else "🔇 Voice OFF"
+        b.adminSoundBoxAudioToggle.setBackgroundResource(
+            if (soundEnabled) R.drawable.bg_adm_chip_active_cyan else R.drawable.bg_adm_chip_idle
+        )
+        b.adminSoundBoxAudioToggle.setTextColor(
+            Color.parseColor(if (soundEnabled) "#FFFFFF" else "#FCA5A5")
+        )
+        b.adminSoundBoxAudioToggle.setOnClickListener {
+            animatePress(it)
+            val next = !AdminSoundBox.isEnabled(this)
+            AdminSoundBox.setEnabled(this, next)
+            renderPaytmMonitorCard()
+            toast(if (next) "🔊 PhonePe SoundBox Voice ON" else "🔇 PhonePe SoundBox Muted")
         }
+
+        val autoResolvedTag = if (AdminSoundBox.resolveLanguage(
+                LocaleHelper.currentLanguage(this),
+                AdminSoundBox.MODE_AUTO
+            ) == AdminSoundBox.MODE_HI
+        ) "HI" else "EN"
+        b.adminSoundBoxLangAuto.text = "Auto·$autoResolvedTag"
+
+        fun styleLangChip(tv: TextView, selected: Boolean) {
+            tv.setBackgroundResource(
+                if (selected) R.drawable.bg_adm_chip_active_cyan else R.drawable.bg_adm_chip_idle
+            )
+            tv.setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#CBD5E1"))
+        }
+        styleLangChip(b.adminSoundBoxLangAuto, langMode == AdminSoundBox.MODE_AUTO)
+        styleLangChip(b.adminSoundBoxLangHi, langMode == AdminSoundBox.MODE_HI)
+        styleLangChip(b.adminSoundBoxLangEn, langMode == AdminSoundBox.MODE_EN)
+
+        b.adminSoundBoxLangAuto.setOnClickListener {
+            animatePress(it)
+            AdminSoundBox.setLanguageMode(this, AdminSoundBox.MODE_AUTO)
+            renderPaytmMonitorCard()
+            toast("SoundBox language: Auto ($autoResolvedTag)")
+        }
+        b.adminSoundBoxLangHi.setOnClickListener {
+            animatePress(it)
+            AdminSoundBox.setLanguageMode(this, AdminSoundBox.MODE_HI)
+            renderPaytmMonitorCard()
+            toast("SoundBox language: हिंदी")
+        }
+        b.adminSoundBoxLangEn.setOnClickListener {
+            animatePress(it)
+            AdminSoundBox.setLanguageMode(this, AdminSoundBox.MODE_EN)
+            renderPaytmMonitorCard()
+            toast("SoundBox language: English")
+        }
+
+        b.adminSoundBoxTestBtn.setOnClickListener {
+            animatePress(it)
+            pulseSoundBoxBadge()
+            val hint = AdminSoundBox.testAnnouncement(this)
+            toast(hint ?: "🔊 Testing SoundBox (${if (resolvedLang == AdminSoundBox.MODE_HI) "हिंदी" else "English"})")
+        }
+
+        // Badge + Header Status
+        b.adminSoundBoxIcon.alpha = if (enabled && soundEnabled && ringerMode != AudioManager.RINGER_MODE_SILENT) 1f else 0.55f
+        b.adminSoundBoxBadgeBg.setBackgroundResource(
+            when {
+                !enabled -> R.drawable.bg_clay_amber
+                soundEnabled -> R.drawable.bg_adm_chip_active_cyan
+                else -> R.drawable.bg_adm_chip_idle
+            }
+        )
+
+        val audioModeTag = when {
+            !soundEnabled -> "Voice OFF"
+            ringerMode == AudioManager.RINGER_MODE_SILENT -> "Phone Silent (Paused)"
+            ringerMode == AudioManager.RINGER_MODE_VIBRATE -> "Phone Vibrate Only"
+            resolvedLang == AdminSoundBox.MODE_HI -> "हिंदी + Vibrate"
+            else -> "English + Vibrate"
+        }
+
         when {
             !enabled -> {
-                b.adminPaytmStatusTitle.text = "PhonePe Reader OFF (PhonePe Only)"
+                b.adminPaytmStatusTitle.text = "⚠️ PhonePe SoundBox OFF"
                 b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#FDE047"))
                 b.adminPaytmSubtitle.text =
-                    "Enable Notification Access to read incoming PhonePe payments for fast recharge approval"
+                    "Enable Notification Access for instant PhonePe audio + vibrate alerts"
                 b.adminPaytmActionBtn.visibility = View.VISIBLE
                 b.adminPaytmActionBtn.text = "Enable"
                 b.adminPaytmActionBtn.setBackgroundResource(R.drawable.bg_clay_btn_cyan)
@@ -2864,7 +3004,7 @@ class SuperAdminActivity : AppCompatActivity() {
                 b.adminPaytmStatusTitle.text = "⚡ PhonePe ₹${credit.amountRs} Verified · Ready"
                 b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#5CF29B"))
                 b.adminPaytmSubtitle.text =
-                    "$driverLabel (${req.planLabel.ifBlank { "${req.planDays}d" }}) · PhonePe$who ${relativeTimeShort(credit.receivedAt)}"
+                    "$driverLabel (${req.planLabel.ifBlank { "${req.planDays}d" }}) ·$who ${relativeTimeShort(credit.receivedAt)}"
                 b.adminPaytmActionBtn.visibility = View.VISIBLE
                 b.adminPaytmActionBtn.text = "Approve"
                 b.adminPaytmActionBtn.setBackgroundResource(R.drawable.bg_clay_btn_green)
@@ -2877,12 +3017,12 @@ class SuperAdminActivity : AppCompatActivity() {
                 val latest = credits.first()
                 val who = if (latest.payerName.isNotBlank()) latest.payerName else latest.appLabel()
                 val usedTag = if (latest.matchedRequestEmail.isNotBlank()) " · Approved" else ""
-                b.adminPaytmStatusTitle.text = "💚 PhonePe ₹${latest.amountRs} Received$usedTag"
+                b.adminPaytmStatusTitle.text = "🔊 SoundBox LIVE · ₹${latest.amountRs}$usedTag"
                 b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#5CF29B"))
                 b.adminPaytmSubtitle.text = if (pendingRechargeRequests.isNotEmpty()) {
-                    "$who (${relativeTimeShort(latest.receivedAt)}) · ${pendingRechargeRequests.size} pending request(s)"
+                    "$who (${relativeTimeShort(latest.receivedAt)}) · ${pendingRechargeRequests.size} pending · $audioModeTag"
                 } else {
-                    "$who · ${relativeTimeShort(latest.receivedAt)} · Tap for history"
+                    "$who · ${relativeTimeShort(latest.receivedAt)} · $audioModeTag"
                 }
                 if (pendingRechargeRequests.isNotEmpty()) {
                     b.adminPaytmActionBtn.visibility = View.VISIBLE
@@ -2897,11 +3037,11 @@ class SuperAdminActivity : AppCompatActivity() {
                 }
             }
             else -> {
-                b.adminPaytmStatusTitle.text = "💚 PhonePe Reader Active (PhonePe Only)"
+                b.adminPaytmStatusTitle.text = "🔊 PhonePe SoundBox Active"
                 b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#5CF29B"))
                 if (pendingRechargeRequests.isNotEmpty()) {
                     b.adminPaytmSubtitle.text =
-                        "${pendingRechargeRequests.size} pending recharge request(s) · Waiting for PhonePe credit"
+                        "${pendingRechargeRequests.size} pending recharge · $audioModeTag"
                     b.adminPaytmActionBtn.visibility = View.VISIBLE
                     b.adminPaytmActionBtn.text = "Review"
                     b.adminPaytmActionBtn.setBackgroundResource(R.drawable.bg_clay_btn_cyan)
@@ -2910,45 +3050,116 @@ class SuperAdminActivity : AppCompatActivity() {
                         maybeShowNextRechargePopup()
                     }
                 } else {
-                    b.adminPaytmSubtitle.text = "Reads only PhonePe incoming payments for fast recharge approval"
+                    b.adminPaytmSubtitle.text = "Listening PhonePe Only · $audioModeTag"
                     b.adminPaytmActionBtn.visibility = View.GONE
                 }
             }
         }
+
+        // Collapsible Last 10 Transactions section (minimized by default)
+        b.adminSoundBoxTxnTitle.text = "Last 10 PhonePe Txns (${recentTen.size})"
+        b.adminSoundBoxTxnToggle.text = if (soundBoxTxnsExpanded) "Minimize ▴" else "Maximize ▾"
+        b.adminSoundBoxTxnHeader.setOnClickListener {
+            soundBoxTxnsExpanded = !soundBoxTxnsExpanded
+            renderPaytmMonitorCard()
+        }
+        b.adminSoundBoxTxnBody.visibility = if (soundBoxTxnsExpanded) View.VISIBLE else View.GONE
+        if (soundBoxTxnsExpanded) {
+            renderSoundBoxTxnList(recentTen)
+        }
     }
 
-    private fun showRecentPaytmCreditsDialog() {
-        val credits = PaytmPaymentStore.listRecent(this)
-        if (credits.isEmpty()) {
-            val msg = if (isNotificationAccessEnabled()) {
-                "No incoming PhonePe payments captured yet.\n\nOnly PhonePe incoming credit alerts are read."
-            } else {
-                "Notification Access is currently OFF.\nEnable it so Admin can read incoming PhonePe payment amounts."
-            }
-            val dlg = MaterialAlertDialogBuilder(this)
-                .setTitle("PhonePe Payments (PhonePe Only)")
-                .setMessage(msg)
-                .setNegativeButton("Close", null)
-            if (!isNotificationAccessEnabled()) {
-                dlg.setPositiveButton("Enable Access") { _, _ -> openNotificationAccess() }
-            }
-            dlg.show()
+    private fun renderSoundBoxTxnList(recent: List<PaytmCreditEvent>) {
+        b.adminSoundBoxTxnList.removeAllViews()
+        if (recent.isEmpty()) {
+            b.adminSoundBoxEmptyText.visibility = View.VISIBLE
+            b.adminSoundBoxClearBtn.visibility = View.GONE
             return
         }
-        val lines = credits.take(10).map { c ->
-            val who = c.payerName.ifBlank { c.appLabel() }
-            val status = if (c.matchedRequestEmail.isNotBlank()) " ✓ (${c.matchedRequestEmail})" else ""
-            "₹${c.amountRs} · $who · ${AdminFormat.time(c.receivedAt)} (${relativeTimeShort(c.receivedAt)})$status"
-        }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Recent PhonePe Payments (${credits.size})")
-            .setItems(lines, null)
-            .setNeutralButton("Clear History") { _, _ ->
-                PaytmPaymentStore.clearAll(this)
-                renderPaytmMonitorCard()
+        b.adminSoundBoxEmptyText.visibility = View.GONE
+        b.adminSoundBoxClearBtn.visibility = View.VISIBLE
+        b.adminSoundBoxClearBtn.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Clear PhonePe History?")
+                .setMessage("Saved PhonePe SoundBox transactions remain stored locally until you clear them manually. Clear all now?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Clear") { _, _ ->
+                    PaytmPaymentStore.clearAll(this)
+                    renderPaytmMonitorCard()
+                    toast("PhonePe SoundBox history cleared")
+                }
+                .show()
+        }
+
+        val timeFmt = SimpleDateFormat("dd MMM · hh:mm:ss a", Locale.getDefault())
+        recent.forEachIndexed { idx, c ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#111B36"))
+                    cornerRadius = dp(11).toFloat()
+                    setStroke(dp(1), Color.parseColor(if (c.matchedRequestEmail.isNotBlank()) "#445CF29B" else "#333B82F6"))
+                }
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (idx > 0) topMargin = dp(6) }
             }
-            .setPositiveButton("Close", null)
-            .show()
+
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val who = c.payerName.ifBlank { "PhonePe Customer" }
+            topRow.addView(TextView(this).apply {
+                text = who
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#F8FAFC"))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            topRow.addView(TextView(this).apply {
+                text = "+₹${c.amountRs}"
+                textSize = 13.5f
+                setTextColor(Color.parseColor("#5CF29B"))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(8), 0, 0, 0)
+            })
+            card.addView(topRow)
+
+            val metaParts = buildString {
+                append(timeFmt.format(Date(c.receivedAt)))
+                append(" (")
+                append(relativeTimeShort(c.receivedAt))
+                append(")")
+                if (c.matchedRequestEmail.isNotBlank()) {
+                    append(" · ✓ ")
+                    append(c.matchedRequestEmail)
+                }
+            }
+            card.addView(TextView(this).apply {
+                text = metaParts
+                textSize = 10.5f
+                setTextColor(Color.parseColor(if (c.matchedRequestEmail.isNotBlank()) "#86EFAC" else "#94A3B8"))
+                setPadding(0, dp(2), 0, 0)
+            })
+
+            if (c.summary.isNotBlank()) {
+                card.addView(TextView(this).apply {
+                    text = c.summary
+                    textSize = 10.5f
+                    setTextColor(Color.parseColor("#64748B"))
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
+
+            b.adminSoundBoxTxnList.addView(card)
+        }
     }
 
     private fun isNotificationAccessEnabled(): Boolean {

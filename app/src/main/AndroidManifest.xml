@@ -32,6 +32,9 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -123,6 +126,20 @@
             android:name="com.vasant.cab.AppHeartbeatJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name="com.vasant.cab.AdminSoundBoxService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="admin payment soundbox and plan activation monitor" />
+        </service>
+
+        <receiver
+            android:name="com.vasant.cab.AdminPlanActionReceiver"
+            android:exported="false" />
 
         <receiver
             android:name="com.vasant.cab.RideActionReceiver"

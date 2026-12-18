@@ -196,7 +196,7 @@ service cloud.firestore {
 
     match /telemetry/{docId} {
       allow read: if superadmin();
-      allow create, update: if isActiveDriver()
+      allow create, update: if (superadmin() || isActiveDriver())
         && request.resource.data.keys().hasAll([
           'driverEmail',
           'appVersion',

@@ -223,31 +223,41 @@ open class TurboForegroundService : Service() {
         stopSelf()
     }
 
+    private fun ensureForegroundStarted(notif: Notification = notification()): Boolean {
+        createChannel()
+        val primaryOk = runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(7, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(7, notif)
+            }
+        }.isSuccess
+        if (primaryOk) return true
+        return runCatching {
+            @Suppress("DEPRECATION")
+            startForeground(7, notif)
+        }.isSuccess
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
         serviceStartedAt = System.currentTimeMillis()
+        // Satisfy startForegroundService() immediately before any settings/helper disk I/O.
+        val fgsOk = ensureForegroundStarted()
         runCatching { TurboRuntime.load(this) }
         TurboRuntime.proUntilAt = if (AuthSession.isSuperAdmin(this)) Long.MAX_VALUE else AuthSession.renewalAt(this)
-        expiryHandler.post(expiryCheck)
-        upiMonitorThread = HandlerThread("RH-UpiMonitor", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
-        upiHandler = Handler(upiMonitorThread!!.looper).also { it.postDelayed(upiCheckRunnable, 1_500L) }
-        runCatching { HelperTap.init(this) }
-        runCatching { Helper.init(this) }
-        TurboRuntime.foregroundRunning = true
-        createChannel()
-        val fgsOk = runCatching {
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(7, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(7, notification())
-            }
-        }.isSuccess
         if (!fgsOk) {
             TurboRuntime.foregroundRunning = false
             stopSelf()
             return
         }
+        TurboRuntime.foregroundRunning = true
+        expiryHandler.post(expiryCheck)
+        upiMonitorThread = HandlerThread("RH-UpiMonitor", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
+        upiHandler = Handler(upiMonitorThread!!.looper).also { it.postDelayed(upiCheckRunnable, 1_500L) }
+        runCatching { HelperTap.init(this) }
+        runCatching { Helper.init(this) }
         runCatching {
             if (getSharedPreferences("turbo_settings", MODE_PRIVATE).getBoolean("wake_lock", true)) {
                 wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
@@ -259,6 +269,13 @@ open class TurboForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every startForegroundService() delivery must call startForeground() even when stopping right away.
+        val startNotif = if (intent?.action == ACTION_UPI_PAUSED) upiPausedNotification() else notification()
+        if (!ensureForegroundStarted(startNotif)) {
+            TurboRuntime.foregroundRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 pendingUpiPauseUntilMs = 0L
@@ -266,14 +283,6 @@ open class TurboForegroundService : Service() {
                 TurboRuntime.enabled = false
                 TurboRuntime.save(this)
                 AccessibilityAlertManager.dismiss(this)
-                runCatching {
-                    createChannel()
-                    if (Build.VERSION.SDK_INT >= 34) {
-                        startForeground(7, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-                    } else {
-                        startForeground(7, notification())
-                    }
-                }
                 stopSelf()
                 return START_NOT_STICKY
             }

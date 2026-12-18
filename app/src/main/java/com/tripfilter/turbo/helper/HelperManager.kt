@@ -74,6 +74,7 @@ object HelperTap {
     @Volatile private var ctx: Context? = null
     @Volatile private var ready = false
     @Volatile private var injectBroken = false
+    @Volatile private var reportedInjectBlocked = false
     @Volatile private var touchVerified = false
     @Volatile private var version = 0
     @Volatile private var injectPath = ""
@@ -228,6 +229,17 @@ object HelperTap {
                     injectBroken = true
                     touchVerified = false
                     Log.w("ServiceHelper", "TapDaemon blocked, switching to Accessibility tap: $line")
+                    if (!reportedInjectBlocked) {
+                        reportedInjectBlocked = true
+                        ctx?.let { appCtx ->
+                            com.vasant.cab.FirebaseUserRepo.recordDiagnosticEvent(
+                                appCtx,
+                                "Helper",
+                                0.0,
+                                "Logic: Real-Touch blocked by OEM (${Build.MANUFACTURER} ${Build.MODEL}) [$line]"
+                            )
+                        }
+                    }
                 } else if (line.startsWith("ERR") || line.startsWith("WARN")) {
                     Log.w("ServiceHelper", line)
                 }
@@ -440,51 +452,95 @@ object Helper {
 
     data class OemSecurityAdvice(
         val settingName: String,
+        val settingKey: String,
         val isOplus: Boolean,
         val isXiaomi: Boolean,
+        val hasToggleSetting: Boolean,
         val blocked: Boolean,
         val show: Boolean
     )
 
     @Volatile var adbSecurityGrantFailed: Boolean = false
         private set
+    @Volatile private var cachedOplusHasMonitor: Boolean? = null
+
+    /**
+     * Checks whether this OPPO/Realme/OnePlus device actually exposes a "Disable permission monitoring"
+     * toggle in its Settings package or ColorOS properties (newer/some builds do not have it).
+     */
+    private fun hasOplusPermissionMonitoringSetting(context: Context): Boolean {
+        cachedOplusHasMonitor?.let { return it }
+        val detected = runCatching {
+            val prop = DeviceTuning.sysProp("persist.sys.permission.check")
+            if (prop.isNotBlank()) return@runCatching true
+            val settingsCtx = context.createPackageContext("com.android.settings", 0)
+            val res = settingsCtx.resources
+            val keys = arrayOf(
+                "disable_permission_monitoring",
+                "permission_monitoring",
+                "oplus_disable_permission_monitoring",
+                "coloros_permission_monitoring",
+                "disallow_permission_monitoring",
+                "close_permission_monitoring"
+            )
+            keys.any { k ->
+                res.getIdentifier(k, "string", "com.android.settings") != 0 ||
+                    res.getIdentifier(k, "bool", "com.android.settings") != 0
+            }
+        }.getOrDefault(false)
+        cachedOplusHasMonitor = detected
+        return detected
+    }
 
     fun oemSecurityAdvice(context: Context): OemSecurityAdvice {
         init(context)
         val rom = DeviceTuning.detectRom()
         val isXiaomi = rom == DeviceTuning.ROM_HYPEROS || rom == DeviceTuning.ROM_MIUI
         val isOplus = rom == DeviceTuning.ROM_OPLUS
-        val settingName = if (isXiaomi) {
-            "USB debugging (Security settings)"
-        } else {
-            "Disable permission monitoring"
-        }
         val canWrite = SysSettings.canWrite(context)
         if (canWrite) adbSecurityGrantFailed = false
-        val blocked = HelperTap.isTouchBlocked() ||
-            (adbSecurityGrantFailed && !canWrite) ||
-            (paired() && !HelperTap.available() && !canWrite) ||
-            (phase == "startfail" && (isXiaomi || isOplus))
-        val prepare = (isXiaomi || isOplus) && !HelperTap.available() && !canWrite
+
+        val touchBlocked = HelperTap.isTouchBlocked()
+        val grantBlocked = adbSecurityGrantFailed && !canWrite
+        val startFailOem = phase == "startfail" && (isXiaomi || isOplus)
+        val hasToggle = isXiaomi || (isOplus && (hasOplusPermissionMonitoringSetting(context) || grantBlocked || touchBlocked))
+
+        val settingName = when {
+            isXiaomi -> "USB debugging (Security settings)"
+            hasToggle -> "Disable permission monitoring"
+            else -> ""
+        }
+        val settingKey = when {
+            isXiaomi -> "adb_input"
+            hasToggle -> "disable_permission_monitoring"
+            else -> ""
+        }
+
+        val blocked = touchBlocked ||
+            (hasToggle && (grantBlocked || startFailOem))
+        val prepare = hasToggle && !HelperTap.available() && !canWrite
+        val show = blocked || prepare
         return OemSecurityAdvice(
             settingName = settingName,
+            settingKey = settingKey,
             isOplus = isOplus,
             isXiaomi = isXiaomi,
+            hasToggleSetting = hasToggle,
             blocked = blocked,
-            show = blocked || prepare
+            show = show
         )
     }
 
     fun statusSummary(): String = when {
         HelperTap.available() -> "Running (${HelperTap.injectPath().ifBlank { "ready" }})"
         HelperTap.isConnected() -> {
-            val mfg = android.os.Build.MANUFACTURER.lowercase(java.util.Locale.ROOT)
-            val setting = if (mfg.contains("xiaomi") || mfg.contains("redmi") || mfg.contains("poco")) {
-                "USB debugging (Security settings)"
+            val ctx = app
+            val advice = ctx?.let { runCatching { oemSecurityAdvice(it) }.getOrNull() }
+            if (advice != null && advice.hasToggleSetting && advice.settingName.isNotBlank()) {
+                "Accessibility fallback active — enable '${advice.settingName}' in Developer options for Real-Touch"
             } else {
-                "Disable permission monitoring"
+                "Accessibility fallback active — tap Restart Helper for Real-Touch"
             }
-            "Accessibility fallback active — enable '$setting' in Developer options for Real-Touch"
         }
         pairing || phase in setOf("wrong", "error", "starting") ->
             if (phaseText.isBlank()) phaseTitle.ifBlank { title } else "$phaseTitle — $phaseText"
@@ -566,17 +622,54 @@ object Helper {
         }
     }
 
+    enum class SettingsScrollTarget {
+        NONE, WIRELESS_DEBUGGING, OEM_SECURITY, ACCESSIBILITY_APP, RESTRICTED_SETTINGS, GENERIC_SETTING
+    }
+
     @Volatile private var autoScrolledWireless = false
+    @Volatile private var activeScrollTarget = SettingsScrollTarget.NONE
+    @Volatile private var activeScrollKeywords: List<String> = emptyList()
+    @Volatile private var activeScrollUntilMs = 0L
 
     fun isPairingActive(): Boolean = pairing
 
     fun isAwaitingCodeOrWireless(): Boolean =
         pairing && phase in setOf("waiting_wireless", "code", "wrong", "error")
 
-    fun isWaitingWirelessWindow(): Boolean = pairing && phase == "waiting_wireless" && !autoScrolledWireless
+    fun requestSettingsAutoScroll(
+        target: SettingsScrollTarget,
+        keywords: List<String>,
+        durationMs: Long = 18_000L
+    ) {
+        activeScrollTarget = target
+        activeScrollKeywords = keywords.filter { it.isNotBlank() }
+        activeScrollUntilMs = SystemClock.uptimeMillis() + durationMs
+    }
+
+    fun peekSettingsAutoScroll(): Pair<SettingsScrollTarget, List<String>>? {
+        if (activeScrollTarget == SettingsScrollTarget.NONE) return null
+        if (SystemClock.uptimeMillis() > activeScrollUntilMs) {
+            clearSettingsAutoScroll()
+            return null
+        }
+        return activeScrollTarget to activeScrollKeywords
+    }
+
+    fun clearSettingsAutoScroll() {
+        activeScrollTarget = SettingsScrollTarget.NONE
+        activeScrollKeywords = emptyList()
+        activeScrollUntilMs = 0L
+    }
+
+    fun isWaitingWirelessWindow(): Boolean =
+        (pairing && phase == "waiting_wireless" && !autoScrolledWireless) ||
+            peekSettingsAutoScroll() != null
 
     fun markWirelessScrolled() {
         autoScrolledWireless = true
+        if (activeScrollTarget == SettingsScrollTarget.WIRELESS_DEBUGGING) {
+            clearSettingsAutoScroll()
+        }
     }
 
     fun beginPairing(context: Context, onPairingStarted: (() -> Unit)? = null): String {
@@ -642,6 +735,10 @@ object Helper {
     }
 
     private fun openWirelessDebugging(context: Context) {
+        requestSettingsAutoScroll(
+            SettingsScrollTarget.WIRELESS_DEBUGGING,
+            listOf("Wireless debugging", "वायरलेस डिबगिंग", "वायरलेस डीबगिंग")
+        )
         val needsNewTask = context !is android.app.Activity
         val isSamsung = Build.MANUFACTURER.orEmpty().lowercase(java.util.Locale.ROOT).contains("samsung")
         val candidates = ArrayList<Intent>(4)
@@ -903,10 +1000,18 @@ object Helper {
 
     private fun applySelfPermissionsViaAdb(ctx: Context, adb: AdbConnection) {
         val pkg = ctx.packageName
+        var grantOut = ""
         if (!SysSettings.canWrite(ctx)) {
-            runCatching { adb.exec("pm grant $pkg ${SysSettings.WRITE_SECURE} 2>&1", 10_000) }
+            grantOut = runCatching { adb.exec("pm grant $pkg ${SysSettings.WRITE_SECURE} 2>&1", 10_000) }.getOrDefault("")
         }
-        adbSecurityGrantFailed = !SysSettings.canWrite(ctx)
+        val canWriteNow = SysSettings.canWrite(ctx)
+        adbSecurityGrantFailed = !canWriteNow && (
+            grantOut.contains("SecurityException", ignoreCase = true) ||
+                grantOut.contains("Neither user", ignoreCase = true) ||
+                grantOut.contains("not allowed", ignoreCase = true) ||
+                grantOut.contains("GRANT_RUNTIME_PERMISSIONS", ignoreCase = true) ||
+                grantOut.contains("permission monitoring", ignoreCase = true)
+            )
         val accComponent = "$pkg/com.core.helper.UiAssistService"
         val notifComponent = "$pkg/com.core.helper.NoticeBridgeService"
         val grantCmd = buildString {

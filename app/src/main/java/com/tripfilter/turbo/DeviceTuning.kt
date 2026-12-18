@@ -238,7 +238,7 @@ object DeviceTuning {
         return any
     }
 
-    private fun sysProp(name: String): String = runCatching {
+    internal fun sysProp(name: String): String = runCatching {
         val cls = Class.forName("android.os.SystemProperties")
         cls.getMethod("get", String::class.java).invoke(null, name) as? String ?: ""
     }.getOrDefault("")
@@ -283,9 +283,9 @@ data class RemoteSpeedConfig(
         const val DEFAULT_UBER_MAX_TAPS = 24
         const val DEFAULT_UBER_BACKUP1_MS = 10L
 
-        const val DEFAULT_OLA_GAP_MS = 40L
-        const val DEFAULT_OLA_HOLD_MS = 16
-        const val DEFAULT_OLA_MAX_TAPS = 10
+        const val DEFAULT_OLA_GAP_MS = 15L
+        const val DEFAULT_OLA_HOLD_MS = 12
+        const val DEFAULT_OLA_MAX_TAPS = 16
 
         const val DEFAULT_RAPIDO_GAP_MS = 15L
         const val DEFAULT_RAPIDO_HOLD_MS = 12

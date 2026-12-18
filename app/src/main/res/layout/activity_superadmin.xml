@@ -85,14 +85,11 @@
             android:src="@drawable/ic_logout" />
     </LinearLayout>
 
-    <com.google.android.material.progressindicator.LinearProgressIndicator
+    <com.vasant.cab.NeonProgressRibbonView
         android:id="@+id/adminLoading"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:indeterminate="true"
-        android:visibility="invisible"
-        app:indicatorColor="@color/adm_blue"
-        app:trackColor="@color/adm_surface" />
+        android:layout_height="4dp"
+        android:visibility="invisible" />
 
     <!-- ═════════ Panels ═════════ -->
     <FrameLayout
@@ -2001,6 +1998,102 @@
                         android:layout_marginTop="12dp"
                         android:text="Remove message"
                         android:textColor="@color/adm_red" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/adminTelemetryCard"
+                    style="@style/AdmCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                style="@style/AdmSectionTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Missed &amp; Speed Telemetry (Live)"
+                                android:textColor="#38BDF8" />
+
+                            <TextView
+                                style="@style/AdmCaption"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="Crashes, logic errors, missed rides &amp; &gt;80ms slow taps (auto-deletes &gt;2d)."
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <com.vasant.cab.NeonOrbitLoaderView
+                            android:id="@+id/adminTelemetryLoader"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginEnd="8dp"
+                            android:visibility="gone" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/adminTelemetryRefresh"
+                            style="@style/AdmBtnOutlined"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="12dp"
+                            android:text="Refresh"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:scrollbars="none">
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/adminTelemetryFilterChips"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            app:singleLine="true" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:id="@+id/adminTelemetrySummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Loading telemetry..."
+                        android:textColor="@color/adm_text_dim"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/adminTelemetryList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:id="@+id/adminTelemetryEmpty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:paddingVertical="14dp"
+                        android:text="No missed or slow-ride telemetry recorded yet."
+                        android:textColor="@color/adm_text_dim"
+                        android:textSize="12.5sp"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <LinearLayout

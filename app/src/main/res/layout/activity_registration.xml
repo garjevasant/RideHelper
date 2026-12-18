@@ -145,11 +145,10 @@
                 android:paddingVertical="12dp"
                 android:visibility="gone">
 
-                <ProgressBar
+                <com.vasant.cab.NeonOrbitLoaderView
                     android:id="@+id/registrationProgress"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:indeterminateTint="#5CF29B"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
                     android:visibility="gone" />
 
                 <ImageView

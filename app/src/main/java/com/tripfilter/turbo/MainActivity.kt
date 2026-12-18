@@ -552,11 +552,28 @@ class MainActivity : AppCompatActivity() {
             refreshHelperUi()
         }
         b.oemSecurityOpenDevButton.setOnClickListener {
+            val advice = Helper.oemSecurityAdvice(this)
             if (!developerOptionsEnabled()) {
+                Helper.requestSettingsAutoScroll(
+                    Helper.SettingsScrollTarget.GENERIC_SETTING,
+                    listOf("Build number", "Software version", "OS version", "MIUI version", "Version info", "Version")
+                )
                 Toast.makeText(this, getString(R.string.dev_needed_sub), Toast.LENGTH_LONG).show()
                 openAboutPhone()
             } else {
-                openDeveloperOptions()
+                val labels = when {
+                    advice.isXiaomi -> listOf(
+                        "USB debugging (Security settings)",
+                        "USB डिबगिंग (सुरक्षा सेटिंग)"
+                    )
+                    advice.hasToggleSetting -> listOf(
+                        "Disable permission monitoring",
+                        "Permission monitoring",
+                        "अनुमति निगरानी अक्षम करें"
+                    )
+                    else -> emptyList()
+                }
+                openDeveloperOptions(advice.settingKey, labels)
             }
         }
         b.oemSecurityRetryButton.setOnClickListener {
@@ -2014,6 +2031,10 @@ class MainActivity : AppCompatActivity() {
         val brand = Build.MANUFACTURER.orEmpty().lowercase(Locale.ROOT)
         val isVivoFamily = brand.contains("vivo") || brand.contains("iqoo")
         if (isVivoFamily) {
+            Helper.requestSettingsAutoScroll(
+                Helper.SettingsScrollTarget.RESTRICTED_SETTINGS,
+                listOf("Ride Helper")
+            )
             val manageIntent = Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 val bundle = Bundle().apply {
@@ -2096,6 +2117,10 @@ class MainActivity : AppCompatActivity() {
         AccessibilityAlertManager.isBatteryExemptSatisfied(this)
 
     private fun openAccessibility() {
+        Helper.requestSettingsAutoScroll(
+            Helper.SettingsScrollTarget.ACCESSIBILITY_APP,
+            listOf("Ride Helper")
+        )
         val component = "$packageName/com.core.helper.UiAssistService"
         val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
             val bundle = Bundle().apply { putString(":settings:fragment_args_key", component) }
@@ -2107,6 +2132,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openNotificationAccess() {
+        Helper.requestSettingsAutoScroll(
+            Helper.SettingsScrollTarget.GENERIC_SETTING,
+            listOf("Ride Helper")
+        )
         val component = ComponentName(this, com.core.helper.NoticeBridgeService::class.java).flattenToString()
         if (Build.VERSION.SDK_INT >= 30) {
             val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
@@ -2122,11 +2151,21 @@ class MainActivity : AppCompatActivity() {
         runCatching { startActivity(listIntent) }
             .onFailure { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
     }
-    private fun openOverlay() = startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    private fun openOverlay() {
+        Helper.requestSettingsAutoScroll(
+            Helper.SettingsScrollTarget.GENERIC_SETTING,
+            listOf("Ride Helper")
+        )
+        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    }
     private fun openBatterySettings() {
         val osExempt = Build.VERSION.SDK_INT < 23 ||
             getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
         AccessibilityAlertManager.markBatteryPromptOpened(this)
+        Helper.requestSettingsAutoScroll(
+            Helper.SettingsScrollTarget.GENERIC_SETTING,
+            listOf("Ride Helper", "Unrestricted", "Allow background usage")
+        )
         if (osExempt) {
             StartupPermissions.openOemAutostartOrBatterySettings(this)
         } else {
@@ -2767,19 +2806,26 @@ class MainActivity : AppCompatActivity() {
         val oemAdvice = Helper.oemSecurityAdvice(this)
         if (oemAdvice.show) {
             b.oemSecurityAlertBox.visibility = View.VISIBLE
-            b.oemSecurityAlertTitle.text = if (oemAdvice.blocked) {
-                getString(R.string.oem_sec_blocked_title, oemAdvice.settingName)
+            if (oemAdvice.hasToggleSetting && oemAdvice.settingName.isNotBlank()) {
+                b.oemSecurityAlertTitle.text = if (oemAdvice.blocked) {
+                    getString(R.string.oem_sec_blocked_title, oemAdvice.settingName)
+                } else {
+                    getString(R.string.oem_sec_prepare_title)
+                }
+                b.oemSecurityAlertDesc.text = if (oemAdvice.blocked) {
+                    getString(R.string.oem_sec_blocked_desc, oemAdvice.settingName)
+                } else {
+                    getString(R.string.oem_sec_prepare_desc, oemAdvice.settingName)
+                }
+                b.oemSecurityOpenDevButton.visibility = View.VISIBLE
             } else {
-                getString(R.string.oem_sec_prepare_title)
+                b.oemSecurityAlertTitle.text = "Real-Touch blocked by device"
+                b.oemSecurityAlertDesc.text = "Your phone blocked Real-Touch injection. Tap Retry Helper or keep Accessibility mode active."
+                b.oemSecurityOpenDevButton.visibility = View.GONE
             }
             b.oemSecurityAlertTitle.setTextColor(
                 ContextCompat.getColor(this, if (oemAdvice.blocked) R.color.turbo_error else R.color.turbo_warning)
             )
-            b.oemSecurityAlertDesc.text = if (oemAdvice.blocked) {
-                getString(R.string.oem_sec_blocked_desc, oemAdvice.settingName)
-            } else {
-                getString(R.string.oem_sec_prepare_desc, oemAdvice.settingName)
-            }
             b.oemSecurityRetryButton.visibility = if (Helper.paired()) View.VISIBLE else View.GONE
         } else {
             b.oemSecurityAlertBox.visibility = View.GONE
@@ -2880,11 +2926,22 @@ class MainActivity : AppCompatActivity() {
         Settings.Global.getInt(contentResolver, "development_settings_enabled", 0) == 1
     }.getOrDefault(false)
 
-    private fun openDeveloperOptions() {
+    private fun openDeveloperOptions(settingKey: String = "", targetLabels: List<String> = emptyList()) {
+        if (targetLabels.isNotEmpty()) {
+            Helper.requestSettingsAutoScroll(Helper.SettingsScrollTarget.OEM_SECURITY, targetLabels)
+        }
+        val devIntent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
+            if (settingKey.isNotBlank()) {
+                val args = Bundle().apply { putString(":settings:fragment_args_key", settingKey) }
+                putExtra(":settings:fragment_args_key", settingKey)
+                putExtra(":settings:show_fragment_args", args)
+            }
+        }
         runCatching {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            startActivity(devIntent)
         }.onFailure {
-            runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+                .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
         }
     }
 

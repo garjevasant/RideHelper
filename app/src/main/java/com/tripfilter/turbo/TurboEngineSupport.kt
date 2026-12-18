@@ -144,7 +144,7 @@ object OlaCountdown {
     const val ONE_CLOSE_NS = 500_000L
     const val ONE_WATCH_AFTER_NS = 15_000_000_000L
     const val LAST_NUMBER_NS = 1_000_000_000L
-    val ONE_BACKUP_GAP_NS = longArrayOf(40_000_000L, 100_000_000L, 250_000_000L)
+    val ONE_BACKUP_GAP_NS = longArrayOf(18_000_000L, 35_000_000L, 80_000_000L)
 
     fun counting(label: String?): Boolean {
         if (label == null || label.length > 40) return false
@@ -279,8 +279,12 @@ object RideParser {
         "\\b(?:earn\\s+up\\s+to|get\\s+up\\s+to|up\\s+to\\s*(?:₹|rs\\.?|inr)|win\\s*(?:up\\s+to\\s*)?(?:₹|rs\\.?|inr)|save\\s*(?:₹|rs\\.?|inr)|(?:ad\\s+choices|exchange|deal|sponsored|advertisement|refer(?:ral)?|subscription|expire[sd]?|wallet|loan|emi|cashback|recharge|credit\\s+card|bill\\s+due|per\\s+(?:week|month)|weekly|monthly|incentive|deposit|penalty|simulator|leaderboard|insurance|challan|install|prize|jackpot|voucher|quest|guarantee)\\b)|कमाएं|कमाए|कमाई|बोनस|इंसेंटिव|वॉलेट|लक्ष्य|प्रोत्साहन|गारंटी|रिफर|वाउचर",
         Pattern.CASE_INSENSITIVE
     )
+    private val HARD_AD_PROMO = Pattern.compile(
+        "\\b(?:earn\\s+up\\s+to|get\\s+up\\s+to|ad\\s+choices|sponsored|advertisement|refer(?:ral)?\\s*&?\\s*earn|loan|emi\\b|credit\\s+card|leaderboard|install\\s+now|jackpot|exchange\\s+bike)\\b",
+        Pattern.CASE_INSENSITIVE
+    )
     private val HEADER_NON_FARE = Pattern.compile(
-        "\\b(?:today(?:'s)?(?:\\s+earn(?:ing|ings)?)?|total\\s+earn(?:ing|ings)?|net\\s+earn(?:ing|ings)?|earnings?|balance|collected|payout|cash\\s+limit|due\\s+amount|withdraw|wallet|quest|target|bonus|incentive|guarantee)\\b|आजची\\s+कमाई|आज\\s+की\\s+कमाई|एकूण\\s+कमाई|कुल\\s+कमाई|बॅलन्स|बैलेंस|वॉलेट",
+        "\\b(?:today(?:'s)?(?:\\s+earn(?:ing|ings)?)?|total\\s+earn(?:ing|ings)?|net\\s+earn(?:ing|ings)?|earnings?|balance|collected|payout|cash\\s+limit|due\\s+amount|withdraw|(?:wallet\\s+(?:balance|amount|cash|top\\s*-?\\s*up|limit)|(?:my|add\\s+to)\\s+wallet)|quest|target|bonus|incentive|guarantee)\\b|आजची\\s+कमाई|आज\\s+की\\s+कमाई|एकूण\\s+कमाई|कुल\\s+कमाई|बॅलन्स|बैलेंस|वॉलेट",
         Pattern.CASE_INSENSITIVE
     )
     private val NOT_PLACE_WORD = Pattern.compile(
@@ -315,6 +319,12 @@ object RideParser {
     fun isNonTripPromo(text: String?): Boolean {
         if (text.isNullOrBlank()) return false
         return NON_TRIP_PROMO.matcher(text).find()
+    }
+
+    /** Matches explicit ad/loan/referral banners while allowing real trip cards that say Wallet/Bonus/Insured. */
+    fun isHardAdPromo(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        return HARD_AD_PROMO.matcher(text).find()
     }
 
     fun isHeaderNonFare(text: String?): Boolean {

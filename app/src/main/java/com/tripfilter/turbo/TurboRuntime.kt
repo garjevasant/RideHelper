@@ -367,22 +367,35 @@ object TurboRuntime {
         fare: Double,
         pickupKm: Double = -1.0,
         tripKm: Double = -1.0,
-        displayedFarePerKm: Double = -1.0
+        displayedFarePerKm: Double = -1.0,
+        airport: Boolean = false,
+        longTrip: Boolean = false,
+        surge: Boolean = false
     ): String {
+        if (!enabled) return "Auto-mode disabled"
+        if (pause) return "Engine paused"
+        if (trustedNowMs() >= proUntilAt) return "Pro plan expired"
+        if (dryRun) return "Dry run mode active"
+        if (manualConfirm) return "Manual confirm mode active"
         if (!meetsFareBounds(packageName, fare)) {
             return fareSkipReason(packageName, fare)
         }
+        if (!isWithinWorkingHours()) return "Outside working hours"
+        if (dailyLimit > 0 && acceptedToday >= dailyLimit) return "Daily trip limit reached ($acceptedToday/$dailyLimit)"
         if (maxPickupKm.isFinite() && maxPickupKm > 0.0 && pickupKm.isFinite() && pickupKm >= 0.0 && pickupKm > maxPickupKm) {
             return "Pickup ${formatKm(pickupKm)} km > max ${formatKm(maxPickupKm)} km"
         }
         if (maxDropKm.isFinite() && maxDropKm > 0.0 && tripKm.isFinite() && tripKm >= 0.0 && tripKm > maxDropKm) {
             return "Drop ${formatKm(tripKm)} km > max ${formatKm(maxDropKm)} km"
         }
+        if (longTripOnly && !longTrip) return "Long trips only filter"
+        if (airportOnly && !airport) return "Airport trips only filter"
+        if (surgeRequired && !surge) return "Surge trips only filter"
         if (minFarePerKm > 0.0) {
             val eff = if (displayedFarePerKm > 0.0) displayedFarePerKm else if (pickupKm > 0.0) fare / pickupKm else -1.0
             if (eff < minFarePerKm) return "Below min ₹/km"
         }
-        return fareSkipReason(packageName, fare)
+        return "Filtered out by rule"
     }
 
     fun shouldAccept(packageName: String, fare: Double, pickupKm: Double, text: String): Boolean {

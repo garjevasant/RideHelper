@@ -427,6 +427,20 @@ object FirebaseUserRepo {
         val requestedAt: Long,
         val updatedAt: Long
     )
+    data class TelemetryEvent(
+        val ts: Long,
+        val app: String,
+        val fare: Int,
+        val reason: String,
+        val queueMs: Long,
+        val scanMs: Long,
+        val dispatchMs: Long,
+        val helperReady: Boolean,
+        val driverEmail: String = "",
+        val appVersion: String = "",
+        val deviceModel: String = "",
+        val androidSdk: Int = 0
+    )
 
     fun freshIdToken(onResult: (String?) -> Unit) {
         val user = FirebaseAuth.getInstance().currentUser
@@ -1105,6 +1119,138 @@ object FirebaseUserRepo {
         } catch (t: Throwable) { Result.failure(IllegalStateException(readableNetworkFailure(t), t)) }
     }
 
+    /** Returns true only for crashes, logic/parser/button errors, misses, and >80ms bottlenecks (never user-filter skips). */
+    internal fun isActionableTelemetryReason(rawReason: String): Boolean {
+        val reason = rawReason.trim()
+        if (reason.isBlank()) return false
+        val low = reason.lowercase(Locale.ROOT)
+        if (low.startsWith("skipped") ||
+            low.contains("below minimum fare") ||
+            low.contains("above maximum fare") ||
+            low.contains("outside go-to") ||
+            low.contains("outside working") ||
+            low.contains("daily trip limit") ||
+            low.contains("below min ₹/km") ||
+            low.contains("long trips only") ||
+            low.contains("airport trips only") ||
+            low.contains("surge trips only") ||
+            low.contains("dry run") ||
+            low.contains("manual confirm") ||
+            low.contains("filtered out by rule") ||
+            low.contains("auto-mode disabled") ||
+            low.contains("engine paused") ||
+            low.contains("pro plan expired") ||
+            (low.startsWith("pickup ") && low.contains("> max")) ||
+            (low.startsWith("drop ") && low.contains("> max"))
+        ) {
+            return false
+        }
+        return true
+    }
+
+    /** Fetches actionable driver telemetry (crashes, logic errors, misses, slow >80ms) and auto-deletes >2-day docs. */
+    fun listTelemetryEvents(idToken: String, actingEmail: String): Result<List<TelemetryEvent>> {
+        if (!AuthValidator.isSuperAdmin(actingEmail)) return Result.failure(IllegalAccessException("Only superadmin can view telemetry."))
+        val events = mutableListOf<TelemetryEvent>()
+        val staleDocPaths = ArrayList<String>()
+        val nowMs = System.currentTimeMillis()
+        val cutoffMs = nowMs - TimeUnit.DAYS.toMillis(2)
+        var pageToken = ""
+        return try {
+            for (page in 0 until 3) {
+                val urlStr = if (pageToken.isBlank()) {
+                    "$TELEMETRY_URL?pageSize=200"
+                } else {
+                    "$TELEMETRY_URL?pageSize=200&pageToken=${java.net.URLEncoder.encode(pageToken, "UTF-8")}"
+                }
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"; connectTimeout = 10_000; readTimeout = 10_000
+                    setRequestProperty("Authorization", "Bearer $idToken")
+                }
+                val (code, body) = try {
+                    val c = conn.responseCode
+                    val b = readBody(if (c in 200..299) conn.inputStream else conn.errorStream)
+                    c to b
+                } finally {
+                    conn.disconnect()
+                }
+                if (code !in 200..299) return Result.failure(IllegalStateException(parseFirestoreError(code, body)))
+                val json = JSONObject(body)
+                val docs = json.optJSONArray("documents") ?: org.json.JSONArray()
+                for (i in 0 until docs.length()) {
+                    val doc = docs.optJSONObject(i) ?: continue
+                    val docName = doc.optString("name", "").trim()
+                    val fields = doc.optJSONObject("fields") ?: continue
+                    val driverEmail = fields.optJSONObject("driverEmail")?.optString("stringValue", "").orEmpty()
+                    val appVersion = fields.optJSONObject("appVersion")?.optString("stringValue", "").orEmpty()
+                    val deviceModel = fields.optJSONObject("deviceModel")?.optString("stringValue", "").orEmpty()
+                    val androidSdk = fields.optJSONObject("androidSdk")?.optString("integerValue", "0")?.toIntOrNull() ?: 0
+                    val updatedAt = fields.optJSONObject("updatedAt")?.optString("integerValue", "0")?.toLongOrNull() ?: 0L
+                    val rawEvents = fields.optJSONObject("eventsJson")?.optString("stringValue", "[]").orEmpty()
+                    val arr = runCatching { JSONArray(rawEvents) }.getOrNull()
+                    if (arr == null || arr.length() == 0) {
+                        if (docName.isNotBlank() && updatedAt in 1L until cutoffMs) staleDocPaths.add(docName)
+                        continue
+                    }
+                    var docHasRetainedEvent = false
+                    for (j in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(j) ?: continue
+                        val reason = obj.optString("reason", "").trim()
+                        val ts = obj.optLong("ts", updatedAt)
+                        if (ts in 1L until cutoffMs) continue
+                        if (!isActionableTelemetryReason(reason)) continue
+                        docHasRetainedEvent = true
+                        events.add(
+                            TelemetryEvent(
+                                ts = ts,
+                                app = obj.optString("app", "App").ifBlank { "App" },
+                                fare = obj.optInt("fare", 0),
+                                reason = reason,
+                                queueMs = obj.optLong("qMs", 0L),
+                                scanMs = obj.optLong("sMs", 0L),
+                                dispatchMs = obj.optLong("dMs", 0L),
+                                helperReady = obj.optBoolean("helper", true),
+                                driverEmail = driverEmail,
+                                appVersion = appVersion,
+                                deviceModel = deviceModel,
+                                androidSdk = androidSdk
+                            )
+                        )
+                    }
+                    val docTooOld = updatedAt in 1L until cutoffMs
+                    val onlyNoiseOldDoc = !docHasRetainedEvent && (docTooOld || updatedAt < nowMs - TimeUnit.MINUTES.toMillis(5))
+                    if (docName.isNotBlank() && (docTooOld || onlyNoiseOldDoc)) {
+                        staleDocPaths.add(docName)
+                    }
+                }
+                pageToken = json.optString("nextPageToken", "").trim()
+                if (pageToken.isBlank()) break
+            }
+            if (staleDocPaths.isNotEmpty()) {
+                bookingIo.execute { deleteStaleTelemetryDocs(idToken, staleDocPaths.take(40)) }
+            }
+            Result.success(events.sortedByDescending { it.ts })
+        } catch (t: Throwable) { Result.failure(IllegalStateException(readableNetworkFailure(t), t)) }
+    }
+
+    private fun deleteStaleTelemetryDocs(idToken: String, docNames: List<String>) {
+        for (docName in docNames) {
+            val clean = docName.trimStart('/')
+            if (!clean.startsWith("projects/$PROJECT_ID/databases/(default)/documents/telemetry/")) continue
+            runCatching {
+                val conn = (URL("https://firestore.googleapis.com/v1/$clean").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "DELETE"; connectTimeout = 8_000; readTimeout = 8_000
+                    setRequestProperty("Authorization", "Bearer $idToken")
+                }
+                try {
+                    conn.responseCode
+                } finally {
+                    conn.disconnect()
+                }
+            }
+        }
+    }
+
     private fun runBookingsQuery(
         idToken: String,
         op: String,
@@ -1663,9 +1809,12 @@ object FirebaseUserRepo {
         }
     }
 
+    private val telemetryFlushLock = Any()
+    @Volatile private var pendingTelemetryFlush = false
+
     /**
-     * Records only MISSED / failed / error events locally and uploads in quota-safe batches
-     * (at most once every 30 min or every 10 events) on a background thread.
+     * Records MISSED / failed / error events per day and syncs continuously in quota-safe
+     * intervals (within 0–10s) without overwriting earlier same-day events in Firestore.
      */
     fun recordDiagnosticEvent(
         context: Context,
@@ -1677,65 +1826,139 @@ object FirebaseUserRepo {
         dispatchMs: Long = 0L,
         helperReady: Boolean = false
     ) {
+        if (!isActionableTelemetryReason(reason)) return
         val email = AuthSession.email(context)
-        if (!AuthSession.isLoggedIn(context) || email.isBlank()) return
+        if (!AuthSession.isLoggedIn(context) || email.isBlank()) {
+            android.util.Log.w("ServiceCore", "Telemetry skipped: not logged in")
+            return
+        }
         val appCtx = context.applicationContext
         bookingIo.execute {
             runCatching {
-                val prefs = appCtx.getSharedPreferences("rf_diag_telemetry", Context.MODE_PRIVATE)
-                val existing = runCatching { JSONArray(prefs.getString("events", "[]")) }.getOrDefault(JSONArray())
-                val item = JSONObject()
-                    .put("ts", System.currentTimeMillis())
-                    .put("app", AdminAnalytics.canonicalApp(app).ifBlank { app }.take(24))
-                    .put("fare", fare.toInt())
-                    .put("reason", reason.take(260))
-                    .put("qMs", queueMs)
-                    .put("sMs", scanMs)
-                    .put("dMs", dispatchMs)
-                    .put("helper", helperReady)
-                existing.put(item)
-                val trimmed = JSONArray()
-                val startIdx = (existing.length() - 25).coerceAtLeast(0)
-                for (i in startIdx until existing.length()) trimmed.put(existing.get(i))
-
                 val now = System.currentTimeMillis()
-                val lastUploadAt = prefs.getLong("last_upload_at", 0L)
-                val shouldFlush = trimmed.length() >= 5 || (now - lastUploadAt >= TimeUnit.MINUTES.toMillis(15))
-                prefs.edit().putString("events", trimmed.toString()).apply()
-                android.util.Log.i("ServiceCore", "Telemetry queued: ${item.optString("app")} ₹${item.optInt("fare")} ${item.optString("reason")} (buf=${trimmed.length()})")
-                if (!shouldFlush) {
+                val cutoffMs = now - TimeUnit.DAYS.toMillis(2)
+                val dayKey = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                    .format(java.util.Date(now))
+                val prefs = appCtx.getSharedPreferences("rf_diag_telemetry", Context.MODE_PRIVATE)
+                val trimmed = JSONArray()
+                val lastUploadAt: Long
+                val isCrash = reason.startsWith("CRASH:", ignoreCase = true)
+                val throttleMs = if (isCrash) 0L else 30_000L
+
+                synchronized(telemetryFlushLock) {
+                    val savedDay = prefs.getString("events_day", "").orEmpty()
+                    val existing = if (savedDay == dayKey) {
+                        runCatching { JSONArray(prefs.getString("events", "[]")) }.getOrDefault(JSONArray())
+                    } else {
+                        JSONArray()
+                    }
+                    val item = JSONObject()
+                        .put("ts", now)
+                        .put("app", AdminAnalytics.canonicalApp(app).ifBlank { app }.take(24))
+                        .put("fare", fare.toInt())
+                        .put("reason", reason.take(260))
+                        .put("qMs", queueMs)
+                        .put("sMs", scanMs)
+                        .put("dMs", dispatchMs)
+                        .put("helper", helperReady)
+                    existing.put(item)
+
+                    val filteredRecent = ArrayList<Any>(35)
+                    for (i in 0 until existing.length()) {
+                        val obj = existing.optJSONObject(i) ?: continue
+                        val ts = obj.optLong("ts", now)
+                        val r = obj.optString("reason", "")
+                        if (ts >= cutoffMs && isActionableTelemetryReason(r)) {
+                            filteredRecent.add(obj)
+                        }
+                    }
+                    val startIdx = (filteredRecent.size - 35).coerceAtLeast(0)
+                    val trimmedList = ArrayList<Any>(35)
+                    for (i in startIdx until filteredRecent.size) trimmedList.add(filteredRecent[i])
+                    while (trimmedList.size > 1 && JSONArray(trimmedList).toString().length > 11_800) {
+                        trimmedList.removeAt(0)
+                    }
+                    for (entry in trimmedList) trimmed.put(entry)
+
+                    lastUploadAt = prefs.getLong("last_upload_at", 0L)
+                    prefs.edit()
+                        .putString("events_day", dayKey)
+                        .putString("events", trimmed.toString())
+                        .putBoolean("dirty", true)
+                        .apply()
+                    android.util.Log.i("ServiceCore", "Telemetry queued: ${item.optString("app")} ₹${item.optInt("fare")} ${item.optString("reason")} (dayCount=${trimmed.length()})")
+                }
+
+                val elapsed = now - lastUploadAt
+                if (elapsed < throttleMs) {
+                    if (!pendingTelemetryFlush) {
+                        pendingTelemetryFlush = true
+                        val waitMs = (throttleMs - elapsed).coerceIn(1_000L, throttleMs)
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            pendingTelemetryFlush = false
+                            flushDiagnosticTelemetry(appCtx, email)
+                        }, waitMs)
+                    }
                     return@runCatching
                 }
 
-                freshIdToken { token ->
-                    if (token.isNullOrBlank()) {
-                        android.util.Log.w("ServiceCore", "Telemetry skipped upload: no auth token")
-                        return@freshIdToken
-                    }
-                    bookingIo.execute {
-                        val normEmail = AuthValidator.normalizeEmail(email)
-                        val dayKey = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
-                            .format(java.util.Date(now))
-                        val docHash = MessageDigest.getInstance("SHA-256")
-                            .digest("$normEmail|$dayKey".toByteArray(StandardCharsets.UTF_8))
-                            .joinToString("") { "%02x".format(it) }.take(24)
-                        val appVer = runCatching {
-                            appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).versionName.orEmpty()
-                        }.getOrDefault("")
-                        val fields = JSONObject()
-                            .put("driverEmail", strField(normEmail))
-                            .put("appVersion", strField(appVer.take(32)))
-                            .put("deviceModel", strField("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".take(64)))
-                            .put("androidSdk", JSONObject().put("integerValue", android.os.Build.VERSION.SDK_INT.toString()))
-                            .put("updatedAt", JSONObject().put("integerValue", now.toString()))
-                            .put("eventsJson", strField(trimmed.toString().take(12_000)))
-                        val err = patchDocument(token, "$TELEMETRY_URL/${docHash}_$dayKey", fields)
-                        if (err == null) {
-                            prefs.edit().putString("events", "[]").putLong("last_upload_at", now).apply()
-                            android.util.Log.i("ServiceCore", "Telemetry uploaded ${trimmed.length()} events to Firebase")
-                        } else {
-                            android.util.Log.w("ServiceCore", "Telemetry upload failed: $err")
+                flushDiagnosticTelemetry(appCtx, email)
+            }
+        }
+    }
+
+    private fun flushDiagnosticTelemetry(appCtx: Context, rawEmail: String) {
+        freshIdToken { token ->
+            if (token.isNullOrBlank()) {
+                android.util.Log.w("ServiceCore", "Telemetry skipped upload: no auth token")
+                return@freshIdToken
+            }
+            bookingIo.execute {
+                runCatching {
+                    val prefs = appCtx.getSharedPreferences("rf_diag_telemetry", Context.MODE_PRIVATE)
+                    val snapshotJson: String
+                    val dayKey: String
+                    val count: Int
+                    val now = System.currentTimeMillis()
+                    synchronized(telemetryFlushLock) {
+                        if (!prefs.getBoolean("dirty", false)) return@runCatching
+                        dayKey = prefs.getString("events_day", "").orEmpty().ifBlank {
+                            java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(now))
                         }
+                        snapshotJson = prefs.getString("events", "[]").orEmpty()
+                        count = runCatching { JSONArray(snapshotJson).length() }.getOrDefault(0)
+                        if (count <= 0) {
+                            prefs.edit().putBoolean("dirty", false).apply()
+                            return@runCatching
+                        }
+                    }
+
+                    val normEmail = AuthValidator.normalizeEmail(rawEmail)
+                    val docHash = MessageDigest.getInstance("SHA-256")
+                        .digest("$normEmail|$dayKey".toByteArray(StandardCharsets.UTF_8))
+                        .joinToString("") { "%02x".format(it) }.take(24)
+                    val appVer = runCatching {
+                        appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).versionName.orEmpty()
+                    }.getOrDefault("")
+                    val fields = JSONObject()
+                        .put("driverEmail", strField(normEmail))
+                        .put("appVersion", strField(appVer.take(32)))
+                        .put("deviceModel", strField("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".take(64)))
+                        .put("androidSdk", JSONObject().put("integerValue", android.os.Build.VERSION.SDK_INT.toString()))
+                        .put("updatedAt", JSONObject().put("integerValue", now.toString()))
+                        .put("eventsJson", strField(snapshotJson.take(12_000)))
+                    val err = patchDocument(token, "$TELEMETRY_URL/${docHash}_$dayKey", fields)
+                    if (err == null) {
+                        synchronized(telemetryFlushLock) {
+                            val latestJson = prefs.getString("events", "[]").orEmpty()
+                            prefs.edit()
+                                .putLong("last_upload_at", now)
+                                .putBoolean("dirty", latestJson != snapshotJson)
+                                .apply()
+                        }
+                        android.util.Log.i("ServiceCore", "Telemetry uploaded $count events to Firebase")
+                    } else {
+                        android.util.Log.w("ServiceCore", "Telemetry upload failed: $err")
                     }
                 }
             }

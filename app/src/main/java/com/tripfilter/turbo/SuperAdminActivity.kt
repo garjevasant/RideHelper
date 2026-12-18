@@ -111,6 +111,10 @@ class SuperAdminActivity : AppCompatActivity() {
     private var usersLoading = false
     private var bookingsLoading = false
     private var announcementLoading = false
+    private var telemetryEvents: List<FirebaseUserRepo.TelemetryEvent> = emptyList()
+    private var telemetryLoadedAt = 0L
+    private var telemetryLoading = false
+    private var telemetryFilter = "ALL"
     @Volatile private var archivingOldBookings = false
     private var connectivitySession: ConnectivityMonitor.Session? = null
     private var revenuePeriod = Period.TODAY
@@ -167,6 +171,7 @@ class SuperAdminActivity : AppCompatActivity() {
         renderBookingChips()
         renderRevenueChips()
         renderTemplateChips()
+        renderTelemetryChips()
         showTab(selectedTab)
         refreshAll()
         loadAnnouncement()
@@ -352,6 +357,10 @@ class SuperAdminActivity : AppCompatActivity() {
         })
         b.adminSendMessage.setOnClickListener { saveMessage(true) }
         b.adminRemovePublishedMessage.setOnClickListener { saveMessage(false) }
+        b.adminTelemetryRefresh.setOnClickListener {
+            animatePress(it)
+            refreshTelemetry(userTriggered = true)
+        }
     }
 
     private fun afterChange(block: () -> Unit) = object : TextWatcher {
@@ -381,7 +390,10 @@ class SuperAdminActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         if (now - usersLoadedAt > STALE_MS) refreshUsers()
         if (now - bookingsLoadedAt > STALE_MS) refreshBookings()
-        if (id == R.id.admin_nav_messages) loadAnnouncement()
+        if (id == R.id.admin_nav_messages) {
+            loadAnnouncement()
+            if (telemetryLoadedAt == 0L || now - telemetryLoadedAt > 60_000L) refreshTelemetry()
+        }
         if (id == R.id.admin_nav_revenue && b.adminDriverPodiumContainer.visibility == View.VISIBLE) {
             b.adminPodiumFireworks.startAmbientLoop()
         } else {
@@ -434,6 +446,7 @@ class SuperAdminActivity : AppCompatActivity() {
         refreshUsers()
         refreshBookings(userTriggered)
         refreshRechargeRequests()
+        refreshTelemetry(userTriggered = false)
     }
 
     private fun refreshRechargeRequests() {
@@ -2641,6 +2654,164 @@ class SuperAdminActivity : AppCompatActivity() {
                 }
                 updateAdminSkeletons()
             }
+        }
+    }
+
+    private fun refreshTelemetry(userTriggered: Boolean = false) {
+        if (!::b.isInitialized) return
+        telemetryLoading = true
+        b.adminTelemetryLoader.visibility = View.VISIBLE
+        b.adminTelemetryRefresh.isEnabled = false
+        if (telemetryEvents.isEmpty()) b.adminTelemetrySummary.text = "Loading driver ride telemetry..."
+        authed(onError = {
+            telemetryLoading = false
+            b.adminTelemetryLoader.visibility = View.GONE
+            b.adminTelemetryRefresh.isEnabled = true
+            if (userTriggered) toast("Session expired. Please sign in again.")
+        }) { token ->
+            val res = FirebaseUserRepo.listTelemetryEvents(token, AuthSession.email(this))
+            runUi {
+                telemetryLoading = false
+                b.adminTelemetryLoader.visibility = View.GONE
+                b.adminTelemetryRefresh.isEnabled = true
+                res.onSuccess { list ->
+                    telemetryEvents = list
+                    telemetryLoadedAt = System.currentTimeMillis()
+                    renderTelemetrySection()
+                    if (userTriggered) toast("Loaded ${list.size} telemetry events")
+                }.onFailure { err ->
+                    val msg = ConnectivityMonitor.friendlyNetworkError(this, err)
+                    b.adminTelemetrySummary.text = "Telemetry error: $msg"
+                    if (userTriggered) toast(msg)
+                }
+            }
+        }
+    }
+
+    private fun renderTelemetryChips() {
+        val filters = listOf(
+            "ALL" to "All",
+            "CRASH" to "Crashes",
+            "LOGIC" to "Logic Errors",
+            "Ola" to "Ola",
+            "Rapido" to "Rapido",
+            "Uber" to "Uber",
+            "SLOW" to "Slow >80ms"
+        )
+        b.adminTelemetryFilterChips.removeAllViews()
+        filters.forEach { (key, label) ->
+            b.adminTelemetryFilterChips.addView(filterChip(label, telemetryFilter == key) {
+                telemetryFilter = key
+                renderTelemetryChips()
+                renderTelemetrySection()
+            })
+        }
+    }
+
+    private fun renderTelemetrySection() {
+        if (!::b.isInitialized) return
+        val filtered = telemetryEvents.filter { ev ->
+            when (telemetryFilter) {
+                "ALL" -> true
+                "CRASH" -> ev.reason.contains("CRASH", ignoreCase = true) || ev.app.equals("App", ignoreCase = true)
+                "LOGIC" -> ev.reason.startsWith("Logic:", ignoreCase = true) ||
+                    ev.reason.contains("Accessibility error", ignoreCase = true) ||
+                    ev.reason.contains("failed", ignoreCase = true) ||
+                    ev.reason.contains("vanished", ignoreCase = true) ||
+                    ev.reason.contains("without confirmation", ignoreCase = true)
+                "SLOW" -> ev.dispatchMs > 80L || ev.reason.contains("Slow tap", ignoreCase = true)
+                else -> ev.app.equals(telemetryFilter, ignoreCase = true)
+            }
+        }
+        val crashCount = telemetryEvents.count { it.reason.contains("CRASH", ignoreCase = true) || it.app.equals("App", ignoreCase = true) }
+        val logicCount = telemetryEvents.count { it.reason.startsWith("Logic:", ignoreCase = true) || it.reason.contains("Accessibility error", ignoreCase = true) }
+        val slowCount = telemetryEvents.count { it.dispatchMs > 80L || it.reason.contains("Slow tap", ignoreCase = true) }
+        val olaCount = telemetryEvents.count { it.app.equals("Ola", ignoreCase = true) }
+        val rapidoCount = telemetryEvents.count { it.app.equals("Rapido", ignoreCase = true) }
+        b.adminTelemetrySummary.text = if (telemetryEvents.isEmpty()) {
+            "0 crashes, logic errors, or misses in last 2 days"
+        } else {
+            "Showing ${filtered.size} of ${telemetryEvents.size} (2d) · Crash $crashCount · Logic $logicCount · Ola $olaCount · Rapido $rapidoCount · >80ms $slowCount"
+        }
+
+        b.adminTelemetryList.removeAllViews()
+        if (filtered.isEmpty()) {
+            b.adminTelemetryEmpty.visibility = if (telemetryLoading) View.GONE else View.VISIBLE
+            return
+        }
+        b.adminTelemetryEmpty.visibility = View.GONE
+
+        val resolver = AdminAnalytics.nameResolver(users)
+        val timeFmt = SimpleDateFormat("dd MMM · hh:mm:ss a", Locale.getDefault())
+        filtered.take(150).forEachIndexed { idx, ev ->
+            val isCrash = ev.reason.contains("CRASH", ignoreCase = true) || ev.app.equals("App", ignoreCase = true)
+            val isLogic = ev.reason.startsWith("Logic:", ignoreCase = true) || ev.reason.contains("Accessibility error", ignoreCase = true)
+            val isSlow = ev.dispatchMs > 80L || ev.reason.contains("Slow tap", ignoreCase = true)
+            val isUnavailable = isCrash ||
+                ev.reason.contains("unavailable", ignoreCase = true) ||
+                ev.reason.contains("expired", ignoreCase = true) ||
+                ev.reason.contains("vanished", ignoreCase = true) ||
+                ev.reason.contains("failed", ignoreCase = true)
+            val accent = when {
+                isUnavailable -> color(R.color.adm_red)
+                isLogic || isSlow -> color(R.color.adm_amber)
+                else -> color(R.color.adm_blue)
+            }
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(color(R.color.adm_surface_alt))
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), color(R.color.adm_stroke))
+                }
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (idx > 0) topMargin = dp(8) }
+            }
+
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val appText = TextView(this).apply {
+                val farePart = if (ev.fare > 0) " · ₹${ev.fare}" else ""
+                text = "${ev.app}$farePart"
+                textSize = 13f
+                setTextColor(accent)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val timingPill = TextView(this).apply {
+                text = "d:${ev.dispatchMs}ms · s:${ev.scanMs}ms · q:${ev.queueMs}ms"
+                textSize = 10.5f
+                setTextColor(if (ev.dispatchMs > 80L) color(R.color.adm_amber) else color(R.color.adm_text_dim))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            topRow.addView(appText)
+            topRow.addView(timingPill)
+            row.addView(topRow)
+
+            row.addView(TextView(this).apply {
+                text = ev.reason
+                textSize = 12.5f
+                setTextColor(color(R.color.adm_text))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+
+            val who = resolver(ev.driverEmail).ifBlank { ev.driverEmail.ifBlank { "Driver" } }
+            val verPart = if (ev.appVersion.isNotBlank()) " · v${ev.appVersion}" else ""
+            val helperPart = if (ev.helperReady) " · Helper ON" else " · Helper OFF"
+            val whenStr = if (ev.ts > 0L) timeFmt.format(Date(ev.ts)) else ""
+            row.addView(TextView(this).apply {
+                text = "$who$verPart$helperPart · $whenStr"
+                textSize = 11f
+                setTextColor(color(R.color.adm_text_dim))
+            })
+
+            b.adminTelemetryList.addView(row)
         }
     }
 

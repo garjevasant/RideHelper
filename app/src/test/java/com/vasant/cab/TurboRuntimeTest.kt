@@ -374,8 +374,8 @@ class TurboRuntimeTest {
     fun rideRetryIntervalsStartWithinFortyMilliseconds() {
         org.junit.Assert.assertEquals(15L, TapPolicy.gapFor("Uber"))
         org.junit.Assert.assertEquals(15L, TapPolicy.gapFor("Rapido"))
-        assertFalse(OlaCountdown.oneTapBackupDue(0, 39_000_000L, 0L))
-        assertTrue(OlaCountdown.oneTapBackupDue(0, 40_000_000L, 0L))
+        assertFalse(OlaCountdown.oneTapBackupDue(0, 17_000_000L, 0L))
+        assertTrue(OlaCountdown.oneTapBackupDue(0, 18_000_000L, 0L))
     }
 
     @Test
@@ -1533,5 +1533,58 @@ class TurboRuntimeTest {
         }
         val secFormatted = AdminFormat.dateTimeSec(cal.timeInMillis)
         assertTrue("Expected :45 seconds in '$secFormatted'", secFormatted.contains(":25:45"))
+    }
+
+    @Test
+    fun skipReasonNeverBlamesBelowMinFareWhenRuleIsDifferent() {
+        TurboRuntime.minFare = 100.0
+        assertEquals(
+            "Below minimum fare (₹80 < ₹100)",
+            TurboRuntime.skipReason(TurboRuntime.RAPIDO, 80.0)
+        )
+        TurboRuntime.dryRun = true
+        assertEquals(
+            "Dry run mode active",
+            TurboRuntime.skipReason(TurboRuntime.RAPIDO, 250.0)
+        )
+        TurboRuntime.dryRun = false
+        TurboRuntime.dailyLimit = 2
+        TurboRuntime.acceptedToday = 2
+        assertEquals(
+            "Daily trip limit reached (2/2)",
+            TurboRuntime.skipReason(TurboRuntime.RAPIDO, 250.0)
+        )
+        TurboRuntime.dailyLimit = 0
+        TurboRuntime.acceptedToday = 0
+    }
+
+    @Test
+    fun actionableTelemetryRejectsFilterSkipsAndKeepsCrashesAndLogicErrors() {
+        assertFalse(FirebaseUserRepo.isActionableTelemetryReason("Skipped: Below minimum fare (₹45 < ₹200)"))
+        assertFalse(FirebaseUserRepo.isActionableTelemetryReason("Skipped (auto-decline): Pickup 4.2 km > max 3 km"))
+        assertFalse(FirebaseUserRepo.isActionableTelemetryReason("Outside Go-To areas (Airport)"))
+        assertFalse(FirebaseUserRepo.isActionableTelemetryReason("Dry run mode active"))
+        assertTrue(FirebaseUserRepo.isActionableTelemetryReason("CRASH: main: android.app.RemoteServiceException"))
+        assertTrue(FirebaseUserRepo.isActionableTelemetryReason("Logic: Real-Touch blocked by OEM (Xiaomi)"))
+        assertTrue(FirebaseUserRepo.isActionableTelemetryReason("Slow tap 148ms (>80ms target) via Helper touch"))
+        assertTrue(FirebaseUserRepo.isActionableTelemetryReason("Driver app notification: ride unavailable"))
+        assertTrue(FirebaseUserRepo.isActionableTelemetryReason("Offer vanished before Accept enabled"))
+    }
+
+    @Test
+    fun rideCardWithWalletOrSingleDistanceIsNotRejectedAsAdPromo() {
+        val walletCard = listOf(
+            "Auto • Wallet",
+            "₹145",
+            "1.4 km · 5 mins",
+            "Shivaji Nagar, Pune",
+            "Bonus ₹15",
+            "Accept"
+        )
+        val trip = RideParser.parse(walletCard, TurboRuntime.defaultKeywords())
+        org.junit.Assert.assertEquals(145.0, trip.fare, 0.01)
+        assertTrue(trip.pickupKm >= 1.4)
+        assertFalse(RideParser.isHardAdPromo(walletCard.joinToString(" ")))
+        assertTrue(RideParser.isHardAdPromo("Ad Choices Icon Sponsored Hero Exchange Bike"))
     }
 }

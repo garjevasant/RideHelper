@@ -1673,18 +1673,30 @@ class MainActivity : AppCompatActivity() {
         mandatoryUpdateRequired = !AuthSession.isSuperAdmin(this) &&
             (mandatoryGlobalForcedUpdate || mandatoryUserForcedUpdate)
         val looksLikeUpdateMsg = AppUpdater.isUpdateAnnouncementText(announcement.message) || announcement.mandatoryUpdate
-        val wireInstallButton = { btn: com.google.android.material.button.MaterialButton, mandatory: Boolean ->
+        val wireInstallButton = {
+                btn: com.google.android.material.button.MaterialButton,
+                mandatory: Boolean,
+                onBeforeOpenDialog: (() -> Unit)? ->
+            val checkingLabel = getString(R.string.update_checking_btn)
+            val defaultLabel = getString(R.string.btn_download_install)
+            btn.isEnabled = true
+            btn.isClickable = true
+            if (btn.text.toString() == checkingLabel) {
+                btn.text = defaultLabel
+            }
             btn.setOnClickListener {
                 btn.isEnabled = false
-                AppUpdater.checkLatest(this) { updRes ->
+                btn.text = checkingLabel
+                AppUpdater.checkLatest(this, force = true) { updRes ->
+                    if (isFinishing || isDestroyed) return@checkLatest
                     btn.isEnabled = true
+                    btn.text = defaultLabel
                     updRes.onSuccess { info ->
-                        if (!isFinishing && !isDestroyed) {
-                            if (info.isNewer || mandatory) {
-                                AppUpdater.showUpdateDialog(this, info, mandatory = mandatory)
-                            } else {
-                                Toast.makeText(this, getString(R.string.update_latest_msg_fmt, localVer), Toast.LENGTH_SHORT).show()
-                            }
+                        if (info.isNewer || mandatory) {
+                            onBeforeOpenDialog?.invoke()
+                            AppUpdater.showUpdateDialog(this, info, mandatory = mandatory)
+                        } else {
+                            Toast.makeText(this, getString(R.string.update_latest_msg_fmt, localVer), Toast.LENGTH_SHORT).show()
                         }
                     }.onFailure { err ->
                         connectivitySession?.notifyNetworkFailure()
@@ -1698,7 +1710,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         b.announcementUpdateButton.visibility = if (needsGlobalUpdate || looksLikeUpdateMsg) View.VISIBLE else View.GONE
-        wireInstallButton(b.announcementUpdateButton, needsGlobalUpdate)
+        wireInstallButton(b.announcementUpdateButton, needsGlobalUpdate, null)
         if (needsGlobalUpdate && announcement.showAlert && !AuthSession.isSuperAdmin(this) && !AppUpdater.isMandatoryShowing()) {
             triggerMandatoryUpdateDialogNow(localizedMsg)
         }
@@ -1723,11 +1735,13 @@ class MainActivity : AppCompatActivity() {
                     R.id.announcementInstallButton
                 )
                 installButton.visibility = if (needsGlobalUpdate || looksLikeUpdateMsg) View.VISIBLE else View.GONE
-                wireInstallButton(installButton, needsGlobalUpdate)
                 val alertDialog = MaterialAlertDialogBuilder(this)
                     .setView(dialogView)
                     .setPositiveButton(getString(R.string.btn_got_it), null)
                     .create()
+                wireInstallButton(installButton, needsGlobalUpdate) {
+                    runCatching { alertDialog.dismiss() }
+                }
                 val iconPulseX = android.animation.ObjectAnimator.ofFloat(
                     alertIcon, View.SCALE_X, 1f, 1.12f, 1f
                 ).apply {
@@ -2574,6 +2588,7 @@ class MainActivity : AppCompatActivity() {
         if (::b.isInitialized) {
             connectivitySession?.start()
             if (requirePinIfNeeded()) return
+            AppUpdater.resumePendingInstallIfAllowed(this)
             if (TurboRuntime.enabled && !TurboRuntime.foregroundRunning) {
                 runCatching {
                     ContextCompat.startForegroundService(this, Intent(this, com.core.helper.BackgroundKeepService::class.java))

@@ -1,5 +1,6 @@
 package com.vasant.cab.update
 
+import android.app.ActivityOptions
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,12 +23,22 @@ class UpdateReceiver : BroadcastReceiver() {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
                 if (confirmIntent != null) {
+                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     runCatching {
-                        context.startActivity(confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            val opts = ActivityOptions.makeBasic().apply {
+                                setPendingIntentCreatorBackgroundActivityStartMode(
+                                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                                )
+                            }
+                            context.startActivity(confirmIntent, opts.toBundle())
+                        } else {
+                            context.startActivity(confirmIntent)
+                        }
                     }.onFailure { err ->
                         Toast.makeText(
                             context,
-                            "Installer could not open (${err.javaClass.simpleName})",
+                            "Installer could not open (${err.javaClass.simpleName}). Tap Install Now again.",
                             Toast.LENGTH_LONG
                         ).show()
                     }

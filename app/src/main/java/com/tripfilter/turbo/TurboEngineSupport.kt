@@ -126,6 +126,13 @@ object ButtonText {
             folded.contains("confirming") ||
             folded.contains("confirm cancel") ||
             folded.contains("cancel confirm") ||
+            folded == "view" ||
+            folded.startsWith("view ") ||
+            folded == "details" ||
+            folded.contains("see more") ||
+            folded.contains("see details") ||
+            folded.contains("show more") ||
+            folded.contains("show details") ||
             folded.contains("terms") ||
             folded.contains("policy") ||
             folded.contains("conditions")
@@ -902,6 +909,8 @@ object OutcomeText {
         "missed this order", "order missed",
         "take a photo of yourself", "confirm it's your account", "confirm it’s your account",
         "verify your identity", "verify it's you", "selfie check",
+        "battery is low", "draining fast", "connect charger", "try killing the apps",
+        "battery optimization", "power saving mode", "turn on location", "gps is off",
         "तुमची ऑर्डर चुकली", "ऑर्डर चुकली", "मिस्ड",
         "बुकिंग रद्द झाली", "बुकिंग यशस्वीरित्या रद्द", "रद्द का करायचे",
         "बुकिंग रद्द हो गई", "रद्द करने का कारण",

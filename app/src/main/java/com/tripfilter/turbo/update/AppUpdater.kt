@@ -57,6 +57,7 @@ object AppUpdater {
     @Volatile private var activeDialogMandatory: Boolean = false
     @Volatile private var downloadInFlight: Boolean = false
     @Volatile private var installInFlightUntilMs: Long = 0L
+    @Volatile private var pendingInstallFile: File? = null
     @Volatile private var cachedInfo: UpdateInfo? = null
     @Volatile private var cachedLocalVersion: String = ""
     @Volatile private var cachedAtMs: Long = 0L
@@ -129,9 +130,13 @@ object AppUpdater {
             lower.contains("latest version") ||
             lower.contains("app update") ||
             lower.contains("update app") ||
+            lower.contains("install update") ||
+            lower.contains("install now") ||
+            lower.contains("new update") ||
             lower.contains("mandatory update") ||
             lower.contains("update for the best") ||
             lower.contains("अपडेट") ||
+            lower.contains("इंस्टॉल") ||
             lower.contains("नया वर्जन") ||
             lower.contains("नवीन आवृत्ती") ||
             lower.contains("नवीन व्हर्जन")
@@ -192,15 +197,15 @@ object AppUpdater {
         }
         io.execute {
             val res = runCatching {
-                val info = runCatching { fetchLatestFromWeb(localVersion) }
-                    .getOrElse { webErr ->
-                        runCatching { fetchLatestFromApi(localVersion) }
-                            .getOrElse { apiErr ->
+                val info = runCatching { fetchLatestFromApi(localVersion) }
+                    .getOrElse { apiErr ->
+                        runCatching { fetchLatestFromWeb(localVersion) }
+                            .getOrElse { webErr ->
                                 throw IllegalStateException(
                                     com.vasant.cab.ConnectivityMonitor.friendlyNetworkError(
                                         context,
-                                        apiErr,
-                                        webErr.message
+                                        webErr,
+                                        apiErr.message
                                     )
                                 )
                             }
@@ -347,8 +352,9 @@ object AppUpdater {
                 var redirects = 0
                 while (conn.responseCode in 301..308 && redirects < 5) {
                     val next = conn.getHeaderField("Location") ?: break
+                    val resolvedUrl = URL(conn.url, next)
                     conn.disconnect()
-                    conn = (URL(next).openConnection() as HttpURLConnection).apply {
+                    conn = (resolvedUrl.openConnection() as HttpURLConnection).apply {
                         instanceFollowRedirects = true
                         connectTimeout = 12000
                         readTimeout = 20000
@@ -428,26 +434,66 @@ object AppUpdater {
         return null
     }
 
+    fun resumePendingInstallIfAllowed(activity: ComponentActivity) {
+        val file = pendingInstallFile ?: return
+        if (!file.exists()) {
+            pendingInstallFile = null
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
+            return
+        }
+        pendingInstallFile = null
+        installInFlightUntilMs = 0L
+        installApk(activity, file)
+    }
+
     fun installApk(context: Context, apkFile: File): Boolean {
         val nowMs = SystemClock.elapsedRealtime()
         if (nowMs < installInFlightUntilMs) {
             return true
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            installInFlightUntilMs = nowMs + 2500L
-            Toast.makeText(context, context.getString(R.string.update_allow_install_toast), Toast.LENGTH_LONG).show()
-            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-            return false
-        }
         val err = verifyApk(context, apkFile)
         if (err != null) {
+            pendingInstallFile = null
             Toast.makeText(context, err, Toast.LENGTH_LONG).show()
             return false
         }
-        installInFlightUntilMs = nowMs + 4000L
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            pendingInstallFile = apkFile
+            installInFlightUntilMs = nowMs + 1500L
+            Toast.makeText(context, context.getString(R.string.update_allow_install_toast), Toast.LENGTH_LONG).show()
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).apply {
+                if (context !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(intent)
+            return false
+        }
+        pendingInstallFile = null
+        installInFlightUntilMs = nowMs + 1800L
         val appCtx = context.applicationContext
+
+        // Primary path: launch the system package installer directly from foreground Activity
+        // via FileProvider ACTION_VIEW to avoid Android 12-15 / OEM BroadcastReceiver BAL blocks.
+        val directLaunched = runCatching {
+            val uri = FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", apkFile)
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(viewIntent)
+            true
+        }.getOrDefault(false)
+        if (directLaunched) {
+            return true
+        }
+
+        // Fallback path: PackageInstaller session if ACTION_VIEW fails on a device ROM.
         io.execute {
             runCatching {
                 val installer = appCtx.packageManager.packageInstaller
@@ -475,18 +521,10 @@ object AppUpdater {
                     runCatching { session.abandon() }
                     throw t
                 }
-            }.onFailure {
+            }.onFailure { err2 ->
+                installInFlightUntilMs = 0L
                 mainHandler.post {
-                    runCatching {
-                        val uri = FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", apkFile)
-                        val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "application/vnd.android.package-archive")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        appCtx.startActivity(fallbackIntent)
-                    }.onFailure { err2 ->
-                        Toast.makeText(appCtx, "Install failed: ${err2.localizedMessage}", Toast.LENGTH_LONG).show()
-                    }
+                    Toast.makeText(appCtx, "Install failed: ${err2.localizedMessage}", Toast.LENGTH_LONG).show()
                 }
             }
         }

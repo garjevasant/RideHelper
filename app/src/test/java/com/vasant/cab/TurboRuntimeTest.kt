@@ -1230,6 +1230,10 @@ class TurboRuntimeTest {
         )
         assertEquals(true, com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(generalNotice, "1.0.8"))
         assertEquals(true, com.vasant.cab.update.AppUpdater.shouldShowAnnouncement(generalNotice, "1.0.9"))
+
+        assertTrue(com.vasant.cab.update.AppUpdater.isUpdateAnnouncementText("New update v1.0.15 ready — tap Install update now"))
+        assertTrue(com.vasant.cab.update.AppUpdater.isUpdateAnnouncementText("नवीन व्हर्जन इंस्टॉल करा"))
+        assertFalse(com.vasant.cab.update.AppUpdater.isUpdateAnnouncementText("Good morning drivers, drive safely today"))
     }
 
     @Test
@@ -1700,9 +1704,17 @@ class TurboRuntimeTest {
         assertFalse(ButtonText.isDialogAck("Confirm"))
 
         assertTrue(ButtonText.isNonButtonLabel("Pune_East_MC Confirmed"))
+        assertTrue(ButtonText.isNonButtonLabel("View"))
+        assertTrue(ButtonText.isNonButtonLabel("View Details"))
+        assertFalse(ButtonText.isAccept("View", arrayOf("Accept", "Confirm")))
         assertFalse(ButtonText.isAccept("Pune_East_MC Confirmed", arrayOf("Accept", "Confirm")))
         assertTrue(ButtonText.isAccept("Confirm", arrayOf("Accept", "Confirm")))
         assertTrue(ButtonText.isAccept("ACCEPT", TurboRuntime.defaultKeywords()))
+
+        val autoPriority = RideParser.parse(listOf("ऑटो प्रायोरिटी", "₹60 + ₹10", "0.3 km", "Accept"), arrayOf("Accept"))
+        assertEquals(70.0, autoPriority.fare, 0.01)
+        assertEquals(0.3, autoPriority.pickupKm, 0.01)
+        assertFalse(RideParser.hasMultipleDistinctFares(listOf("ऑटो प्रायोरिटी", "₹60 + ₹10", "0.3 km", "Accept")))
 
         assertTrue(OutcomeText.isNonOfferScreen(listOf("बुकिंग रद्द झाली आहे", "बुकिंग यशस्वीरित्या रद्द झाली.", "ठीक आहे")))
         assertTrue(OutcomeText.isNonOfferScreen(listOf("रद्द का करायचे?", "Customer asked me to cancel", "Unable to contact the customer")))
@@ -1712,6 +1724,7 @@ class TurboRuntimeTest {
         assertTrue(OutcomeText.isLost("तुमची ऑर्डर चुकली"))
         assertTrue(OutcomeText.isLost("मिस्ड"))
         assertTrue(OutcomeText.isNonOfferScreen(listOf("Google Map", "260 meters, Emerald Isle Row House", "260 m")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("Battery is low or draining fast", "Connect charger and try killing the apps")))
 
         assertFalse(OutcomeText.isNonOfferScreen(listOf("OLA Auto · Cash", "₹40", "₹21/km", "1.8 km · 7 mins", "1.9 km · 9 mins", "ACCEPT")))
         assertFalse(OutcomeText.isNonOfferScreen(listOf("Bike", "₹85", "1.2 km", "3.4 km", "Accept")))

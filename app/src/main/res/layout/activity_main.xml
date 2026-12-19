@@ -553,15 +553,17 @@
                         android:textSize="15sp" />
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/announcementUpdateButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="42dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_clay_btn_green"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:paddingHorizontal="18dp"
-                        android:text="⬇️ Install Update"
+                        android:text="@string/btn_download_install"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
-                        android:textSize="13.5sp"
+                        android:textSize="14sp"
                         android:textStyle="bold"
                         android:visibility="gone"
                         app:backgroundTint="@null" />

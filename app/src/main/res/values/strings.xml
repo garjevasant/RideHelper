@@ -350,4 +350,35 @@
     <string name="distance_limits_helper">Empty or 0 = No limit. Rides farther than your Max Pickup or Max Drop km will not be accepted.</string>
     <string name="toast_invalid_distance">Enter a valid distance in km (0 or empty for no limit)</string>
     <string name="toast_distance_saved">Distance filters saved</string>
+    <string name="health_check_title">Settings Health Check</string>
+    <string name="health_check_sub">Check RT, Accessibility, Developer Mode, Overlay &amp; Battery 1-by-1</string>
+    <string name="health_check_btn">Run Settings Health Check</string>
+    <string name="health_check_btn_recheck">Recheck All Settings</string>
+    <string name="health_check_scanning">Checking settings 1 by 1…</string>
+    <string name="health_check_pill_ready">READY</string>
+    <string name="health_check_pill_checking">CHECKING…</string>
+    <string name="health_check_pill_all_ok">ALL OK ✓</string>
+    <string name="health_check_all_ok_banner">ALL OK (%1$d/%2$d)! Every setting &amp; permission is green and ready for fast trips.</string>
+    <string name="health_check_issues_banner">%1$d setting(s) need attention. Tap any row below to fix immediately.</string>
+    <string name="notif_pair_status_channel">Helper pairing status</string>
+    <string name="notif_pair_code_channel">Wireless pairing code</string>
+    <string name="notif_pair_code_channel_desc">Six-digit Wireless debugging pairing prompts</string>
+    <string name="notif_pair_subtext">RIDEHELPER • WIRELESS SETUP</string>
+    <string name="notif_pair_action_connect">Connect</string>
+    <string name="notif_pair_action_cancel">Cancel</string>
+    <string name="notif_pair_input_label">Enter 6-digit code</string>
+    <string name="notif_pair_code_title">Wireless pairing — Click Connect &amp; enter 6-digit code</string>
+    <string name="notif_pair_code_text">Click on \"Connect\" below, then enter the 6-digit pairing code shown on the screen.</string>
+    <string name="notif_pair_wrong_title">Pairing code rejected — try again</string>
+    <string name="notif_pair_wrong_text">That code was not accepted. Reopen Pair device with pairing code, click \"Connect\" below, and enter the new 6-digit code.</string>
+    <string name="notif_pair_error_title">Pairing needs attention — enter code</string>
+    <string name="notif_pair_error_text">Keep the Wireless debugging pairing-code screen open, click \"Connect\" below, and enter the 6 digits shown.</string>
+    <string name="notif_pair_pairing_title">Connecting to Wireless debugging…</string>
+    <string name="notif_pair_pairing_text">Code submitted. Waiting for Wireless debugging to confirm the connection.</string>
+    <string name="notif_pair_starting_title">Connected — starting RideHelper</string>
+    <string name="notif_pair_starting_text">Wireless debugging paired successfully. RideHelper is starting the Real-Touch helper.</string>
+    <string name="notif_pair_waiting_title">Wireless debugging setup</string>
+    <string name="notif_pair_waiting_text">Turn Wireless debugging on, then tap Pair device with pairing code.</string>
+    <string name="notif_pair_done_title">Connected &amp; Ready</string>
+    <string name="notif_pair_done_text">Wireless debugging connected. RideHelper is ready.</string>
 </resources>

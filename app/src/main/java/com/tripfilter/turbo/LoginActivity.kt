@@ -144,6 +144,7 @@ class LoginActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AccessibilityAlertManager.consumeBatteryPromptOpened(this)
         if (::b.isInitialized) connectivitySession?.start()
     }
 

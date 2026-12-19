@@ -237,15 +237,17 @@ object AdminAnalytics {
         .sortedByDescending { it.total }
 
     /**
-     * Combines archived all-time totals from `users` with active 7-day `bookings` when [period] is [Period.ALL],
-     * so individual-wise All-Time ride counts & income stay intact even after >7-day booking docs are deleted.
+     * Combines archived all-time totals from `users` with active `bookings` (plus any unarchived >7-day
+     * [unarchivedOldBookings] still in Firestore) when [period] is [Period.ALL], so individual-wise
+     * All-Time ride counts & income stay intact even before or after >7-day archiving runs.
      */
     fun driverTotalsWithArchived(
         users: List<RegisteredUser>,
         bookings: List<Booking>,
         period: Period,
         now: Long,
-        resolver: (String) -> String
+        resolver: (String) -> String,
+        unarchivedOldBookings: List<Booking> = emptyList()
     ): List<DriverTotal> {
         if (period != Period.ALL) return driverTotals(bookings, period, now, resolver)
         val combined = LinkedHashMap<String, Pair<Double, Int>>()
@@ -256,7 +258,10 @@ object AdminAnalytics {
                 combined[email] = u.archivedEarnings.coerceAtLeast(0.0) to u.archivedRides.coerceAtLeast(0L).toInt()
             }
         }
-        for (b in bookings) {
+        val allActive = if (unarchivedOldBookings.isEmpty()) bookings else {
+            (bookings + unarchivedOldBookings).distinctBy { it.id.ifBlank { "${it.driverEmail}|${it.app}|${it.bookedAt}|${it.fare}" } }
+        }
+        for (b in allActive) {
             val email = AuthValidator.normalizeEmail(b.driverEmail)
             if (email.isBlank()) continue
             val prev = combined[email] ?: (0.0 to 0)
@@ -268,8 +273,15 @@ object AdminAnalytics {
     }
 
     /** Per-driver All-Time totals map keyed by normalized email for the Admin Drivers tab. */
-    fun driverAllTimeMap(users: List<RegisteredUser>, bookings: List<Booking>): Map<String, DriverTotal> {
-        val recentByEmail = bookings
+    fun driverAllTimeMap(
+        users: List<RegisteredUser>,
+        bookings: List<Booking>,
+        unarchivedOldBookings: List<Booking> = emptyList()
+    ): Map<String, DriverTotal> {
+        val allActive = if (unarchivedOldBookings.isEmpty()) bookings else {
+            (bookings + unarchivedOldBookings).distinctBy { it.id.ifBlank { "${it.driverEmail}|${it.app}|${it.bookedAt}|${it.fare}" } }
+        }
+        val recentByEmail = allActive
             .filter { it.driverEmail.isNotBlank() }
             .groupBy { AuthValidator.normalizeEmail(it.driverEmail) }
         val out = LinkedHashMap<String, DriverTotal>(users.size)
@@ -290,7 +302,14 @@ object AdminAnalytics {
         .map { (app, rows) -> AppSlice(app, rows.size, rows.sumOf { fare(it) }) }
         .sortedByDescending { it.rides }
 
-    fun build(users: List<RegisteredUser>, bookings: List<Booking>, now: Long): DashboardSnapshot {
+    fun build(
+        users: List<RegisteredUser>,
+        bookings: List<Booking>,
+        now: Long,
+        orphanArchivedRides: Long = 0L,
+        orphanArchivedEarnings: Double = 0.0,
+        unarchivedOldBookings: List<Booking> = emptyList()
+    ): DashboardSnapshot {
         val states = users.groupingBy { it.state(now) }.eachCount()
         val total = users.size
         val expiring = states[UserState.EXPIRING] ?: 0
@@ -315,8 +334,15 @@ object AdminAnalytics {
             else -> 0
         }
         val resolver = nameResolver(users)
-        val allTimeRides = users.sumOf { it.archivedRides.coerceAtLeast(0L) } + bookings.size.toLong()
-        val allTimeRevenue = users.sumOf { it.archivedEarnings.coerceAtLeast(0.0) } + bookings.sumOf { fare(it) }
+        val allActive = if (unarchivedOldBookings.isEmpty()) bookings else {
+            (bookings + unarchivedOldBookings).distinctBy { it.id.ifBlank { "${it.driverEmail}|${it.app}|${it.bookedAt}|${it.fare}" } }
+        }
+        val allTimeRides = users.sumOf { it.archivedRides.coerceAtLeast(0L) } +
+            orphanArchivedRides.coerceAtLeast(0L) +
+            allActive.size.toLong()
+        val allTimeRevenue = users.sumOf { it.archivedEarnings.coerceAtLeast(0.0) } +
+            orphanArchivedEarnings.coerceAtLeast(0.0) +
+            allActive.sumOf { fare(it) }
 
         return DashboardSnapshot(
             totalDrivers = total,

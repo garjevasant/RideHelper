@@ -1790,5 +1790,80 @@ class TurboRuntimeTest {
         assertTrue(OutcomeText.isNonOfferScreen(listOf("शीट बंद करा", "सर्व्हिस बंद करायची का?", "तुम्ही सर्व्हिस का स्विच ऑफ करू इच्")))
         assertTrue(OutcomeText.isNonOfferScreen(listOf("Google नकाशा", "६० meters, गोळीबार मैदान", "६० m")))
         assertTrue(OutcomeText.isNonOfferScreen(listOf("Google Map", "350 meters, Keep right to stay")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("Close", "Take a photo of yourself to confirm it's your account")))
+    }
+
+    @Test
+    fun phonePeColonAndParenPayerNamesParseCleanly() {
+        val now = 1_766_000_000_000L
+        val ev1 = PaytmNotificationParser.parseIncomingCredit(
+            PaytmNotificationParser.PKG_PHONEPE,
+            listOf("RH - Vishal Garje (MH12SK2886):", "sent ₹30 to you."),
+            now
+        )
+        assertNotNull(ev1)
+        assertEquals(30, ev1!!.amountRs)
+        assertEquals("RH - Vishal Garje (MH12SK2886)", ev1.payerName)
+
+        val ev2 = PaytmNotificationParser.parseIncomingCredit(
+            PaytmNotificationParser.PKG_PHONEPE,
+            listOf("Sreeram Andhale:", "sent ₹100 to you."),
+            now
+        )
+        assertNotNull(ev2)
+        assertEquals(100, ev2!!.amountRs)
+        assertEquals("Sreeram Andhale", ev2.payerName)
+
+        assertEquals(
+            "Sachin Sadashiv Mundhe",
+            PaytmNotificationParser.extractPayerNameFromSummary("Money received · Sachin Sadashiv Mundhe has sent ₹30 to your bank")
+        )
+    }
+
+    @Test
+    fun allTimeAnalyticsAccumulatesLaunchToDateAcrossArchivedOrphanAndUnarchived() {
+        val now = 1_766_000_000_000L
+        val tenDaysAgo = now - java.util.concurrent.TimeUnit.DAYS.toMillis(10)
+        val users = listOf(
+            RegisteredUser(
+                email = "ram@gmail.com",
+                username = "Ram",
+                mobile = "9876543210",
+                archivedRides = 20L,
+                archivedEarnings = 5000.0
+            )
+        )
+        val bookings7d = listOf(
+            Booking(id = "r1", driverEmail = "ram@gmail.com", app = "Rapido", fare = 250.0, bookedAt = now - 60_000L),
+            Booking(id = "r2", driverEmail = "ram@gmail.com", app = "Ola", fare = 150.0, bookedAt = now - 120_000L)
+        )
+        val unarchivedOld = listOf(
+            Booking(id = "old1", driverEmail = "ram@gmail.com", app = "Ola", fare = 400.0, bookedAt = tenDaysAgo),
+            Booking(id = "old2", driverEmail = "deleted@gmail.com", app = "Rapido", fare = 100.0, bookedAt = tenDaysAgo - 60_000L)
+        )
+        val snap = AdminAnalytics.build(
+            users = users,
+            bookings = bookings7d,
+            now = now,
+            orphanArchivedRides = 5L,
+            orphanArchivedEarnings = 900.0,
+            unarchivedOldBookings = unarchivedOld
+        )
+        // 7-day metrics reflect strictly bookings7d
+        assertEquals(2, snap.weekRides)
+        assertEquals(400.0, snap.weekRevenue, 0.01)
+        // All-Time combines archived (20/5000) + orphan (5/900) + unarchived >7d (2/500) + 7d (2/400) = 29 rides / 6800
+        assertEquals(29L, snap.allTimeRides)
+        assertEquals(6800.0, snap.allTimeRevenue, 0.01)
+
+        val driverAll = AdminAnalytics.driverAllTimeMap(users, bookings7d, unarchivedOld)
+        assertEquals(23, driverAll["ram@gmail.com"]?.rides)
+        assertEquals(5800.0, driverAll["ram@gmail.com"]?.total ?: 0.0, 0.01)
+
+        val ranked = AdminAnalytics.driverTotalsWithArchived(
+            users, bookings7d, Period.ALL, now, AdminAnalytics.nameResolver(users), unarchivedOld
+        )
+        assertEquals(23, ranked.first { it.email == "ram@gmail.com" }.rides)
+        assertEquals(5800.0, ranked.first { it.email == "ram@gmail.com" }.total, 0.01)
     }
 }

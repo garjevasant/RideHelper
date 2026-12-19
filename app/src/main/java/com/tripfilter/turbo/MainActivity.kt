@@ -120,6 +120,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var referralCheckInFlight = false
     private var activeReferralDialog: android.app.Dialog? = null
     private var suppressGenericExtensionFireworksOnce = false
+    private var healthCheckGeneration = 0
     private var connectivitySession: ConnectivityMonitor.Session? = null
     private var whatsappLabelExpandedWidth = 0
     private var whatsappAnimPhase = 0 // 0=idle/wait->expand, 1=expanding, 2=holding, 3=collapsing
@@ -540,7 +541,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         b.autoDisableDeveloperOptionsSwitch.setOnCheckedChangeListener { _, checked ->
-            Helper.setAutoDisableDeveloperOptionsAfterPairing(this, checked)
+            Helper.setAutoDisableDeveloperOptionsAfterPairing(this, checked, userInitiated = true)
             if (checked && developerOptionsEnabled() && Helper.canWriteSecureSettings(this)) {
                 Helper.setDeveloperOptionsEnabled(this, false)
                 refreshHelperUi()
@@ -586,6 +587,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         b.engineCard.setOnClickListener { b.masterSwitch.isChecked = !b.masterSwitch.isChecked }
+        b.settingsHealthCheckBtn.setOnClickListener { runSettingsHealthCheck() }
 
         b.adminCreateUserButton.setOnClickListener { createUserAsSuperAdmin() }
         b.proPayButton.setOnClickListener { startUpiPayment() }
@@ -1842,7 +1844,7 @@ class MainActivity : AppCompatActivity() {
             b.bottomNav.selectedItemId = pageId
             changingPage = false
         }
-        if (pageId == R.id.nav_settings) {
+        if (pageId == R.id.nav_home || pageId == R.id.nav_settings) {
             refreshPermissionState()
             refreshHelperUi()
         }
@@ -2728,6 +2730,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        healthCheckGeneration++
+        if (::b.isInitialized) {
+            b.settingsHealthCheckBtn.isEnabled = true
+            b.settingsHealthCheckBtn.text = getString(R.string.health_check_btn)
+        }
         SkeletonPulse.clearAll()
         connectivitySession?.stop()
         accountCheckHandler.removeCallbacks(accountCheckRunnable)
@@ -2752,6 +2759,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        healthCheckGeneration++
         SkeletonPulse.clearAll()
         connectivitySession?.stop()
         accountCheckHandler.removeCallbacksAndMessages(null)
@@ -2875,6 +2883,208 @@ class MainActivity : AppCompatActivity() {
         val toggleText = if (running) getString(R.string.stop_helper) else getString(R.string.start_helper)
         if (b.helperToggleButton.text != toggleText) b.helperToggleButton.text = toggleText
         b.helperToggleButton.isEnabled = Helper.paired()
+    }
+
+    private data class SettingsHealthCheckItem(
+        val label: String,
+        val statusText: String,
+        val isOk: Boolean,
+        val isWarning: Boolean = false,
+        val onFixClick: (() -> Unit)? = null
+    )
+
+    private fun buildSettingsHealthItems(): List<SettingsHealthCheckItem> {
+        val proOk = AuthSession.hasPro(this)
+        val rtRunning = HelperTap.available()
+        val rtPaired = Helper.paired()
+        val accOk = isAccessibilityEnabled()
+        val devOn = developerOptionsEnabled()
+        val notifOk = isNotificationAccessEnabled()
+        val overlayOk = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+        val batteryOk = isIgnoringBatteryOptimizations()
+        val missingRuntime = StartupPermissions.missingRuntimePermissions(this)
+        val oemAdvice = Helper.oemSecurityAdvice(this)
+
+        return listOf(
+            SettingsHealthCheckItem(
+                label = "Active Pro Plan",
+                statusText = if (proOk) "✓ Active" else "✗ No Active Plan",
+                isOk = proOk,
+                onFixClick = { showPage(R.id.nav_home) }
+            ),
+            SettingsHealthCheckItem(
+                label = "Real-Touch Helper (RT)",
+                statusText = when {
+                    rtRunning -> "✓ RT Active (${HelperTap.injectPath().ifBlank { "ready" }})"
+                    rtPaired -> "⚠ Standby · Tap to Start"
+                    else -> "⚠ Not Paired"
+                },
+                isOk = rtRunning,
+                isWarning = !rtRunning,
+                onFixClick = {
+                    val target = if (b.helperSetupCard.visibility == View.VISIBLE) b.helperSetupCard else b.triggerEngineStatusCard
+                    b.settingsPanel.post { b.settingsPanel.smoothScrollTo(0, target.top) }
+                }
+            ),
+            SettingsHealthCheckItem(
+                label = "Accessibility Engine",
+                statusText = if (accOk) "✓ Connected" else "✗ OFF · Tap to enable",
+                isOk = accOk,
+                onFixClick = { openAccessibility() }
+            ),
+            SettingsHealthCheckItem(
+                label = "Developer Options (Ola Safe)",
+                statusText = if (!devOn) "✓ OFF / Hidden" else "✗ ON · Blocks Ola",
+                isOk = !devOn,
+                onFixClick = {
+                    if (Helper.canWriteSecureSettings(this)) {
+                        Helper.setDeveloperOptionsEnabled(this, false)
+                        refreshHelperUi()
+                        runSettingsHealthCheck()
+                    } else {
+                        openDeveloperOptions()
+                    }
+                }
+            ),
+            SettingsHealthCheckItem(
+                label = "Notification Access",
+                statusText = if (notifOk) "✓ Allowed" else "✗ Missing · Tap to allow",
+                isOk = notifOk,
+                onFixClick = { openNotificationAccess() }
+            ),
+            SettingsHealthCheckItem(
+                label = "Floating Overlay Permission",
+                statusText = if (overlayOk) "✓ Allowed" else "✗ Missing · Tap to allow",
+                isOk = overlayOk,
+                onFixClick = { openOverlay() }
+            ),
+            SettingsHealthCheckItem(
+                label = "Battery Optimization",
+                statusText = if (batteryOk) "✓ Unrestricted" else "⚠ Restricted · Tap to allow",
+                isOk = batteryOk,
+                isWarning = !batteryOk,
+                onFixClick = { openBatterySettings() }
+            ),
+            SettingsHealthCheckItem(
+                label = "Notifications & Nearby Wi-Fi",
+                statusText = if (missingRuntime.isEmpty()) "✓ Allowed" else "⚠ Missing · Tap to grant",
+                isOk = missingRuntime.isEmpty(),
+                isWarning = missingRuntime.isNotEmpty(),
+                onFixClick = { requestPermissions(missingRuntime.toTypedArray(), 40) }
+            ),
+            SettingsHealthCheckItem(
+                label = "OEM Background Security",
+                statusText = if (!oemAdvice.blocked) "✓ Ready" else "✗ ${oemAdvice.settingName.ifBlank { "Blocked" }}",
+                isOk = !oemAdvice.blocked,
+                onFixClick = {
+                    if (oemAdvice.hasToggleSetting) {
+                        openDeveloperOptions(oemAdvice.settingKey)
+                    } else {
+                        b.settingsPanel.post { b.settingsPanel.smoothScrollTo(0, b.triggerEngineStatusCard.top) }
+                    }
+                }
+            )
+        )
+    }
+
+    private fun runSettingsHealthCheck() {
+        if (!::b.isInitialized || isFinishing || isDestroyed) return
+        val gen = ++healthCheckGeneration
+        val items = buildSettingsHealthItems()
+        val total = items.size
+
+        b.settingsHealthReportContainer.visibility = View.VISIBLE
+        b.settingsHealthRowsContainer.removeAllViews()
+        b.settingsHealthSummaryBanner.visibility = View.GONE
+        b.settingsHealthCheckBtn.isEnabled = false
+        b.settingsHealthCheckBtn.text = getString(R.string.health_check_scanning)
+        b.settingsHealthPill.text = getString(R.string.health_check_pill_checking)
+        b.settingsHealthPill.setTextColor(android.graphics.Color.parseColor("#93C5FD"))
+        b.settingsHealthProgressText.text = "Checking 0 / $total…"
+        b.settingsHealthProgressText.setTextColor(android.graphics.Color.parseColor("#93C5FD"))
+
+        val dp = resources.displayMetrics.density
+        fun px(v: Int): Int = (v * dp).toInt()
+
+        items.forEachIndexed { idx, item ->
+            accountCheckHandler.postDelayed({
+                if (gen != healthCheckGeneration || isFinishing || isDestroyed || !::b.isInitialized) return@postDelayed
+
+                b.settingsHealthProgressText.text = "Checking ${idx + 1} / $total · ${item.label}…"
+                val accentHex = when {
+                    item.isOk -> "#5CF29B"
+                    item.isWarning -> "#FACC15"
+                    else -> "#FCA5A5"
+                }
+                val strokeHex = when {
+                    item.isOk -> "#445CF29B"
+                    item.isWarning -> "#55FACC15"
+                    else -> "#66EF4444"
+                }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(android.graphics.Color.parseColor("#111B36"))
+                        cornerRadius = px(11).toFloat()
+                        setStroke(px(1), android.graphics.Color.parseColor(strokeHex))
+                    }
+                    setPadding(px(12), px(9), px(12), px(9))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { if (idx > 0) topMargin = px(6) }
+                    alpha = 0f
+                    translationY = px(6).toFloat()
+                    if (!item.isOk && item.onFixClick != null) {
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { item.onFixClick.invoke() }
+                    }
+                }
+                row.addView(TextView(this).apply {
+                    text = item.label
+                    textSize = 12.5f
+                    setTextColor(android.graphics.Color.parseColor("#E2E8F0"))
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(TextView(this).apply {
+                    text = item.statusText
+                    textSize = 12f
+                    setTextColor(android.graphics.Color.parseColor(accentHex))
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(px(8), 0, 0, 0)
+                })
+                b.settingsHealthRowsContainer.addView(row)
+                row.animate().alpha(1f).translationY(0f).setDuration(160L).start()
+
+                if (idx == total - 1) {
+                    val issueCount = items.count { !it.isOk }
+                    val okCount = total - issueCount
+                    b.settingsHealthCheckBtn.isEnabled = true
+                    b.settingsHealthCheckBtn.text = getString(R.string.health_check_btn_recheck)
+                    b.settingsHealthSummaryBanner.visibility = View.VISIBLE
+                    if (issueCount == 0) {
+                        b.settingsHealthProgressText.text = "Checked $total / $total · All Green ✓"
+                        b.settingsHealthProgressText.setTextColor(android.graphics.Color.parseColor("#5CF29B"))
+                        b.settingsHealthPill.text = getString(R.string.health_check_pill_all_ok)
+                        b.settingsHealthPill.setTextColor(android.graphics.Color.parseColor("#5CF29B"))
+                        b.settingsHealthSummaryBanner.text = getString(R.string.health_check_all_ok_banner, okCount, total)
+                        b.settingsHealthSummaryBanner.setTextColor(android.graphics.Color.parseColor("#5CF29B"))
+                    } else {
+                        b.settingsHealthProgressText.text = "Checked $total / $total · $okCount OK, $issueCount Needs Fix"
+                        b.settingsHealthProgressText.setTextColor(android.graphics.Color.parseColor("#FDE047"))
+                        b.settingsHealthPill.text = "$issueCount ISSUES"
+                        b.settingsHealthPill.setTextColor(android.graphics.Color.parseColor("#FCA5A5"))
+                        b.settingsHealthSummaryBanner.text = getString(R.string.health_check_issues_banner, issueCount)
+                        b.settingsHealthSummaryBanner.setTextColor(android.graphics.Color.parseColor("#FDE047"))
+                    }
+                    b.settingsHealthSummaryBanner.alpha = 0f
+                    b.settingsHealthSummaryBanner.animate().alpha(1f).setDuration(220L).start()
+                }
+            }, (idx + 1) * 135L)
+        }
     }
 
     private fun playPairingSound() {

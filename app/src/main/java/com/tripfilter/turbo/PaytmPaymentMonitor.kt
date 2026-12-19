@@ -80,12 +80,15 @@ object PaytmNotificationParser {
     )
 
     private val PAID_YOU_PAYER_RE = Pattern.compile(
-        "^([A-Za-z0-9\\u0900-\\u097F][A-Za-z0-9\\u0900-\\u097F .&'-]{1,40}?)\\s+(?:has\\s+)?(?:paid|sent)(?:\\s+you|\\s+(?:₹|rs\\.?|inr))\\b",
+        "(?:^|·\\s*)([A-Za-z0-9\\u0900-\\u097F][A-Za-z0-9\\u0900-\\u097F .&'()-]{1,44}?)\\s*(?::\\s*(?:·\\s*)?)?(?:has\\s+)?(?:paid|sent)(?:\\s+you|\\s+(?:₹|rs\\.?|inr))\\b",
         Pattern.CASE_INSENSITIVE
     )
 
+    private val NON_PAYER_PREFIX_RE = Regex("^(?:money\\s+received|payment\\s+received|received)\\s*[·:-]*\\s*", RegexOption.IGNORE_CASE)
+
     private val GENERIC_PAYER_STOPWORDS = setOf(
-        "phonepe", "paytm", "upi", "bank", "wallet", "account", "customer", "user", "a/c", "ac"
+        "phonepe", "paytm", "upi", "bank", "wallet", "account", "customer", "user", "a/c", "ac",
+        "money received", "payment received"
     )
 
     fun isAdminSessionAuthorized(isLoggedIn: Boolean, isSuperAdmin: Boolean): Boolean =
@@ -154,6 +157,13 @@ object PaytmNotificationParser {
     private fun parseNum(raw: String?): Double? =
         raw?.replace(",", "")?.trim()?.toDoubleOrNull()
 
+    fun extractPayerNameFromSummary(summary: String): String {
+        val clean = summary.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+        if (clean.isEmpty()) return ""
+        val parts = clean.split("·").map { it.trim() }.filter { it.isNotEmpty() }
+        return extractPayerName(parts, clean)
+    }
+
     private fun extractPayerName(lines: List<String>, combined: String): String {
         for (text in lines + combined) {
             val paidYou = PAID_YOU_PAYER_RE.matcher(text)
@@ -171,7 +181,10 @@ object PaytmNotificationParser {
     }
 
     private fun sanitizePayer(raw: String?): String {
-        val clean = raw?.trim(' ', '.', '-', ':', '|', '\t')?.replace(Regex("\\s+"), " ").orEmpty()
+        val clean = raw?.replace(NON_PAYER_PREFIX_RE, "")
+            ?.trim(' ', '.', '-', ':', '|', '\t')
+            ?.replace(Regex("\\s+"), " ")
+            .orEmpty()
         if (clean.length < 2) return ""
         if (clean.lowercase(Locale.ROOT) in GENERIC_PAYER_STOPWORDS) return ""
         return clean.take(44)
@@ -243,13 +256,16 @@ object PaytmPaymentStore {
                     if (ts <= 0L) continue
                     val amountRs = o.optInt("amountRs", 0)
                     if (amountRs <= 0) continue
+                    val summaryStr = o.optString("summary")
+                    val rawPayer = o.optString("payerName")
+                    val resolvedPayer = rawPayer.ifBlank { PaytmNotificationParser.extractPayerNameFromSummary(summaryStr) }
                     list.add(
                         PaytmCreditEvent(
                             id = o.optString("id"),
                             amountRs = amountRs,
                             rawAmount = o.optDouble("rawAmount", amountRs.toDouble()),
-                            payerName = o.optString("payerName"),
-                            summary = o.optString("summary"),
+                            payerName = resolvedPayer,
+                            summary = summaryStr,
                             packageName = o.optString("packageName", PaytmNotificationParser.PKG_PHONEPE),
                             receivedAt = ts,
                             matchedRequestEmail = o.optString("matchedRequestEmail"),

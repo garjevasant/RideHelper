@@ -170,27 +170,48 @@ object AdminSoundBox {
         fireAlert(appCtx, event.amountRs, event.payerName)
     }
 
+    data class LastPlayOutcome(
+        val playedEvent: PaytmCreditEvent?,
+        val warningHint: String?
+    )
+
     /**
-     * Plays a sample Hindi/English SoundBox announcement; returns a short status hint if muted/silent.
+     * Plays the latest saved PhonePe payer name + amount using the exact incoming voice format
+     * (falls back to a sample announcement only if no PhonePe transaction is saved yet).
      */
-    fun testAnnouncement(context: Context): String? {
+    fun playLastAnnouncement(context: Context): LastPlayOutcome {
         val appCtx = context.applicationContext
         if (!isEnabled(appCtx)) {
-            return "SoundBox is OFF — turn it ON to hear voice alerts"
+            return LastPlayOutcome(null, "SoundBox is OFF — turn it ON to hear voice alerts")
         }
         val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val ringer = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
         if (ringer == AudioManager.RINGER_MODE_SILENT) {
-            return "Phone is in Silent mode — SoundBox muted"
+            return LastPlayOutcome(null, "Phone is in Silent mode — SoundBox muted")
+        }
+        val latest = PaytmPaymentStore.listRecent(appCtx).firstOrNull()
+        if (latest != null && latest.amountRs > 0) {
+            fireAlert(appCtx, latest.amountRs, latest.payerName)
+            val hint = if (ringer == AudioManager.RINGER_MODE_VIBRATE) {
+                "Phone is in Vibrate mode — vibrated without audio"
+            } else null
+            return LastPlayOutcome(latest, hint)
         }
         val lang = resolveLanguage(appCtx)
         val sampleName = if (lang == MODE_HI) "राहुल शर्मा" else "Rahul Sharma"
         fireAlert(appCtx, 299, sampleName)
-        if (ringer == AudioManager.RINGER_MODE_VIBRATE) {
-            return "Phone is in Vibrate mode — vibrated without audio"
+        val hint = if (ringer == AudioManager.RINGER_MODE_VIBRATE) {
+            "Phone is in Vibrate mode — vibrated without audio"
+        } else {
+            "No PhonePe txn saved yet — played sample"
         }
-        return null
+        return LastPlayOutcome(null, hint)
     }
+
+    /**
+     * Plays a sample Hindi/English SoundBox announcement; returns a short status hint if muted/silent.
+     */
+    fun testAnnouncement(context: Context): String? = playLastAnnouncement(context).warningHint
 
     private fun fireAlert(appCtx: Context, amountRs: Int, payerName: String) {
         val enabled = isEnabled(appCtx)

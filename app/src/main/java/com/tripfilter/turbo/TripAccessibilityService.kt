@@ -170,6 +170,7 @@ open class TripAccessibilityService : AccessibilityService() {
     @Volatile private var olaSeenNs = 0L
     @Volatile private var lastDeclineKey = ""
     @Volatile private var lastDeclineAt = 0L
+    @Volatile private var lastAutoHideDevAtMs = 0L
     private val gestureBusy = AtomicBoolean(false)
     @Volatile private var gestureAtMs = 0L
     private var watchTick = 0
@@ -674,12 +675,21 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         if (fastCardHandled) return false
 
+        val fallbackScanCap = if (app == "Ola" || app == "Rapido") 160 else 320
         for (root in roots) {
-            val scan = scanRoot(root, skipRapidoLeftTabs = (app == "Rapido"))
+            val scan = scanRoot(root, maxNodes = fallbackScanCap, skipRapidoLeftTabs = (app == "Rapido"))
             if (scan.texts.isEmpty()) continue
 
             if (app == "Ola" && isOlaDevOptionsDialog(scan.texts)) {
                 devDialogSeen = true
+                val nowDevMs = SystemClock.uptimeMillis()
+                if (nowDevMs - lastAutoHideDevAtMs >= 10_000L &&
+                    Helper.autoDisableDeveloperOptionsAfterPairing() &&
+                    (HelperTap.available() || Helper.canWriteSecureSettings(this))
+                ) {
+                    lastAutoHideDevAtMs = nowDevMs
+                    Helper.autoHideDeveloperOptionsNow(this)
+                }
                 // Skip only this dialog window so offer windows on top still process.
                 continue
             }
@@ -1270,7 +1280,10 @@ open class TripAccessibilityService : AccessibilityService() {
 
     private fun rankedButtons(candidates: List<AccessibilityNodeInfo>, allowDisabled: Boolean = false): List<AccessibilityNodeInfo> {
         if (candidates.isEmpty()) return emptyList()
-        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels.coerceAtLeast(1)
+        val screenH = dm.heightPixels.coerceAtLeast(1)
+        val minBtnW = (dm.density * 48).toInt().coerceAtLeast(80)
         val minTopY = (screenH * 0.25f).toInt()
         val minLowerY = (screenH * 0.45f).toInt()
         val ranked = ArrayList<Pair<Int, AccessibilityNodeInfo>>()
@@ -1284,13 +1297,22 @@ open class TripAccessibilityService : AccessibilityService() {
                 continue
             }
             node.getBoundsInScreen(rect)
-            if (!rect.isEmpty && rect.centerY() < minTopY) continue
+            if (!rect.isEmpty) {
+                if (rect.centerY() < minTopY) continue
+                // Skip off-edge/peeking carousel fragments or tiny icons (e.g. x >= screenW - 40)
+                if (rect.width() < minBtnW || rect.centerX() <= 40 || rect.centerX() >= screenW - 40 ||
+                    rect.right <= 80 || rect.left >= screenW - 80
+                ) {
+                    continue
+                }
+            }
             val key = "${node.viewIdResourceName}|$label|${rect.left},${rect.top},${rect.right},${rect.bottom}"
             if (!seen.add(key)) continue
             var score = 0
             if (clickableAncestor(node) != null) score += 100
             if (label.length <= 28) score += 50
             if (!rect.isEmpty && rect.centerY() >= minLowerY) score += 80
+            if (!rect.isEmpty && rect.width() >= (screenW * 0.25f).toInt() && rect.left >= 0 && rect.right <= screenW) score += 60
             ranked.add(score to node)
         }
         return ranked.sortedByDescending { it.first }.map { it.second }
@@ -1394,7 +1416,8 @@ open class TripAccessibilityService : AccessibilityService() {
         }
 
         val dispatchStartedNs = System.nanoTime()
-        val useZeroHold = app != "Rapido" && HelperTap.available()
+        // Use a real timed press (T x y holdMs) instead of 0ms H tap so Ola/overlay views never drop the touch.
+        val useZeroHold = false
         val sent = performClickOrTouch(node, app, tapIdx = 0, zeroHold = useZeroHold, skipRefresh = alreadyVerified)
         val dispatchMs = (System.nanoTime() - dispatchStartedNs) / 1_000_000L
         val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
@@ -1749,8 +1772,10 @@ open class TripAccessibilityService : AccessibilityService() {
         var backupIdx = 0
         val tmpRect = Rect()
         val lastBoundsRect = Rect()
-        var tapX = 0
-        var tapY = 0
+        runCatching { initialNode.getBoundsInScreen(tmpRect) }
+        var tapX = if (!tmpRect.isEmpty && tmpRect.left >= 0 && tmpRect.top >= 0) tmpRect.centerX() else 0
+        var tapY = if (tapX > 0) safeY(tmpRect, tapX) else 0
+        if (tapX > 0 && tapY > 0) lastBoundsRect.set(tmpRect)
 
         try {
             while (armId == olaArmKey && TurboRuntime.enabled && !TurboRuntime.pause &&
@@ -1791,7 +1816,8 @@ open class TripAccessibilityService : AccessibilityService() {
                         continue
                     }
                 }
-                if (++staleNonLive > 3 || olaAccepting(pkg)) return
+                val minStaleExit = if (rapidOnly && backupIdx < 2) 10 else 3
+                if (++staleNonLive > minStaleExit || olaAccepting(pkg)) return
                 LockSupport.parkNanos(5_000_000L)
                 continue
             }
@@ -3200,6 +3226,8 @@ open class TripAccessibilityService : AccessibilityService() {
             if (fareTexts.any { RideParser.parse(listOf(it), acceptWords).fare in 10.0..4999.99 }) {
                 return true
             }
+            // Avoid a duplicate "₹" IPC tree search inside fastExtractFare when ₹ nodes were already scanned.
+            return false
         }
         return fastExtractFare(root) >= 10.0
     }

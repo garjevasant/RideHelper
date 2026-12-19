@@ -93,6 +93,8 @@ class SuperAdminActivity : AppCompatActivity() {
     // ── Data ────────────────────────────────────────────────
     private var users: List<RegisteredUser> = emptyList()
     private var bookings: List<Booking> = emptyList()
+    private var unarchivedOldBookings: List<Booking> = emptyList()
+    private var globalArchiveTotals = FirebaseUserRepo.GlobalArchiveTotals()
     private var bookingsError: String? = null
     private var snapshot: DashboardSnapshot? = null
     private var usersLoadedAt = 0L
@@ -800,14 +802,21 @@ class SuperAdminActivity : AppCompatActivity() {
             updateAdminSkeletons()
             endLoad()
         }) { token ->
-            val cutoff7d = AdminTime.retentionCutoff7d(System.currentTimeMillis())
+            val nowMs = System.currentTimeMillis()
+            val cutoff7d = AdminTime.retentionCutoff7d(nowMs)
             val result = FirebaseUserRepo.listBookings(token, AuthSession.email(this), sinceMs = cutoff7d)
+            val oldRes = FirebaseUserRepo.listBookingsBefore(token, AuthSession.email(this), beforeMs = cutoff7d)
+            val archiveTotals = FirebaseUserRepo.fetchGlobalArchiveTotals(token)
             runUi {
                 bookingsLoading = false
                 endLoad()
                 result.onSuccess { list ->
                     val minTs = AdminTime.retentionCutoff7d(System.currentTimeMillis())
                     bookings = cleanBookings(list).filter { it.bookedAt >= minTs }
+                    unarchivedOldBookings = oldRes.getOrNull()
+                        ?.let { cleanBookings(it).filter { b -> b.bookedAt in 1L until minTs } }
+                        .orEmpty()
+                    globalArchiveTotals = archiveTotals
                     bookingsError = null
                     bookingsLoadedAt = System.currentTimeMillis()
                     if (userTriggered) {
@@ -815,8 +824,12 @@ class SuperAdminActivity : AppCompatActivity() {
                         val todayCount = bookings.count { it.bookedAt > 0L && AdminTime.dayStart(it.bookedAt) == today }
                         toast("Refreshed (Last 7 days): $todayCount today · ${bookings.size} bookings")
                     }
+                    if (unarchivedOldBookings.isNotEmpty()) {
+                        maybeAutoArchiveOldBookings(force = true)
+                    }
                 }.onFailure { err ->
                     bookings = emptyList()
+                    unarchivedOldBookings = emptyList()
                     val friendly = ConnectivityMonitor.friendlyNetworkError(this, err)
                     bookingsError = friendly
                     connectivitySession?.notifyNetworkFailure()
@@ -827,13 +840,17 @@ class SuperAdminActivity : AppCompatActivity() {
         }
     }
 
-    private fun maybeAutoArchiveOldBookings() {
+    private fun maybeAutoArchiveOldBookings(force: Boolean = false) {
         if (archivingOldBookings || users.isEmpty()) return
         val prefs = getSharedPreferences("adm_retention", MODE_PRIVATE)
         val bootstrapped = prefs.getBoolean("archive_7d_v1_bootstrapped", false)
         val lastRunAt = prefs.getLong("last_archive_at", 0L)
+        val lastArchiveDay = prefs.getLong("last_archive_day", 0L)
         val now = System.currentTimeMillis()
-        if (bootstrapped && now - lastRunAt < TimeUnit.HOURS.toMillis(12)) return
+        val todayDay = AdminTime.dayStart(now)
+        val dueToday = lastArchiveDay != todayDay
+        val stale6h = now - lastRunAt >= TimeUnit.HOURS.toMillis(6)
+        if (!force && bootstrapped && !dueToday && !stale6h && unarchivedOldBookings.isEmpty()) return
         runArchiveOldBookings(manual = false)
     }
 
@@ -872,9 +889,11 @@ class SuperAdminActivity : AppCompatActivity() {
                 archivingOldBookings = false
                 if (manual) endLoad()
                 if (res.error == null) {
+                    val nowDone = System.currentTimeMillis()
                     getSharedPreferences("adm_retention", MODE_PRIVATE).edit()
                         .putBoolean("archive_7d_v1_bootstrapped", true)
-                        .putLong("last_archive_at", System.currentTimeMillis())
+                        .putLong("last_archive_at", nowDone)
+                        .putLong("last_archive_day", AdminTime.dayStart(nowDone))
                         .apply()
                     if (res.deletedDocs > 0) {
                         toast(
@@ -907,7 +926,14 @@ class SuperAdminActivity : AppCompatActivity() {
     // ════════════════════════════════════════════════════════
     private fun renderDashboard() {
         val now = System.currentTimeMillis()
-        val s = AdminAnalytics.build(users, bookings, now)
+        val s = AdminAnalytics.build(
+            users = users,
+            bookings = bookings,
+            now = now,
+            orphanArchivedRides = globalArchiveTotals.unattributedRides,
+            orphanArchivedEarnings = globalArchiveTotals.unattributedEarnings,
+            unarchivedOldBookings = unarchivedOldBookings
+        )
         snapshot = s
 
         // Hero
@@ -1104,7 +1130,7 @@ class SuperAdminActivity : AppCompatActivity() {
                 user.mobile.contains(query, true) || user.vehicleNo.contains(query, true) ||
                 (digits.isNotBlank() && user.mobile.filter(Char::isDigit).contains(digits)))
         }
-        val allTimeStats = AdminAnalytics.driverAllTimeMap(users, bookings)
+        val allTimeStats = AdminAnalytics.driverAllTimeMap(users, bookings, unarchivedOldBookings)
         val sorted = when (userSort) {
             UserSort.NEWEST -> filtered.sortedByDescending { it.registeredAt }
             UserSort.NAME -> filtered.sortedBy { it.username.lowercase() }
@@ -2137,8 +2163,15 @@ class SuperAdminActivity : AppCompatActivity() {
         val (today, todayRides) = AdminAnalytics.sum(bookings, Period.TODAY, now)
         val (yesterday, yesterdayRides) = AdminAnalytics.sum(bookings, Period.YESTERDAY, now)
         val (week, weekRides) = AdminAnalytics.sum(bookings, Period.WEEK, now)
-        val allTimeRevenue = users.sumOf { it.archivedEarnings.coerceAtLeast(0.0) } + bookings.sumOf { AdminAnalytics.fare(it) }
-        val allTimeRides = (users.sumOf { it.archivedRides.coerceAtLeast(0L) } + bookings.size).toInt()
+        val allActive = if (unarchivedOldBookings.isEmpty()) bookings else {
+            (bookings + unarchivedOldBookings).distinctBy { it.id.ifBlank { "${it.driverEmail}|${it.app}|${it.bookedAt}|${it.fare}" } }
+        }
+        val allTimeRevenue = users.sumOf { it.archivedEarnings.coerceAtLeast(0.0) } +
+            globalArchiveTotals.unattributedEarnings.coerceAtLeast(0.0) +
+            allActive.sumOf { AdminAnalytics.fare(it) }
+        val allTimeRides = (users.sumOf { it.archivedRides.coerceAtLeast(0L) } +
+            globalArchiveTotals.unattributedRides.coerceAtLeast(0L) +
+            allActive.size.toLong()).toInt()
         b.adminRevToday.text = AdminFormat.money(today)
         b.adminRevTodaySub.text = AdminFormat.plural(todayRides, "ride")
         b.adminRevYesterday.text = AdminFormat.money(yesterday)
@@ -2149,7 +2182,7 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminRevMonthSub.text = AdminFormat.plural(allTimeRides, "total ride")
 
         // Ranking for the chosen period: Game-style Top 1-3 Podium + #4..50 rows
-        val totals = AdminAnalytics.driverTotalsWithArchived(users, bookings, revenuePeriod, now, resolver)
+        val totals = AdminAnalytics.driverTotalsWithArchived(users, bookings, revenuePeriod, now, resolver, unarchivedOldBookings)
         val best = totals.firstOrNull()?.total?.coerceAtLeast(1.0) ?: 1.0
         fun initialsOf(name: String): String {
             val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -2205,8 +2238,8 @@ class SuperAdminActivity : AppCompatActivity() {
                 photoUrl = photoUrl, showAvatar = true
             )
         })
-        val periodTotal = totals.sumOf { it.total }
-        val periodRides = totals.sumOf { it.rides }
+        val periodTotal = if (revenuePeriod == Period.ALL) allTimeRevenue else totals.sumOf { it.total }
+        val periodRides = if (revenuePeriod == Period.ALL) allTimeRides else totals.sumOf { it.rides }
         b.adminRevenueRankSummary.text = "${revenuePeriod.label}: ${AdminFormat.money(periodTotal)} · " +
             "${AdminFormat.plural(periodRides, "ride")} · ${AdminFormat.plural(totals.size, "driver")}"
         b.adminDriverRevenueList.visibility = if (remaining.isEmpty()) View.GONE else View.VISIBLE
@@ -2219,10 +2252,13 @@ class SuperAdminActivity : AppCompatActivity() {
 
     private fun renderArchive(now: Long) {
         val todayStart = AdminTime.dayStart(now)
-        val pastDays = bookings.filter { it.bookedAt > 0L && AdminTime.dayStart(it.bookedAt) < todayStart }
+        val combined = if (unarchivedOldBookings.isEmpty()) bookings else {
+            (bookings + unarchivedOldBookings).distinctBy { it.id.ifBlank { "${it.driverEmail}|${it.app}|${it.bookedAt}|${it.fare}" } }
+        }
+        val pastDays = combined.filter { it.bookedAt > 0L && AdminTime.dayStart(it.bookedAt) < todayStart }
             .groupBy { AdminTime.dayStart(it.bookedAt) }
             .entries.sortedByDescending { it.key }
-            .take(6)
+            .take(14)
         val topDay = pastDays.maxOfOrNull { (_, rows) -> rows.sumOf { AdminAnalytics.fare(it) } }?.coerceAtLeast(1.0) ?: 1.0
 
         b.adminRevenueArchiveList.fillRows(pastDays.map { (day, rows) ->
@@ -2964,8 +3000,17 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminSoundBoxTestBtn.setOnClickListener {
             animatePress(it)
             pulseSoundBoxBadge()
-            val hint = AdminSoundBox.testAnnouncement(this)
-            toast(hint ?: "🔊 Testing SoundBox (${if (resolvedLang == AdminSoundBox.MODE_HI) "हिंदी" else "English"})")
+            val outcome = AdminSoundBox.playLastAnnouncement(this)
+            val played = outcome.playedEvent
+            val msg = when {
+                outcome.warningHint != null -> outcome.warningHint
+                played != null -> {
+                    val who = played.payerName.ifBlank { "PhonePe Customer" }
+                    "🔊 Last Play: $who · ₹${played.amountRs}"
+                }
+                else -> "🔊 Playing SoundBox (${if (resolvedLang == AdminSoundBox.MODE_HI) "हिंदी" else "English"})"
+            }
+            toast(msg)
         }
 
         // Badge + Header Status
@@ -3056,8 +3101,26 @@ class SuperAdminActivity : AppCompatActivity() {
             }
         }
 
+        // Totals strip (Today + All Stored Txns)
+        val todayStartMs = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val todayTxns = credits.filter { it.receivedAt >= todayStartMs }
+        val todayTotalRs = todayTxns.sumOf { it.amountRs }
+        val allTotalRs = credits.sumOf { it.amountRs }
+        val recentSumRs = recentTen.sumOf { it.amountRs }
+        b.adminSoundBoxTodayTotal.text = "Today: ₹$todayTotalRs (${todayTxns.size})"
+        b.adminSoundBoxAllTotal.text = "Total: ₹$allTotalRs (${credits.size})"
+
         // Collapsible Last 10 Transactions section (minimized by default)
-        b.adminSoundBoxTxnTitle.text = "Last 10 PhonePe Txns (${recentTen.size})"
+        b.adminSoundBoxTxnTitle.text = if (recentTen.isNotEmpty()) {
+            "Last 10 PhonePe Txns (${recentTen.size}) · ₹$recentSumRs"
+        } else {
+            "Last 10 PhonePe Txns (0)"
+        }
         b.adminSoundBoxTxnToggle.text = if (soundBoxTxnsExpanded) "Minimize ▴" else "Maximize ▾"
         b.adminSoundBoxTxnHeader.setOnClickListener {
             soundBoxTxnsExpanded = !soundBoxTxnsExpanded

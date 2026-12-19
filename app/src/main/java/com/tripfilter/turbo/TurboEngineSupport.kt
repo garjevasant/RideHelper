@@ -900,6 +900,8 @@ object OutcomeText {
         "confirming order", "ऑर्डरची पुष्टी करत आहे",
         "शीट बंद करा", "सर्व्हिस बंद करायची", "स्विच ऑफ करू",
         "missed this order", "order missed",
+        "take a photo of yourself", "confirm it's your account", "confirm it’s your account",
+        "verify your identity", "verify it's you", "selfie check",
         "तुमची ऑर्डर चुकली", "ऑर्डर चुकली", "मिस्ड",
         "बुकिंग रद्द झाली", "बुकिंग यशस्वीरित्या रद्द", "रद्द का करायचे",
         "बुकिंग रद्द हो गई", "रद्द करने का कारण",

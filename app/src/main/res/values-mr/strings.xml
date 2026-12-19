@@ -349,4 +349,35 @@
     <string name="distance_limits_helper">रिकामा किंवा 0 = मर्यादा नाही. सेट केलेल्या किमीपेक्षा जास्त अंतराची पिकअप किंवा ड्रॉप राइड स्वीकारली जाणार नाही.</string>
     <string name="toast_invalid_distance">किमीमध्ये योग्य अंतर टाका (मर्यादा नसल्यास 0 किंवा रिकामा ठेवा)</string>
     <string name="toast_distance_saved">अंतर फिल्टर सेव्ह झाले</string>
+    <string name="health_check_title">सेटिंग्ज हेल्थ चेक</string>
+    <string name="health_check_sub">RT, Accessibility, Developer Mode, Overlay आणि Battery एक-एक करून तपासा</string>
+    <string name="health_check_btn">सेटिंग्ज हेल्थ तपासा</string>
+    <string name="health_check_btn_recheck">सर्व सेटिंग्ज पुन्हा तपासा</string>
+    <string name="health_check_scanning">सेटिंग्ज एक-एक करून तपासत आहे…</string>
+    <string name="health_check_pill_ready">तयार</string>
+    <string name="health_check_pill_checking">तपासणी सुरू…</string>
+    <string name="health_check_pill_all_ok">ALL OK ✓</string>
+    <string name="health_check_all_ok_banner">ALL OK (%1$d/%2$d)! सर्व सेटिंग्ज हिरव्या व 100%% योग्य आहेत — वेगवान बुकिंगसाठी तयार.</string>
+    <string name="health_check_issues_banner">%1$d सेटिंग्ज दुरुस्त करणे आवश्यक आहे. दुरुस्त करण्यासाठी खालील ओळीवर टॅप करा.</string>
+    <string name="notif_pair_status_channel">हेल्पर पेअरिंग स्टेटस</string>
+    <string name="notif_pair_code_channel">वायरलेस पेअरिंग कोड</string>
+    <string name="notif_pair_code_channel_desc">6 अंकी वायरलेस डीबगिंग पेअरिंग सूचना</string>
+    <string name="notif_pair_subtext">RIDEHELPER • वायरलेस सेटअप</string>
+    <string name="notif_pair_action_connect">कनेक्ट करा</string>
+    <string name="notif_pair_action_cancel">रद्द करा</string>
+    <string name="notif_pair_input_label">6 अंकी कोड टाका</string>
+    <string name="notif_pair_code_title">वायरलेस पेअरिंग — \'कनेक्ट करा\' दाबा व 6 अंकी कोड टाका</string>
+    <string name="notif_pair_code_text">खालील \"कनेक्ट करा\" वर क्लिक करा, नंतर स्क्रीनवर दिसणारा 6 अंकी पेअरिंग कोड टाका.</string>
+    <string name="notif_pair_wrong_title">कोड नाकारला — पुन्हा प्रयत्न करा</string>
+    <string name="notif_pair_wrong_text">हा कोड स्वीकारला गेला नाही. \'Pair device with pairing code\' पुन्हा उघडा, खाली \"कनेक्ट करा\" दाबा आणि नवीन 6 अंकी कोड टाका.</string>
+    <string name="notif_pair_error_title">पेअरिंगसाठी कोड आवश्यक आहे</string>
+    <string name="notif_pair_error_text">वायरलेस डीबगिंग पेअरिंग कोड स्क्रीन उघडी ठेवा, खाली \"कनेक्ट करा\" दाबा आणि 6 अंकी कोड टाका.</string>
+    <string name="notif_pair_pairing_title">वायरलेस डीबगिंगशी कनेक्ट होत आहे…</string>
+    <string name="notif_pair_pairing_text">कोड पाठवला आहे. वायरलेस डीबगिंग कनेक्शन कन्फर्म होण्याची वाट पाहत आहे.</string>
+    <string name="notif_pair_starting_title">कनेक्टेड — RideHelper सुरू होत आहे</string>
+    <string name="notif_pair_starting_text">वायरलेस डीबगिंग यशस्वीरित्या जोडले. RideHelper रिअल-टच हेल्पर सुरू करत आहे.</string>
+    <string name="notif_pair_waiting_title">वायरलेस डीबगिंग सेटअप</string>
+    <string name="notif_pair_waiting_text">Wireless debugging ऑन करा, नंतर Pair device with pairing code वर टॅप करा.</string>
+    <string name="notif_pair_done_title">कनेक्टेड आणि तयार</string>
+    <string name="notif_pair_done_text">वायरलेस डीबगिंग कनेक्ट झाले. RideHelper तयार आहे.</string>
 </resources>

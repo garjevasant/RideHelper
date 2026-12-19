@@ -412,6 +412,10 @@ object FirebaseUserRepo {
         val tripKm: Double = -1.0,
         val speedMs: Long = 0L
     )
+    data class GlobalArchiveTotals(
+        val unattributedRides: Long = 0L,
+        val unattributedEarnings: Double = 0.0
+    )
     data class ArchiveCleanupResult(
         val deletedDocs: Int = 0,
         val archivedRides: Int = 0,
@@ -592,6 +596,11 @@ object FirebaseUserRepo {
     fun deleteUser(idToken: String, actingEmail: String, targetEmail: String): String? {
         if (!AuthValidator.isSuperAdmin(actingEmail)) return "Only superadmin can delete users."
         if (AuthValidator.normalizeEmail(targetEmail) == AuthValidator.SUPERADMIN_EMAIL) return "Superadmin account cannot be deleted here."
+        // Preserve deleted driver's archived all-time totals in global archive before deleting user doc
+        val existing = fetchUser(idToken, targetEmail).user
+        if (existing != null && (existing.archivedRides > 0L || existing.archivedEarnings > 0.0)) {
+            rollOverOrphanArchive(idToken, existing.archivedRides, existing.archivedEarnings)
+        }
         val id = AuthValidator.docIdForEmail(targetEmail)
         val conn = (URL("$BASE_URL/$id").openConnection() as HttpURLConnection).apply {
             requestMethod = "DELETE"; connectTimeout = 10_000; readTimeout = 10_000
@@ -1084,17 +1093,95 @@ object FirebaseUserRepo {
         }
     }
 
-    /** Fetches only bookings from [sinceMs] onward via a single-field bookedAt query to minimize Firestore reads. */
+    /** Fetches global archived totals (unattributed/deleted drivers) stored on config/announcement. */
+    fun fetchGlobalArchiveTotals(idToken: String): GlobalArchiveTotals {
+        val conn = (URL(ANNOUNCEMENT_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 8_000; readTimeout = 8_000
+            setRequestProperty("Authorization", "Bearer $idToken")
+        }
+        return try {
+            val code = conn.responseCode
+            val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
+            if (code !in 200..299) {
+                GlobalArchiveTotals()
+            } else {
+                val f = JSONObject(body).optJSONObject("fields") ?: JSONObject()
+                val rides = f.optJSONObject("archivedOrphanRides")?.let { obj ->
+                    obj.optString("integerValue").toLongOrNull()
+                        ?: obj.optString("doubleValue").toDoubleOrNull()?.toLong()
+                } ?: 0L
+                val earnings = f.optJSONObject("archivedOrphanEarnings")?.let { obj ->
+                    obj.optString("doubleValue").toDoubleOrNull()
+                        ?: obj.optString("integerValue").toDoubleOrNull()
+                } ?: 0.0
+                GlobalArchiveTotals(
+                    unattributedRides = rides.coerceAtLeast(0L),
+                    unattributedEarnings = earnings.coerceAtLeast(0.0)
+                )
+            }
+        } catch (_: Throwable) {
+            GlobalArchiveTotals()
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun rollOverOrphanArchive(idToken: String, ridesCount: Long, fareSum: Double): String? {
+        if (ridesCount <= 0L && fareSum <= 0.0) return null
+        val dbRoot = "projects/$PROJECT_ID/databases/(default)/documents"
+        val commitUrl = "https://firestore.googleapis.com/v1/$dbRoot:commit"
+        val transforms = org.json.JSONArray()
+        if (ridesCount > 0L) {
+            transforms.put(
+                JSONObject()
+                    .put("fieldPath", "archivedOrphanRides")
+                    .put("increment", JSONObject().put("integerValue", ridesCount.toString()))
+            )
+        }
+        if (fareSum > 0.0) {
+            transforms.put(
+                JSONObject()
+                    .put("fieldPath", "archivedOrphanEarnings")
+                    .put("increment", JSONObject().put("doubleValue", fareSum))
+            )
+        }
+        val writes = org.json.JSONArray().put(
+            JSONObject().put(
+                "transform",
+                JSONObject()
+                    .put("document", "$dbRoot/config/announcement")
+                    .put("fieldTransforms", transforms)
+            )
+        )
+        val payload = JSONObject().put("writes", writes).toString()
+        val conn = (URL(commitUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true; connectTimeout = 10_000; readTimeout = 10_000
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        return try {
+            conn.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
+            val code = conn.responseCode
+            val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
+            if (code in 200..299) null else parseFirestoreError(code, body)
+        } catch (t: Throwable) {
+            readableNetworkFailure(t)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Fetches all bookings from [sinceMs] onward with automatic cursor pagination (never truncates at 1000). */
     fun listBookings(idToken: String, actingEmail: String, sinceMs: Long = 0L): Result<List<BookingSummary>> {
         if (!AuthValidator.isSuperAdmin(actingEmail)) return Result.failure(IllegalAccessException("Only superadmin can view bookings."))
         if (sinceMs > 0L) {
-            return runBookingsQuery(idToken, op = "GREATER_THAN_OR_EQUAL", valueMs = sinceMs, ascending = false, limit = 1000)
+            return runBookingsQueryPaginated(idToken, minInclusiveMs = sinceMs, maxExclusiveMs = Long.MAX_VALUE)
                 .map { list -> mergeBookingSpeedMeta(list.sortedByDescending { it.bookedAt }) }
         }
         val all = mutableListOf<BookingSummary>()
         var pageToken = ""
         return try {
-            for (page in 0 until 5) {
+            for (page in 0 until 25) {
                 val urlStr = if (pageToken.isBlank()) {
                     "$BOOKINGS_URL?pageSize=300&orderBy=bookedAt%20desc"
                 } else {
@@ -1257,6 +1344,149 @@ object FirebaseUserRepo {
         }
     }
 
+    /**
+     * Fetches unarchived bookings strictly older than [beforeMs] (paginated).
+     * When everything older than 7 days has already been archived, the first query returns 0 docs (<=1 read).
+     */
+    fun listBookingsBefore(idToken: String, actingEmail: String, beforeMs: Long): Result<List<BookingSummary>> {
+        if (!AuthValidator.isSuperAdmin(actingEmail)) return Result.failure(IllegalAccessException("Only superadmin can view bookings."))
+        return runBookingsQueryPaginated(idToken, minInclusiveMs = 1L, maxExclusiveMs = beforeMs)
+            .map { list -> list.sortedByDescending { it.bookedAt } }
+    }
+
+    private fun runBookingsQueryPaginated(
+        idToken: String,
+        minInclusiveMs: Long,
+        maxExclusiveMs: Long
+    ): Result<List<BookingSummary>> {
+        val pageSize = 500
+        val out = ArrayList<BookingSummary>()
+        val seenIds = HashSet<String>()
+        var upperBoundExclusive = maxExclusiveMs
+        for (page in 0 until 25) {
+            val batchRes = runBookingsQueryRange(
+                idToken = idToken,
+                minInclusiveMs = minInclusiveMs,
+                maxExclusiveMs = upperBoundExclusive,
+                ascending = false,
+                limit = pageSize
+            )
+            val batch = batchRes.getOrElse { return Result.failure(it) }
+            if (batch.isEmpty()) break
+            var addedOnPage = 0
+            var minBookedAtOnPage = Long.MAX_VALUE
+            for (b in batch) {
+                if (b.bookedAt > 0L && b.bookedAt < minBookedAtOnPage) {
+                    minBookedAtOnPage = b.bookedAt
+                }
+                if (seenIds.add(b.id)) {
+                    out.add(b)
+                    addedOnPage++
+                }
+            }
+            if (batch.size < pageSize || addedOnPage == 0 || minBookedAtOnPage == Long.MAX_VALUE || minBookedAtOnPage <= minInclusiveMs) {
+                break
+            }
+            // Include exact boundary timestamp via seenIds dedup so millisecond ties are never skipped.
+            upperBoundExclusive = minBookedAtOnPage + 1L
+        }
+        return Result.success(out)
+    }
+
+    private fun runBookingsQueryRange(
+        idToken: String,
+        minInclusiveMs: Long,
+        maxExclusiveMs: Long,
+        ascending: Boolean,
+        limit: Int
+    ): Result<List<BookingSummary>> {
+        val filters = org.json.JSONArray()
+        if (minInclusiveMs > 0L) {
+            filters.put(
+                JSONObject().put(
+                    "fieldFilter",
+                    JSONObject()
+                        .put("field", JSONObject().put("fieldPath", "bookedAt"))
+                        .put("op", "GREATER_THAN_OR_EQUAL")
+                        .put("value", JSONObject().put("integerValue", minInclusiveMs.toString()))
+                )
+            )
+        }
+        if (maxExclusiveMs < Long.MAX_VALUE) {
+            filters.put(
+                JSONObject().put(
+                    "fieldFilter",
+                    JSONObject()
+                        .put("field", JSONObject().put("fieldPath", "bookedAt"))
+                        .put("op", "LESS_THAN")
+                        .put("value", JSONObject().put("integerValue", maxExclusiveMs.toString()))
+                )
+            )
+        }
+        val whereClause = when {
+            filters.length() == 1 -> filters.getJSONObject(0)
+            filters.length() >= 2 -> JSONObject().put(
+                "compositeFilter",
+                JSONObject()
+                    .put("op", "AND")
+                    .put("filters", filters)
+            )
+            else -> null
+        }
+        val queryUrl = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents:runQuery"
+        val structured = JSONObject()
+            .put("from", org.json.JSONArray().put(JSONObject().put("collectionId", "bookings")))
+            .put(
+                "orderBy",
+                org.json.JSONArray().put(
+                    JSONObject()
+                        .put("field", JSONObject().put("fieldPath", "bookedAt"))
+                        .put("direction", if (ascending) "ASCENDING" else "DESCENDING")
+                )
+            )
+            .put("limit", limit)
+        if (whereClause != null) {
+            structured.put("where", whereClause)
+        }
+        val payload = JSONObject().put("structuredQuery", structured).toString()
+        val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true; connectTimeout = 15_000; readTimeout = 15_000
+            setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        return try {
+            conn.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
+            val code = conn.responseCode
+            val body = readBody(if (code in 200..299) conn.inputStream else conn.errorStream)
+            if (code !in 200..299) return Result.failure(IllegalStateException(parseFirestoreError(code, body)))
+            val arr = org.json.JSONArray(body)
+            val out = ArrayList<BookingSummary>(arr.length())
+            for (i in 0 until arr.length()) {
+                val doc = arr.optJSONObject(i)?.optJSONObject("document") ?: continue
+                val id = doc.optString("name").substringAfterLast('/')
+                if (id.isBlank()) continue
+                val parsed = parseBookingSummary(doc)
+                if (parsed != null) {
+                    out.add(parsed)
+                } else {
+                    val f = doc.optJSONObject("fields") ?: JSONObject()
+                    val bookedAt = f.optJSONObject("bookedAt")?.optString("integerValue")?.toLongOrNull() ?: 0L
+                    val fare = f.optJSONObject("fare")?.let {
+                        it.optString("doubleValue").toDoubleOrNull() ?: it.optString("integerValue").toDoubleOrNull()
+                    } ?: 0.0
+                    val email = f.optJSONObject("driverEmail")?.optString("stringValue", "").orEmpty()
+                    val appName = f.optJSONObject("app")?.optString("stringValue", "").orEmpty()
+                    out.add(BookingSummary(id = id, driverEmail = email, app = appName, fare = fare, bookedAt = bookedAt))
+                }
+            }
+            Result.success(out)
+        } catch (t: Throwable) {
+            Result.failure(IllegalStateException(readableNetworkFailure(t), t))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun runBookingsQuery(
         idToken: String,
         op: String,
@@ -1344,7 +1574,7 @@ object FirebaseUserRepo {
         var totalArchivedEarnings = 0.0
 
         // Bounded passes so huge backlogs never spin infinitely; each pass fetches up to 300 old docs.
-        for (pass in 0 until 8) {
+        for (pass in 0 until 25) {
             val batchRes = runBookingsQuery(idToken, op = "LESS_THAN", valueMs = beforeMs, ascending = true, limit = 300)
             val batch = batchRes.getOrElse { err ->
                 return ArchiveCleanupResult(
@@ -1369,18 +1599,25 @@ object FirebaseUserRepo {
                 countableIds.add(b.id)
             }
 
-            // Commit in chunks <= 150 deletes so Firestore's 500-write transaction limit has huge headroom.
-            for (chunk in sortedBatch.chunked(150)) {
+            // Commit in chunks <= 100 deletes so Firestore's 500-write transaction limit has huge headroom.
+            for (chunk in sortedBatch.chunked(100)) {
                 val perDriver = LinkedHashMap<String, Pair<Int, Double>>()
+                var orphanRides = 0
+                var orphanEarnings = 0.0
                 for (b in chunk) {
                     if (b.id !in countableIds) continue
                     val email = AuthValidator.normalizeEmail(b.driverEmail)
-                    if (email.isBlank() || email !in normalizedKnown) continue
-                    val prev = perDriver[email] ?: (0 to 0.0)
-                    perDriver[email] = (prev.first + 1) to (prev.second + b.fare)
+                    if (email.isBlank() || email !in normalizedKnown) {
+                        // Preserve unattributed or deleted-driver bookings inside global All-Time counters.
+                        orphanRides += 1
+                        orphanEarnings += b.fare
+                    } else {
+                        val prev = perDriver[email] ?: (0 to 0.0)
+                        perDriver[email] = (prev.first + 1) to (prev.second + b.fare)
+                    }
                 }
 
-                val commitErr = commitArchiveChunk(idToken, chunk, perDriver)
+                val commitErr = commitArchiveChunk(idToken, chunk, perDriver, orphanRides, orphanEarnings)
                 if (commitErr != null) {
                     return ArchiveCleanupResult(
                         deletedDocs = totalDeleted,
@@ -1390,6 +1627,8 @@ object FirebaseUserRepo {
                     )
                 }
                 totalDeleted += chunk.size
+                totalArchivedRides += orphanRides
+                totalArchivedEarnings += orphanEarnings
                 for ((_, stats) in perDriver) {
                     totalArchivedRides += stats.first
                     totalArchivedEarnings += stats.second
@@ -1408,7 +1647,9 @@ object FirebaseUserRepo {
     private fun commitArchiveChunk(
         idToken: String,
         chunk: List<BookingSummary>,
-        perDriver: Map<String, Pair<Int, Double>>
+        perDriver: Map<String, Pair<Int, Double>>,
+        orphanRides: Int = 0,
+        orphanEarnings: Double = 0.0
     ): String? {
         val dbRoot = "projects/$PROJECT_ID/databases/(default)/documents"
         val beginUrl = "https://firestore.googleapis.com/v1/$dbRoot:beginTransaction"
@@ -1458,6 +1699,31 @@ object FirebaseUserRepo {
                     JSONObject()
                         .put("document", "$dbRoot/users/$docId")
                         .put("fieldTransforms", transforms)
+                )
+            )
+        }
+        if (orphanRides > 0 || orphanEarnings > 0.0) {
+            val orphanTransforms = org.json.JSONArray()
+            if (orphanRides > 0) {
+                orphanTransforms.put(
+                    JSONObject()
+                        .put("fieldPath", "archivedOrphanRides")
+                        .put("increment", JSONObject().put("integerValue", orphanRides.toString()))
+                )
+            }
+            if (orphanEarnings > 0.0) {
+                orphanTransforms.put(
+                    JSONObject()
+                        .put("fieldPath", "archivedOrphanEarnings")
+                        .put("increment", JSONObject().put("doubleValue", orphanEarnings))
+                )
+            }
+            writes.put(
+                JSONObject().put(
+                    "transform",
+                    JSONObject()
+                        .put("document", "$dbRoot/config/announcement")
+                        .put("fieldTransforms", orphanTransforms)
                 )
             )
         }

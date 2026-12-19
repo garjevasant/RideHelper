@@ -373,6 +373,13 @@ object Helper {
         if (app != null) return
         app = context.applicationContext
         sp = app!!.getSharedPreferences("tf_helper", Context.MODE_PRIVATE)
+        if (!sp.getBoolean("migrated_auto_hide_v14", false)) {
+            val e = sp.edit().putBoolean("migrated_auto_hide_v14", true)
+            if (!sp.getBoolean("user_manual_auto_hide_set", false)) {
+                e.putBoolean("auto_disable_dev_after_pair", true)
+            }
+            e.apply()
+        }
         app!!.getSharedPreferences("turbo_settings", Context.MODE_PRIVATE).edit()
             .putBoolean("hide_dev_options", false).apply()
         val ht = HandlerThread("tf-helper").apply { start() }
@@ -405,9 +412,30 @@ object Helper {
         return SysSettings.put(context, "development_settings_enabled", if (enabled) "1" else "0")
     }
 
-    fun setAutoDisableDeveloperOptionsAfterPairing(context: Context, enabled: Boolean) {
+    fun setAutoDisableDeveloperOptionsAfterPairing(
+        context: Context,
+        enabled: Boolean,
+        userInitiated: Boolean = false
+    ) {
         init(context)
-        sp.edit().putBoolean("auto_disable_dev_after_pair", enabled).apply()
+        val e = sp.edit().putBoolean("auto_disable_dev_after_pair", enabled)
+        if (userInitiated) {
+            e.putBoolean("user_manual_auto_hide_set", true)
+        }
+        e.apply()
+    }
+
+    fun autoHideDeveloperOptionsNow(context: Context) {
+        init(context)
+        val ctx = app ?: return
+        worker.post {
+            if (!pairing && autoDisableDeveloperOptionsAfterPairing() && SysSettings.canWrite(ctx)) {
+                if (SysSettings.getInt(ctx, "development_settings_enabled", 0) == 1) {
+                    disableDeveloperOptionsAfterPairing(ctx)
+                    main.post { onStateChanged?.invoke() }
+                }
+            }
+        }
     }
 
     fun setAnimationsDisabled(context: Context, enabled: Boolean): Boolean {
@@ -810,10 +838,23 @@ object Helper {
         notTrusted = 0
         setState(ST_RUNNING, "Running", "Real touches ready (${HelperTap.injectPath()})")
         app?.let { ctx ->
+            if (!pairing && phase in setOf(ST_STARTING, "pairing", "done", "startfail")) {
+                phase = ""
+                phaseTitle = ""
+                phaseText = ""
+                HelperService.stop(ctx)
+            }
             worker.post {
                 runCatching { enableAccessibilityAndListeners(ctx) }
                 if (animDisabledWanted()) {
                     applyAnimations(ctx, true)
+                }
+                if (!pairing && autoDisableDeveloperOptionsAfterPairing() &&
+                    SysSettings.getInt(ctx, "development_settings_enabled", 0) == 1
+                ) {
+                    if (disableDeveloperOptionsAfterPairing(ctx)) {
+                        main.post { onStateChanged?.invoke() }
+                    }
                 }
             }
         }
@@ -1160,7 +1201,7 @@ object Helper {
                 }
                 setPhase("done", "Connected & Ready", "Wireless debugging connected. RideHelper is ready.")
                 endPairing("done", stopService = false)
-                HelperService.finish(ctx, 8000L)
+                HelperService.finish(ctx, 2_500L)
                 main.post {
                     runCatching {
                         ctx.startActivity(
@@ -1181,9 +1222,9 @@ object Helper {
             Log.w("RideHelper", "Pairing WrongCode: ${wc.message}")
             pairPort = 0
             setPhase("wrong", "Wrong code", "Open 'Pair device with pairing code' again and enter the new 6 digits.")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("RideHelper", "Pairing failed", e)
-            setPhase("error", "Pairing failed", friendly(e))
+            setPhase("error", "Pairing failed", (e as? Exception)?.let { friendly(it) } ?: "Unexpected error while starting helper.")
         }
     }
 
@@ -1228,10 +1269,10 @@ object Helper {
 
     private fun checkAfterHide(ctx: Context) {
         worker.postDelayed({
-            if (!HelperTap.available() && !stopped()) {
+            if (!HelperTap.available() && !reconnect() && !stopped()) {
                 Log.w("RideHelper", "Phone stopped helper after hiding Developer options; turning Auto-hide off and restarting")
                 SysSettings.put(ctx, "development_settings_enabled", "1")
-                setAutoDisableDeveloperOptionsAfterPairing(ctx, false)
+                setAutoDisableDeveloperOptionsAfterPairing(ctx, false, userInitiated = false)
                 setState(ST_STARTING, "Restarting helper", "This phone stops the helper when Developer options are hidden, so Auto-hide was turned off.")
                 nextStartAt = 0L
                 kick(ctx, "user")
@@ -1531,14 +1572,18 @@ open class HelperService : Service() {
 
     override fun onDestroy() {
         running = false
-        val keep = Helper.phase in setOf("done", "startfail")
+        val keep = Helper.phase == "startfail"
         if (Build.VERSION.SDK_INT >= 24) {
             stopForeground(if (keep) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
         } else {
             @Suppress("DEPRECATION")
             stopForeground(!keep)
         }
-        if (!keep) nm(this).cancel(NOTE_ID)
+        val mgr = nm(this)
+        if (!keep) {
+            mgr.cancel(NOTE_ID)
+            mgr.cancel(CODE_NOTE_ID)
+        }
         updateCodeBox(this)
         super.onDestroy()
     }
@@ -1580,24 +1625,44 @@ open class HelperService : Service() {
             val finishedPhase = Helper.phase
             main.post {
                 runCatching { context.stopService(Intent(context, com.core.helper.SyncHelperService::class.java)) }
-                nm(context).notify(NOTE_ID, buildStatus(context))
-                updateCodeBox(context)
+                val mgr = nm(context)
+                if (finishedPhase == "done") {
+                    // Remove both foreground and pairing notifications cleanly once connected so nothing stays stuck
+                    codeShownFor = ""
+                    mgr.cancel(CODE_NOTE_ID)
+                    mgr.cancel(NOTE_ID)
+                } else {
+                    mgr.notify(NOTE_ID, buildStatus(context))
+                    updateCodeBox(context)
+                }
             }
             main.postDelayed({
-                if (!running && Helper.phase == finishedPhase) nm(context).cancel(NOTE_ID)
-            }, delayMs)
+                if (!running && Helper.phase == finishedPhase) {
+                    nm(context).cancel(NOTE_ID)
+                    nm(context).cancel(CODE_NOTE_ID)
+                }
+            }, if (finishedPhase == "done") minOf(delayMs, 500L) else delayMs)
         }
+
+        private fun loc(context: Context): Context = com.vasant.cab.LocaleHelper.wrapContext(context)
 
         private fun nm(context: Context): NotificationManager {
             val mgr = context.getSystemService(NotificationManager::class.java)
-            if (!channelsReady && Build.VERSION.SDK_INT >= 26) {
-                mgr.createNotificationChannel(NotificationChannel(CHANNEL, "Helper pairing status", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
-                mgr.createNotificationChannel(NotificationChannel(CODE_CHANNEL, "Wireless pairing code", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Six-digit Wireless debugging pairing prompts"
-                    setSound(null, null)
-                    enableVibration(true)
-                    setShowBadge(false)
-                })
+            if (Build.VERSION.SDK_INT >= 26) {
+                val l = loc(context)
+                mgr.createNotificationChannel(
+                    NotificationChannel(CHANNEL, l.getString(R.string.notif_pair_status_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                        setShowBadge(false)
+                    }
+                )
+                mgr.createNotificationChannel(
+                    NotificationChannel(CODE_CHANNEL, l.getString(R.string.notif_pair_code_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                        description = l.getString(R.string.notif_pair_code_channel_desc)
+                        setSound(null, null)
+                        enableVibration(true)
+                        setShowBadge(false)
+                    }
+                )
                 channelsReady = true
             }
             return mgr
@@ -1619,7 +1684,7 @@ open class HelperService : Service() {
                     codeShownFor = promptToken
                     nm(context).notify(CODE_NOTE_ID, buildCode(context, phase))
                 }
-            } else if (codeShownFor.isNotEmpty()) {
+            } else if (codeShownFor.isNotEmpty() || phase == "done" || phase.isEmpty()) {
                 codeShownFor = ""
                 nm(context).cancel(CODE_NOTE_ID)
             }
@@ -1632,9 +1697,22 @@ open class HelperService : Service() {
 
         private fun buildStatus(context: Context): Notification {
             nm(context)
+            val l = loc(context)
             val p = Helper.phase
-            val title = Helper.phaseTitle.ifBlank { "Service Helper" }
-            val text = Helper.phaseText
+            val title = when (p) {
+                "done" -> l.getString(R.string.notif_pair_done_title)
+                "waiting_wireless" -> l.getString(R.string.notif_pair_waiting_title)
+                "starting" -> l.getString(R.string.notif_pair_starting_title)
+                "pairing" -> l.getString(R.string.notif_pair_pairing_title)
+                else -> Helper.phaseTitle.ifBlank { "RideHelper" }
+            }
+            val text = when (p) {
+                "done" -> l.getString(R.string.notif_pair_done_text)
+                "waiting_wireless" -> l.getString(R.string.notif_pair_waiting_text)
+                "starting" -> l.getString(R.string.notif_pair_starting_text)
+                "pairing" -> l.getString(R.string.notif_pair_pairing_text)
+                else -> Helper.phaseText
+            }
             val openApp = PendingIntent.getActivity(
                 context, 61, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -1646,41 +1724,46 @@ open class HelperService : Service() {
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .setOnlyAlertOnce(true)
                 .setContentIntent(openApp)
-            val done = p == "done" || p == "startfail" || p.isEmpty()
-            b.setOngoing(!done).setAutoCancel(done)
-            if (Build.VERSION.SDK_INT >= 26 && p in setOf("done", "startfail")) {
-                b.setTimeoutAfter(if (p == "startfail") 20_000L else 8_000L)
+            val ongoing = p in setOf("waiting_wireless", "search", "code", "wrong", "error", "pairing")
+            val clearable = !ongoing
+            b.setOngoing(ongoing).setAutoCancel(clearable)
+            if (Build.VERSION.SDK_INT >= 26 && p in setOf("done", "startfail", "starting")) {
+                b.setTimeoutAfter(when (p) {
+                    "startfail" -> 20_000L
+                    "starting" -> 6_000L
+                    else -> 2_500L
+                })
             }
             if (p in setOf("search", "error", "wrong")) {
                 val codePi = PendingIntent.getBroadcast(context, 62, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CODE), remoteInputFlags())
-                b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Connect", codePi)
-                    .addRemoteInput(RemoteInput.Builder("code").setLabel("Enter 6-digit code").build()).build())
+                b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, l.getString(R.string.notif_pair_action_connect), codePi)
+                    .addRemoteInput(RemoteInput.Builder("code").setLabel(l.getString(R.string.notif_pair_input_label)).build()).build())
             }
-            if (!done) {
+            if (ongoing) {
                 val cancelPi = PendingIntent.getBroadcast(context, 64, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Cancel", cancelPi).build())
+                b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, l.getString(R.string.notif_pair_action_cancel), cancelPi).build())
             }
             return b.build()
         }
 
         private fun buildCode(context: Context, phase: String): Notification {
             nm(context)
+            val l = loc(context)
             val title = when (phase) {
-                "wrong" -> "Pairing code rejected - try again"
-                "error" -> "Pairing needs attention - enter code"
-                "pairing" -> "Connecting to Wireless debugging..."
-                "starting" -> "Connected - starting RideHelper"
-                else -> "Wireless pairing - enter 6-digit code"
+                "wrong" -> l.getString(R.string.notif_pair_wrong_title)
+                "error" -> l.getString(R.string.notif_pair_error_title)
+                "pairing" -> l.getString(R.string.notif_pair_pairing_title)
+                "starting" -> l.getString(R.string.notif_pair_starting_title)
+                else -> l.getString(R.string.notif_pair_code_title)
             }
             val text = when (phase) {
-                "wrong" -> "That code was not accepted. Reopen Pair device with pairing code in Wireless debugging and enter its current code below."
-                "error" -> "Keep the Wireless debugging pairing-code screen open, then enter the 6 digits shown there."
-                "pairing" -> "Code submitted. Waiting for Wireless debugging to confirm the connection. This notification will stay until the result is known."
-                "starting" -> "Wireless debugging paired successfully. RideHelper is starting the real-touch helper."
-                else -> "Open Pair device with pairing code in Wireless debugging. Enter the 6 digits shown on that screen below."
+                "wrong" -> l.getString(R.string.notif_pair_wrong_text)
+                "error" -> l.getString(R.string.notif_pair_error_text)
+                "pairing" -> l.getString(R.string.notif_pair_pairing_text)
+                "starting" -> l.getString(R.string.notif_pair_starting_text)
+                else -> l.getString(R.string.notif_pair_code_text)
             }
             val codePi = PendingIntent.getBroadcast(context, 65, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CODE), remoteInputFlags())
-            val replyHint = if (phase in setOf("pairing", "starting")) "" else "\n\nUse the reply field below to enter the code."
             val openApp = PendingIntent.getActivity(
                 context,
                 66,
@@ -1688,27 +1771,36 @@ open class HelperService : Service() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val isConnectedPhase = phase == "starting"
+            val ongoing = phase in setOf("code", "wrong", "error", "pairing")
             val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CODE_CHANNEL) else Notification.Builder(context)
             @Suppress("DEPRECATION")
             return b.setSmallIcon(R.drawable.ic_stat_helper)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setSubText("RIDEHELPER  •  WIRELESS SETUP")
-                .setStyle(Notification.BigTextStyle().setBigContentTitle(title).bigText(text + replyHint))
+                .setSubText(l.getString(R.string.notif_pair_subtext))
+                .setStyle(Notification.BigTextStyle().setBigContentTitle(title).bigText(text))
                 .setColor(context.getColor(R.color.turbo_accent))
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setShowWhen(true)
                 .setWhen(System.currentTimeMillis())
-                .setOnlyAlertOnce(false)
-                .setCategory(Notification.CATEGORY_CALL)
-                .setPriority(Notification.PRIORITY_MAX)
-                .setOngoing(true)
-                .setAutoCancel(false)
+                .setOnlyAlertOnce(phase in setOf("pairing", "starting"))
+                .setCategory(if (isConnectedPhase) Notification.CATEGORY_STATUS else Notification.CATEGORY_CALL)
+                .setPriority(if (isConnectedPhase) Notification.PRIORITY_DEFAULT else Notification.PRIORITY_MAX)
+                .setOngoing(ongoing)
+                .setAutoCancel(isConnectedPhase)
+                .apply {
+                    if (Build.VERSION.SDK_INT >= 26 && isConnectedPhase) {
+                        setTimeoutAfter(4_000L)
+                    }
+                }
                 .setContentIntent(openApp)
                 .apply {
                     if (phase !in setOf("pairing", "starting")) {
-                        addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Connect", codePi)
-                            .addRemoteInput(RemoteInput.Builder("code").setLabel("Enter 6-digit code").build()).build())
+                        addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, l.getString(R.string.notif_pair_action_connect), codePi)
+                            .addRemoteInput(RemoteInput.Builder("code").setLabel(l.getString(R.string.notif_pair_input_label)).build()).build())
+                        val cancelPi = PendingIntent.getBroadcast(context, 67, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                        addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, l.getString(R.string.notif_pair_action_cancel), cancelPi).build())
                     }
                 }
                 .build()

@@ -96,7 +96,14 @@ object AccessibilityAlertManager {
             if (!isBatteryAcknowledged(context)) markBatteryAcknowledged(context)
             return true
         }
-        return isBatteryAcknowledged(context)
+        if (Build.VERSION.SDK_INT >= 28) {
+            val am = context.getSystemService(android.app.ActivityManager::class.java)
+            if (am?.isBackgroundRestricted == true) return false
+        }
+        val prefs = context.getSharedPreferences(PREF_TURBO, Context.MODE_PRIVATE)
+        if (isBatteryAcknowledged(context)) return true
+        return prefs.getBoolean("startup_battery_asked_v1", false) &&
+            !prefs.getBoolean(KEY_BATTERY_PROMPTED, false)
     }
 
     fun firstMissingMandatory(context: Context): MandatoryIssue? {
@@ -295,6 +302,9 @@ object AccessibilityAlertManager {
     }
 
     fun openIssueSettings(context: Context, issue: MandatoryIssue) {
+        if (issue == MandatoryIssue.BATTERY) {
+            markBatteryPromptOpened(context)
+        }
         val intent = buildIssueIntent(context, issue)
         runCatching { context.startActivity(intent) }
             .onFailure {

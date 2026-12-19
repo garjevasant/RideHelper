@@ -52,13 +52,11 @@ object StartupPermissions {
     }
 
     private fun promptBatteryOnce(activity: Activity) {
-        if (isIgnoringBatteryOptimizations(activity)) {
-            promptOemAutostartOnce(activity)
-            return
-        }
+        if (AccessibilityAlertManager.isBatteryExemptSatisfied(activity)) return
         val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getBoolean(KEY_STARTUP_BATTERY_ASKED, false)) return
         prefs.edit().putBoolean(KEY_STARTUP_BATTERY_ASKED, true).apply()
+        AccessibilityAlertManager.markBatteryPromptOpened(activity)
         runCatching {
             activity.startActivity(
                 Intent(
@@ -66,6 +64,8 @@ object StartupPermissions {
                     Uri.parse("package:${activity.packageName}")
                 )
             )
+        }.onFailure {
+            openOemAutostartOrBatterySettings(activity, fallbackToAppInfo = false)
         }
     }
 

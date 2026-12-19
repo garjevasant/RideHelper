@@ -56,7 +56,7 @@ object DriverApps {
 object ButtonText {
     private val DECLINE = arrayOf(
         "decline", "reject", "cancel", "skip", "close", "ignore", "dismiss", "no thanks",
-        "नाकार", "अस्वीकार", "नहीं", "रद्द", "बंद", "वगळा"
+        "नाकार", "अस्वीकार", "इनकार", "नहीं", "रद्द", "बंद", "वगळा", "नको", "सोडा"
     )
     private val DECLINE_FOLDED = DECLINE.map { fold(it) }
 
@@ -126,6 +126,7 @@ object ButtonText {
             folded.contains("confirming") ||
             folded.contains("confirm cancel") ||
             folded.contains("cancel confirm") ||
+            NON_BUTTON_INDIC_FOLDED.any { folded.contains(it) } ||
             folded == "view" ||
             folded.startsWith("view ") ||
             folded == "details" ||
@@ -137,6 +138,14 @@ object ButtonText {
             folded.contains("policy") ||
             folded.contains("conditions")
     }
+
+    private val NON_BUTTON_INDIC_FOLDED = arrayOf(
+        "स्वीकारत", "स्वीकार करत", "स्वीकार होत", "स्वीकार हो रहा", "स्वीकार किया जा रहा",
+        "स्वीकारली", "स्वीकारले", "स्वीकार किया", "स्वीकृत झाले", "स्वीकृत हुआ",
+        "मॅच झाले", "मॅच होत", "मैच हो गया", "मैच हो रहा",
+        "पुष्टी झाली", "पुष्टी करत", "पुष्टि हुई", "पुष्टि हो रही",
+        "जुळत आहे", "जुळवत आहे", "कन्फर्म होत", "कन्फर्म झाले"
+    ).map { fold(it) }
 
     private val DIALOG_ACK_FOLDED = arrayOf(
         "ok", "okay", "got it", "done", "enable", "turn on", "settings", "allow", "retry",
@@ -730,6 +739,11 @@ object RideParser {
             lower.contains("decline") || lower.contains("reject") || lower.contains("cancel") ||
             lower.contains("category icon") || lower.contains("sub category") ||
             lower.contains("rated for") || lower.contains("ask play") ||
+            lower.contains("important reminder") || lower.contains("review items") ||
+            lower.contains("review soon") || lower.contains("action required") ||
+            lower.contains("verify your") || lower.contains("take a photo") ||
+            lower.contains("you're offline") || lower.contains("you are offline") ||
+            lower.contains("ways to earn") || lower.contains("see driving") ||
             lower.startsWith("view all") || lower == "view >"
         ) {
             return false
@@ -911,6 +925,7 @@ object OutcomeText {
         "verify your identity", "verify it's you", "selfie check",
         "battery is low", "draining fast", "connect charger", "try killing the apps",
         "battery optimization", "power saving mode", "turn on location", "gps is off",
+        "category icon", "ola_logo", "important reminders", "review items soon",
         "तुमची ऑर्डर चुकली", "ऑर्डर चुकली", "मिस्ड",
         "बुकिंग रद्द झाली", "बुकिंग यशस्वीरित्या रद्द", "रद्द का करायचे",
         "बुकिंग रद्द हो गई", "रद्द करने का कारण",
@@ -941,6 +956,7 @@ object OutcomeText {
             val lower = raw.trim().lowercase(Locale.ROOT)
             if (lower.isEmpty() || lower.length > 40) continue
             if (lower == "reject" || lower == "decline" || lower == "ignore" ||
+                lower == "नाकार" || lower == "नाकारा" || lower == "अस्वीकार" || lower == "इनकार" || lower == "वगळा" ||
                 lower.startsWith("accept in")
             ) {
                 return true

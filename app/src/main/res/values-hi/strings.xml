@@ -363,9 +363,9 @@
     <string name="notif_pair_code_channel">वायरलेस पेयरिंग कोड</string>
     <string name="notif_pair_code_channel_desc">6-अंकीय वायरलेस डिबगिंग पेयरिंग सूचना</string>
     <string name="notif_pair_subtext">RIDEHELPER • वायरलेस सेटअप</string>
-    <string name="notif_pair_action_connect">कनेक्ट करें</string>
+    <string name="notif_pair_action_connect">⚡ अभी कनेक्ट करें</string>
     <string name="notif_pair_action_cancel">रद्द करें</string>
-    <string name="notif_pair_input_label">6 अंकों का कोड डालें</string>
+    <string name="notif_pair_input_label">6-अंकीय कोड लिखें → भेजें ➜</string>
     <string name="notif_pair_code_title">वायरलेस पेयरिंग — \'कनेक्ट करें\' दबाएं और 6 अंकों का कोड डालें</string>
     <string name="notif_pair_code_text">नीचे \"कनेक्ट करें\" पर क्लिक करें, फिर स्क्रीन पर दिख रहा 6 अंकों का पेयरिंग कोड डालें।</string>
     <string name="notif_pair_wrong_title">कोड अस्वीकार हुआ — फिर से प्रयास करें</string>
@@ -380,4 +380,58 @@
     <string name="notif_pair_waiting_text">Wireless debugging ऑन करें, फिर Pair device with pairing code पर टैप करें।</string>
     <string name="notif_pair_done_title">कनेक्टेड और तैयार</string>
     <string name="notif_pair_done_text">वायरलेस डिबगिंग जुड़ गई है। RideHelper तैयार है।</string>
+
+    <string name="wizard_btn_open">आसान स्टेप-बाय-स्टेप गाइड सेटअप</string>
+    <string name="wizard_title">ट्रिगर इंजन सेटअप</string>
+    <string name="wizard_subtitle_fmt">स्टेप %1$d / %2$d</string>
+    <string name="wizard_progress_fmt">%1$d / %2$d पूरा</string>
+    <string name="wizard_all_ready">सभी %1$d स्टेप्स तैयार! RideHelper रियल-टच इंजन चालू है।</string>
+    <string name="wizard_helper_note">ऊपर से नीचे हर स्टेप पूरा करें। सेटिंग से वापस आते ही स्टेप अपने आप टिक हो जाएगा।</string>
+    <string name="wizard_do_now">अभी यह करें</string>
+    <string name="wizard_step_done_on">चालू</string>
+    <string name="wizard_step_done_hidden_safe">सुरक्षित (Ola के लिए ऑटो-हाइड ✓)</string>
+    <string name="wizard_step_done_connected">कनेक्टेड</string>
+    <string name="wizard_step_done_auto">ऑटो-चालू ✓</string>
+    <string name="wizard_step_locked_fmt">स्टेप %1$d के बाद खुलेगा</string>
+    <string name="wizard_btn_finish">सेटअप पूरा करें</string>
+    <string name="wizard_btn_refresh">मैंने ऑन कर दिया · जांचें</string>
+
+    <string name="wizard_s1_title">Wi-Fi से कनेक्ट करें</string>
+    <string name="wizard_s1_desc">Wireless debugging सिर्फ Wi-Fi पर काम करती है (दूसरे फोन का हॉटस्पॉट बिना इंटरनेट के भी चलेगा)। Wi-Fi जोड़कर वापस आएं।</string>
+    <string name="wizard_s1_btn">Wi-Fi खोलें</string>
+
+    <string name="wizard_s2_title">Accessibility ऑन करें</string>
+    <string name="wizard_s2_desc">Accessibility में Ride Helper ढूंढकर ऑन करें ताकि नई राइड तुरंत पढ़ी जा सके।</string>
+    <string name="wizard_s2_btn">Accessibility खोलें</string>
+    <string name="wizard_s2_restricted_btn">Restricted Settings अनुमति दें (Android 13+)</string>
+
+    <string name="wizard_s3_title">Developer options ऑन करें</string>
+    <string name="wizard_s3_desc">About phone खोलें → Build number (या OS वर्जन) पर 7 बार टैप करें जब तक \"You are now a developer\" न दिखे, फिर वापस आएं।</string>
+    <string name="wizard_s3_btn">About phone खोलें</string>
+
+    <string name="wizard_s4_title">USB debugging ऑन करें</string>
+    <string name="wizard_s4_desc">Developer options में जाकर \"USB debugging\" ऑन करें और वापस आएं।</string>
+    <string name="wizard_s4_btn">Developer options खोलें</string>
+
+    <string name="wizard_s5_title">Wireless debugging ऑन करें</string>
+    <string name="wizard_s5_desc">\"Wireless debugging\" ऑन करें (Wi-Fi पर Allow करें), फिर वापस आएं।</string>
+    <string name="wizard_s5_btn">Wireless debugging खोलें</string>
+
+    <string name="wizard_s6_title">Wireless debugging पेयर करें</string>
+    <string name="wizard_s6_desc">नीचे \"RideHelper पेयर करें\" दबाएं, फिर Wireless debugging में \"Pair device with pairing code\" खोलकर ऊपर आई नोटिफिकेशन में 6-अंकीय कोड डालें।</string>
+    <string name="wizard_s6_btn">RideHelper पेयर करें</string>
+    <string name="wizard_s6_pairing">नोटिफिकेशन में 6-अंकीय कोड का इंतज़ार…</string>
+
+    <string name="wizard_s7_title">Disable ADB authorization timeout</string>
+    <string name="wizard_s7_desc">इससे 7 दिन बाद पेयरिंग बंद नहीं होती। पेयरिंग के बाद RideHelper इसे अपने आप ऑन कर देता है — ज़रूरत हो तो नीचे टैप करें।</string>
+    <string name="wizard_s7_btn_auto">अभी ऑटो-ऑन करें</string>
+    <string name="wizard_s7_btn_manual">Developer options खोलें</string>
+
+    <string name="wizard_s8_title">फ़ोन की सिक्योरिटी सेटिंग ऑन करें</string>
+    <string name="wizard_s8_desc">आपके फ़ोन में सुपर-फास्ट रियल-टच के लिए Developer options में \"%1$s\" ऑन करना ज़रूरी है।</string>
+    <string name="wizard_s8_btn">Developer options खोलें</string>
+
+    <string name="wizard_s9_title">रियल-टच इंजन शुरू करें</string>
+    <string name="wizard_s9_desc">Ola/Rapido पर अल्ट्रा-फास्ट टच के लिए नीचे दबाकर इंजन चालू करें।</string>
+    <string name="wizard_s9_btn">इंजन शुरू करें</string>
 </resources>

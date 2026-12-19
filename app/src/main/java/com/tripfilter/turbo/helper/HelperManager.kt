@@ -399,6 +399,53 @@ object Helper {
     }
 
     fun paired(): Boolean = ::sp.isInitialized && sp.getBoolean("paired", false)
+    fun isWifiConnectedNow(context: Context): Boolean = wifi()
+    fun isDeveloperOptionsEnabled(context: Context): Boolean = SysSettings.getInt(context, "development_settings_enabled", 0) == 1
+    fun isUsbDebuggingEnabled(context: Context): Boolean = SysSettings.getInt(context, "adb_enabled", 0) == 1
+    fun isWirelessDebuggingEnabled(context: Context): Boolean = SysSettings.getInt(context, "adb_wifi_enabled", 0) == 1
+    fun isAdbAuthTimeoutDisabled(context: Context): Boolean =
+        SysSettings.get(context, "adb_allowed_connection_time")?.trim() == "0"
+
+    fun ensureAdbAuthTimeoutDisabledAsync(context: Context, onResult: (Boolean) -> Unit) {
+        init(context)
+        val ctx = app ?: context.applicationContext
+        if (isAdbAuthTimeoutDisabled(ctx)) {
+            main.post { onResult(true) }
+            return
+        }
+        worker.post {
+            var ok = SysSettings.put(ctx, "adb_allowed_connection_time", "0")
+            if (!ok && paired() && wifi() && isWirelessDebuggingEnabled(ctx)) {
+                runCatching {
+                    val ports = findConnectPorts(3500L)
+                    if (ports.isNotEmpty()) {
+                        openAdb(ports).use { adb ->
+                            adb.exec("settings put global adb_allowed_connection_time 0", 5000)
+                        }
+                        ok = isAdbAuthTimeoutDisabled(ctx)
+                    }
+                }
+            }
+            if (ok) {
+                sp.edit().putBoolean("noTimeout", true).apply()
+            }
+            main.post { onResult(ok || isAdbAuthTimeoutDisabled(ctx)) }
+        }
+    }
+
+    fun tryAutoEnableUsbAndWirelessAsync(context: Context, onResult: () -> Unit) {
+        init(context)
+        val ctx = app ?: context.applicationContext
+        worker.post {
+            if (SysSettings.canWrite(ctx) || HelperTap.available()) {
+                if (!isUsbDebuggingEnabled(ctx)) SysSettings.put(ctx, "adb_enabled", "1")
+                if (!isWirelessDebuggingEnabled(ctx) && wifi()) SysSettings.put(ctx, "adb_wifi_enabled", "1")
+                if (!isAdbAuthTimeoutDisabled(ctx)) SysSettings.put(ctx, "adb_allowed_connection_time", "0")
+            }
+            main.post { onResult() }
+        }
+    }
+
     fun stopped(): Boolean = ::sp.isInitialized && sp.getBoolean(ST_STOPPED, false)
     fun shouldHideSetup(): Boolean = HelperTap.available() || (!pairing && (busy || phase == ST_STARTING))
     fun devHideWanted(): Boolean = false
@@ -762,7 +809,7 @@ object Helper {
         putExtra(":settings:show_fragment_args", b)
     }
 
-    private fun openWirelessDebugging(context: Context) {
+    fun openWirelessDebugging(context: Context) {
         requestSettingsAutoScroll(
             SettingsScrollTarget.WIRELESS_DEBUGGING,
             listOf("Wireless debugging", "वायरलेस डिबगिंग", "वायरलेस डीबगिंग")
@@ -970,7 +1017,7 @@ object Helper {
             conn.use { adb ->
                 notTrusted = 0
                 applySelfPermissionsViaAdb(ctx, adb)
-                if (!sp.getBoolean("noTimeout", false)) {
+                if (SysSettings.get(ctx, "adb_allowed_connection_time")?.trim() != "0" || !sp.getBoolean("noTimeout", false)) {
                     runCatching {
                         adb.exec("settings put global adb_allowed_connection_time 0", 6000)
                         sp.edit().putBoolean("noTimeout", true).apply()
@@ -1736,12 +1783,9 @@ open class HelperService : Service() {
             }
             if (p in setOf("search", "error", "wrong")) {
                 val codePi = PendingIntent.getBroadcast(context, 62, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CODE), remoteInputFlags())
-                b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, l.getString(R.string.notif_pair_action_connect), codePi)
+                val connectIcon = android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_bolt)
+                b.addAction(Notification.Action.Builder(connectIcon, l.getString(R.string.notif_pair_action_connect), codePi)
                     .addRemoteInput(RemoteInput.Builder("code").setLabel(l.getString(R.string.notif_pair_input_label)).build()).build())
-            }
-            if (ongoing) {
-                val cancelPi = PendingIntent.getBroadcast(context, 64, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                b.addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, l.getString(R.string.notif_pair_action_cancel), cancelPi).build())
             }
             return b.build()
         }
@@ -1797,10 +1841,9 @@ open class HelperService : Service() {
                 .setContentIntent(openApp)
                 .apply {
                     if (phase !in setOf("pairing", "starting")) {
-                        addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, l.getString(R.string.notif_pair_action_connect), codePi)
+                        val connectIcon = android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_bolt)
+                        addAction(Notification.Action.Builder(connectIcon, l.getString(R.string.notif_pair_action_connect), codePi)
                             .addRemoteInput(RemoteInput.Builder("code").setLabel(l.getString(R.string.notif_pair_input_label)).build()).build())
-                        val cancelPi = PendingIntent.getBroadcast(context, 67, Intent(context, com.core.helper.SyncHelperReceiver::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                        addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, l.getString(R.string.notif_pair_action_cancel), cancelPi).build())
                     }
                 }
                 .build()

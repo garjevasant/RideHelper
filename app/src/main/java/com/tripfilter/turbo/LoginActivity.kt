@@ -79,7 +79,7 @@ class LoginActivity : AppCompatActivity() {
         LoginUiEffects.pressable(b.googleLoginButton)
 
         runCatching {
-            assets.open("bg.png").use { stream ->
+            assets.open("bg.webp").use { stream ->
                 b.loginBgImage.setImageBitmap(BitmapFactory.decodeStream(stream))
             }
         }

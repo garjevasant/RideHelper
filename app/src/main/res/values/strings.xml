@@ -364,9 +364,9 @@
     <string name="notif_pair_code_channel">Wireless pairing code</string>
     <string name="notif_pair_code_channel_desc">Six-digit Wireless debugging pairing prompts</string>
     <string name="notif_pair_subtext">RIDEHELPER • WIRELESS SETUP</string>
-    <string name="notif_pair_action_connect">Connect</string>
+    <string name="notif_pair_action_connect">⚡ Connect Now</string>
     <string name="notif_pair_action_cancel">Cancel</string>
-    <string name="notif_pair_input_label">Enter 6-digit code</string>
+    <string name="notif_pair_input_label">Type 6-digit code &amp; tap Connect / Send ➜</string>
     <string name="notif_pair_code_title">Wireless pairing — Click Connect &amp; enter 6-digit code</string>
     <string name="notif_pair_code_text">Click on \"Connect\" below, then enter the 6-digit pairing code shown on the screen.</string>
     <string name="notif_pair_wrong_title">Pairing code rejected — try again</string>
@@ -381,4 +381,58 @@
     <string name="notif_pair_waiting_text">Turn Wireless debugging on, then tap Pair device with pairing code.</string>
     <string name="notif_pair_done_title">Connected &amp; Ready</string>
     <string name="notif_pair_done_text">Wireless debugging connected. RideHelper is ready.</string>
+
+    <string name="wizard_btn_open">Step-by-Step Guided Setup</string>
+    <string name="wizard_title">Trigger Engine Setup</string>
+    <string name="wizard_subtitle_fmt">Step %1$d of %2$d</string>
+    <string name="wizard_progress_fmt">%1$d of %2$d done</string>
+    <string name="wizard_all_ready">All %1$d steps ready! RideHelper Real-Touch Engine is active.</string>
+    <string name="wizard_helper_note">Follow each step from top to bottom. Returning from Settings ticks it automatically.</string>
+    <string name="wizard_do_now">Do this now</string>
+    <string name="wizard_step_done_on">On</string>
+    <string name="wizard_step_done_hidden_safe">Safe (Auto-hidden for Ola ✓)</string>
+    <string name="wizard_step_done_connected">Connected</string>
+    <string name="wizard_step_done_auto">Auto-enabled ✓</string>
+    <string name="wizard_step_locked_fmt">Opens after step %1$d</string>
+    <string name="wizard_btn_finish">Finish &amp; Start Engine</string>
+    <string name="wizard_btn_refresh">I turned it on · Check</string>
+
+    <string name="wizard_s1_title">Connect to Wi-Fi</string>
+    <string name="wizard_s1_desc">Wireless debugging works on Wi-Fi (another phone\'s hotspot works even without internet). Connect to Wi-Fi, then come back here.</string>
+    <string name="wizard_s1_btn">Open Wi-Fi</string>
+
+    <string name="wizard_s2_title">Turn on Accessibility</string>
+    <string name="wizard_s2_desc">Find Ride Helper in Accessibility services and turn it ON so offers are read instantly.</string>
+    <string name="wizard_s2_btn">Open Accessibility</string>
+    <string name="wizard_s2_restricted_btn">Allow Restricted Settings (Android 13+)</string>
+
+    <string name="wizard_s3_title">Turn on Developer options</string>
+    <string name="wizard_s3_desc">Open About phone → tap Build number (or OS/MIUI version) 7 times until \"You are now a developer\" shows, then return here.</string>
+    <string name="wizard_s3_btn">Open About phone</string>
+
+    <string name="wizard_s4_title">Turn on USB debugging</string>
+    <string name="wizard_s4_desc">Inside Developer options, turn ON \"USB debugging\" so local touch permissions can attach safely.</string>
+    <string name="wizard_s4_btn">Open Developer options</string>
+
+    <string name="wizard_s5_title">Turn on Wireless debugging</string>
+    <string name="wizard_s5_desc">Turn ON \"Wireless debugging\" (allow on this Wi-Fi network if asked), then return here.</string>
+    <string name="wizard_s5_btn">Open Wireless debugging</string>
+
+    <string name="wizard_s6_title">Pair Wireless debugging</string>
+    <string name="wizard_s6_desc">Tap \"Pair RideHelper\" below, then inside Wireless debugging tap \"Pair device with pairing code\" and enter the 6 digits in our notification.</string>
+    <string name="wizard_s6_btn">Pair RideHelper</string>
+    <string name="wizard_s6_pairing">Waiting for 6-digit code in notification…</string>
+
+    <string name="wizard_s7_title">Disable ADB authorization timeout</string>
+    <string name="wizard_s7_desc">Prevents Wireless debugging from expiring after 7 days. RideHelper sets this automatically after pairing — tap below if your phone needs manual toggle.</string>
+    <string name="wizard_s7_btn_auto">Auto-Enable Now</string>
+    <string name="wizard_s7_btn_manual">Open Developer options</string>
+
+    <string name="wizard_s8_title">Enable OEM security toggle</string>
+    <string name="wizard_s8_desc">Your phone needs \"%1$s\" turned ON inside Developer options for hardware-speed Real-Touch.</string>
+    <string name="wizard_s8_btn">Open Developer options</string>
+
+    <string name="wizard_s9_title">Start Real-Touch Engine</string>
+    <string name="wizard_s9_desc">Tap below to start the Real-Touch daemon and keep Ola/Rapido taps ultra-fast.</string>
+    <string name="wizard_s9_btn">Start Engine</string>
 </resources>

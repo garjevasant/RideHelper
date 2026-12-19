@@ -1193,6 +1193,13 @@ class TurboRuntimeTest {
         )
         org.junit.Assert.assertNull(poisoned.pickupAddr)
         org.junit.Assert.assertNull(poisoned.dropAddr)
+
+        val reminderPoisoned = RideParser.parse(
+            listOf("₹352", "Important reminders (2)", "Review items soon", "Uber Ride"),
+            TurboRuntime.defaultKeywords()
+        )
+        org.junit.Assert.assertNull(reminderPoisoned.pickupAddr)
+        org.junit.Assert.assertNull(reminderPoisoned.dropAddr)
     }
 
     @Test
@@ -1716,6 +1723,11 @@ class TurboRuntimeTest {
         assertEquals(0.3, autoPriority.pickupKm, 0.01)
         assertFalse(RideParser.hasMultipleDistinctFares(listOf("ऑटो प्रायोरिटी", "₹60 + ₹10", "0.3 km", "Accept")))
 
+        val autoCard = RideParser.parse(listOf("ऑटो", "₹45 + ₹10", "0.7 km", "Accept"), arrayOf("Accept"))
+        assertEquals(55.0, autoCard.fare, 0.01)
+        assertEquals(0.7, autoCard.pickupKm, 0.01)
+        assertFalse(RideParser.hasMultipleDistinctFares(listOf("ऑटो", "₹45 + ₹10", "0.7 km", "Accept")))
+
         assertTrue(OutcomeText.isNonOfferScreen(listOf("बुकिंग रद्द झाली आहे", "बुकिंग यशस्वीरित्या रद्द झाली.", "ठीक आहे")))
         assertTrue(OutcomeText.isNonOfferScreen(listOf("रद्द का करायचे?", "Customer asked me to cancel", "Unable to contact the customer")))
         assertTrue(OutcomeText.isNonOfferScreen(listOf("मोबाइल डेटा अक्षम केला आहे", "हा अँप वापरण्यासाठी, कृपया मोबाइल डेटा सक्षम करा")))
@@ -1725,9 +1737,33 @@ class TurboRuntimeTest {
         assertTrue(OutcomeText.isLost("मिस्ड"))
         assertTrue(OutcomeText.isNonOfferScreen(listOf("Google Map", "260 meters, Emerald Isle Row House", "260 m")))
         assertTrue(OutcomeText.isNonOfferScreen(listOf("Battery is low or draining fast", "Connect charger and try killing the apps")))
+        assertTrue(OutcomeText.isNonOfferScreen(listOf("Category Icon", "ola_logo", "Auto")))
 
         assertFalse(OutcomeText.isNonOfferScreen(listOf("OLA Auto · Cash", "₹40", "₹21/km", "1.8 km · 7 mins", "1.9 km · 9 mins", "ACCEPT")))
         assertFalse(OutcomeText.isNonOfferScreen(listOf("Bike", "₹85", "1.2 km", "3.4 km", "Accept")))
+    }
+
+    @Test
+    fun englishHindiMarathiAcceptButtonsMatchAcrossOlaUberRapidoAndBharatTaxi() {
+        val pkgs = listOf(TurboRuntime.OLA, TurboRuntime.UBER, TurboRuntime.RAPIDO, TurboRuntime.BHARAT_TAXI)
+        val acceptLabels = listOf(
+            "Accept", "Confirm", "Match", "Accept Ride",
+            "स्वीकार करें", "पुष्टि करें", "मंज़ूर", "कन्फर्म करें", "मैच करें", "एक्सेप्ट करें",
+            "स्वीकारा", "स्वीकार करा", "पुष्टी करा", "मान्य करा", "कन्फर्म करा", "मॅच करा", "होकार"
+        )
+        val nonAcceptLabels = listOf(
+            "Reject", "Decline", "नाकारा", "इनकार", "नको",
+            "Accepting", "स्वीकारत आहे", "राइड स्वीकारली", "पुष्टी झाली", "मैच हो गया"
+        )
+        for (pkg in pkgs) {
+            val words = TurboRuntime.effectiveKeywordsFor(pkg)
+            for (lbl in acceptLabels) {
+                assertTrue("$pkg should match accept label: $lbl", ButtonText.isAccept(lbl, words))
+            }
+            for (lbl in nonAcceptLabels) {
+                assertFalse("$pkg must reject non-accept label: $lbl", ButtonText.isAccept(lbl, words))
+            }
+        }
     }
 
     @Test
@@ -1878,5 +1914,13 @@ class TurboRuntimeTest {
         )
         assertEquals(23, ranked.first { it.email == "ram@gmail.com" }.rides)
         assertEquals(5800.0, ranked.first { it.email == "ram@gmail.com" }.total, 0.01)
+    }
+
+    @Test
+    fun uberFloatingBubbleWindowIsSkippedWhileRealOfferPopupPasses() {
+        assertFalse(TripAccessibilityService.isSubstantialWindowBounds(false, 180, 180, 1080, 2392))
+        assertFalse(TripAccessibilityService.isSubstantialWindowBounds(false, 1080, 220, 1080, 2392))
+        assertTrue(TripAccessibilityService.isSubstantialWindowBounds(false, 980, 720, 1080, 2392))
+        assertTrue(TripAccessibilityService.isSubstantialWindowBounds(true, 0, 0, 1080, 2392))
     }
 }

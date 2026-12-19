@@ -19,8 +19,9 @@ android {
         applicationId = "com.vasant.ridehelper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 131
-        versionName = "1.0.16"
+        versionCode = 132
+        versionName = "1.0.17"
+        resourceConfigurations += listOf("en", "hi", "mr")
     }
 
     buildFeatures { viewBinding = true }
@@ -57,6 +58,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    packaging {
+        resources {
+            excludes += listOf(
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "META-INF/*.kotlin_module",
+                "META-INF/*.version",
+                "META-INF/INDEX.LIST",
+                "META-INF/DEPENDENCIES"
+            )
+        }
+    }
 }
 
 dependencies {

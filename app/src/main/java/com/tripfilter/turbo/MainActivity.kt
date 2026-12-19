@@ -287,6 +287,7 @@ class MainActivity : AppCompatActivity() {
             if (!isFinishing && !isDestroyed) {
                 refreshPermissionState()
                 refreshHelperUi()
+                HelperSetupWizardDialog.refreshIfShowing()
                 refreshDashboard()
                 showPairingOutcomeIfReady()
             }
@@ -506,6 +507,31 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, getString(R.string.toast_distance_saved), Toast.LENGTH_SHORT).show()
         }
 
+        b.helperGuidedSetupButton.setOnClickListener {
+            HelperSetupWizardDialog.show(
+                this,
+                object : HelperSetupWizardDialog.HostCallbacks {
+                    override fun isAccessibilityServiceEnabled(): Boolean = isAccessibilityEnabled()
+                    override fun openAccessibilityGuide() = openAccessibility()
+                    override fun openRestrictedSettingsGuide() = openRestrictedSettingsAppInfo()
+                    override fun openDeveloperOptionsGuide(settingKey: String, targetLabels: List<String>) =
+                        openDeveloperOptions(settingKey, targetLabels)
+                    override fun onPairingPrompted() {
+                        pairingResultPending = true
+                        playPairingSound()
+                    }
+                    override fun onWizardStateSynced() {
+                        refreshPermissionState()
+                        refreshHelperUi()
+                    }
+                    override fun onWizardAllDone() {
+                        refreshPermissionState()
+                        refreshHelperUi()
+                        runSettingsHealthCheck()
+                    }
+                }
+            )
+        }
         b.helperPairButton.setOnClickListener {
             val missingPairingPerms = StartupPermissions.missingRuntimePermissions(this)
             if (missingPairingPerms.isNotEmpty()) {
@@ -2599,6 +2625,7 @@ class MainActivity : AppCompatActivity() {
             }
             refreshPermissionState()
             refreshHelperUi()
+            HelperSetupWizardDialog.refreshIfShowing()
             showPairingOutcomeIfReady()
             refreshLogs()
             updateProMembershipUi()
@@ -3008,6 +3035,8 @@ class MainActivity : AppCompatActivity() {
         val items = buildSettingsHealthItems()
         val total = items.size
 
+        b.settingsHealthReportContainer.animate().cancel()
+        b.settingsHealthReportContainer.alpha = 1f
         b.settingsHealthReportContainer.visibility = View.VISIBLE
         b.settingsHealthRowsContainer.removeAllViews()
         b.settingsHealthSummaryBanner.visibility = View.GONE
@@ -3087,6 +3116,20 @@ class MainActivity : AppCompatActivity() {
                         b.settingsHealthPill.setTextColor(android.graphics.Color.parseColor("#5CF29B"))
                         b.settingsHealthSummaryBanner.text = getString(R.string.health_check_all_ok_banner, okCount, total)
                         b.settingsHealthSummaryBanner.setTextColor(android.graphics.Color.parseColor("#5CF29B"))
+                        accountCheckHandler.postDelayed({
+                            if (gen == healthCheckGeneration && !isFinishing && !isDestroyed && ::b.isInitialized) {
+                                b.settingsHealthReportContainer.animate()
+                                    .alpha(0f)
+                                    .setDuration(220L)
+                                    .withEndAction {
+                                        if (gen == healthCheckGeneration && ::b.isInitialized) {
+                                            b.settingsHealthReportContainer.visibility = View.GONE
+                                            b.settingsHealthReportContainer.alpha = 1f
+                                        }
+                                    }
+                                    .start()
+                            }
+                        }, 2_000L)
                     } else {
                         b.settingsHealthProgressText.text = "Checked $total / $total · $okCount OK, $issueCount Needs Fix"
                         b.settingsHealthProgressText.setTextColor(android.graphics.Color.parseColor("#FDE047"))

@@ -535,9 +535,13 @@ object TurboRuntime {
 
     fun parseKeywords(value: String?): Array<String> = value.orEmpty().ifBlank { defaultKeywords().joinToString(",") }.split(',').asSequence().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toList().toTypedArray().ifEmpty { arrayOf("accept") }
     fun defaultKeywords() = arrayOf(
-        "accept", "confirm", "accept ride", "tap to accept", "match",
+        "accept", "confirm", "accept ride", "accept order", "accept trip", "tap to accept", "match",
         "स्वीकार", "स्वीकारा", "स्वीकार करा", "स्वीकार करें", "स्वीकरणे",
-        "मॅच", "मैच", "मॅच करा", "मैच करें", "एक्सेप्ट", "मेच", "मॉच", "पुष्टी"
+        "मंज़ूर", "मंजूर", "मान्य", "मान्य करा",
+        "पुष्टि", "पुष्टि करें", "पुष्टी", "पुष्टी करा",
+        "मॅच", "मैच", "मॅच करा", "मैच करें",
+        "एक्सेप्ट", "एक्सेप्ट करा", "एक्सेप्ट करें", "मेच", "मॉच",
+        "कन्फर्म", "कंफर्म", "कन्फर्म करा", "कन्फर्म करें", "होकार"
     )
 
     fun addLog(log: SpeedLog, context: Context? = lastContext) {

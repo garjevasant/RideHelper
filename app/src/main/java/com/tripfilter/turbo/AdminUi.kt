@@ -241,10 +241,10 @@ object AdminAssetIcons {
     private val cache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
 
     fun assetFileFor(app: String?): String? = when (AdminAnalytics.canonicalApp(app.orEmpty()).lowercase()) {
-        "ola" -> "ola.png"
-        "uber" -> "uber.png"
-        "rapido" -> "rapido.png"
-        "bharattaxi", "bharat taxi" -> "bharat_taxi.png"
+        "ola" -> "ola.webp"
+        "uber" -> "uber.webp"
+        "rapido" -> "rapido.webp"
+        "bharattaxi", "bharat taxi" -> "bharat_taxi.webp"
         else -> null
     }
 

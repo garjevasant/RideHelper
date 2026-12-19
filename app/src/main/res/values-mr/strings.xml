@@ -363,9 +363,9 @@
     <string name="notif_pair_code_channel">वायरलेस पेअरिंग कोड</string>
     <string name="notif_pair_code_channel_desc">6 अंकी वायरलेस डीबगिंग पेअरिंग सूचना</string>
     <string name="notif_pair_subtext">RIDEHELPER • वायरलेस सेटअप</string>
-    <string name="notif_pair_action_connect">कनेक्ट करा</string>
+    <string name="notif_pair_action_connect">⚡ आता कनेक्ट करा</string>
     <string name="notif_pair_action_cancel">रद्द करा</string>
-    <string name="notif_pair_input_label">6 अंकी कोड टाका</string>
+    <string name="notif_pair_input_label">6-अंकी कोड टाका → पाठवा ➜</string>
     <string name="notif_pair_code_title">वायरलेस पेअरिंग — \'कनेक्ट करा\' दाबा व 6 अंकी कोड टाका</string>
     <string name="notif_pair_code_text">खालील \"कनेक्ट करा\" वर क्लिक करा, नंतर स्क्रीनवर दिसणारा 6 अंकी पेअरिंग कोड टाका.</string>
     <string name="notif_pair_wrong_title">कोड नाकारला — पुन्हा प्रयत्न करा</string>
@@ -380,4 +380,58 @@
     <string name="notif_pair_waiting_text">Wireless debugging ऑन करा, नंतर Pair device with pairing code वर टॅप करा.</string>
     <string name="notif_pair_done_title">कनेक्टेड आणि तयार</string>
     <string name="notif_pair_done_text">वायरलेस डीबगिंग कनेक्ट झाले. RideHelper तयार आहे.</string>
+
+    <string name="wizard_btn_open">सोपा स्टेप-बाय-स्टेप सेटअप गाइड</string>
+    <string name="wizard_title">ट्रिगर इंजिन सेटअप</string>
+    <string name="wizard_subtitle_fmt">पायरी %1$d / %2$d</string>
+    <string name="wizard_progress_fmt">%1$d / %2$d पूर्ण</string>
+    <string name="wizard_all_ready">सर्व %1$d पायऱ्या पूर्ण! RideHelper रिअल-टच इंजिन तयार आहे.</string>
+    <string name="wizard_helper_note">वरपासून खाली प्रत्येक पायरी पूर्ण करा. सेटिंगमधून परत आल्यावर पायरी आपोआप हिरवी टिक होईल.</string>
+    <string name="wizard_do_now">आता हे करा</string>
+    <string name="wizard_step_done_on">चालू</string>
+    <string name="wizard_step_done_hidden_safe">सुरक्षित (Ola साठी ऑटो-हाइड ✓)</string>
+    <string name="wizard_step_done_connected">कनेक्टेड</string>
+    <string name="wizard_step_done_auto">ऑटो-चालू ✓</string>
+    <string name="wizard_step_locked_fmt">पायरी %1$d नंतर उघडेल</string>
+    <string name="wizard_btn_finish">सेटअप पूर्ण करा</string>
+    <string name="wizard_btn_refresh">मी ऑन केले आहे · तपासा</string>
+
+    <string name="wizard_s1_title">Wi-Fi ला कनेक्ट करा</string>
+    <string name="wizard_s1_desc">Wireless debugging फक्त Wi-Fi वर चालते (दुसऱ्या फोनचा हॉटस्पॉट इंटरनेटशिवायही चालतो). Wi-Fi जोडून परत या.</string>
+    <string name="wizard_s1_btn">Wi-Fi उघडा</string>
+
+    <string name="wizard_s2_title">Accessibility चालू करा</string>
+    <string name="wizard_s2_desc">Accessibility मध्ये Ride Helper शोधून चालू करा जेणेकरून नवीन ट्रिप लगेच वाचली जाईल.</string>
+    <string name="wizard_s2_btn">Accessibility उघडा</string>
+    <string name="wizard_s2_restricted_btn">Restricted Settings परवानगी द्या (Android 13+)</string>
+
+    <string name="wizard_s3_title">Developer options चालू करा</string>
+    <string name="wizard_s3_desc">About phone उघडा → Build number (किंवा OS व्हर्जन) वर 7 वेळा टॅप करा आणि परत या.</string>
+    <string name="wizard_s3_btn">About phone उघडा</string>
+
+    <string name="wizard_s4_title">USB debugging चालू करा</string>
+    <string name="wizard_s4_desc">Developer options मध्ये जाऊन \"USB debugging\" चालू करा आणि परत या.</string>
+    <string name="wizard_s4_btn">Developer options उघडा</string>
+
+    <string name="wizard_s5_title">Wireless debugging चालू करा</string>
+    <string name="wizard_s5_desc">\"Wireless debugging\" चालू करा (Wi-Fi वर Allow करा), आणि परत या.</string>
+    <string name="wizard_s5_btn">Wireless debugging उघडा</string>
+
+    <string name="wizard_s6_title">Wireless debugging पेअर करा</string>
+    <string name="wizard_s6_desc">खाली \"RideHelper पेअर करा\" दाबा, नंतर Wireless debugging मध्ये \"Pair device with pairing code\" उघडून वरच्या नोटिफिकेशनमध्ये 6-अंकी कोड टाका.</string>
+    <string name="wizard_s6_btn">RideHelper पेअर करा</string>
+    <string name="wizard_s6_pairing">नोटिफिकेशनमध्ये 6-अंकी कोडची वाट पाहत आहे…</string>
+
+    <string name="wizard_s7_title">Disable ADB authorization timeout</string>
+    <string name="wizard_s7_desc">यामुळे 7 दिवसांनी पेअरिंग बंद होत नाही. पेअरिंगनंतर RideHelper हे आपोआप चालू करतो — गरज भासल्यास खाली टॅप करा.</string>
+    <string name="wizard_s7_btn_auto">आता ऑटो-चालू करा</string>
+    <string name="wizard_s7_btn_manual">Developer options उघडा</string>
+
+    <string name="wizard_s8_title">फोनची सिक्युरिटी सेटिंग चालू करा</string>
+    <string name="wizard_s8_desc">सुपर-फास्ट रिअल-टचसाठी तुमच्या फोनमध्ये Developer options मध्ये \"%1$s\" चालू करणे आवश्यक आहे.</string>
+    <string name="wizard_s8_btn">Developer options उघडा</string>
+
+    <string name="wizard_s9_title">रिअल-टच इंजिन सुरू करा</string>
+    <string name="wizard_s9_desc">Ola/Rapido वर अल्ट्रा-फास्ट टॅपसाठी खाली टॅप करून इंजिन सुरू करा.</string>
+    <string name="wizard_s9_btn">इंजिन सुरू करा</string>
 </resources>

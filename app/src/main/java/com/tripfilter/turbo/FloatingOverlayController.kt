@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -128,7 +129,10 @@ object SoundChime {
 }
 
 /** Circular draggable TYPE_ACCESSIBILITY_OVERLAY floating app icon button (matches Xacceptor FloatButton). */
-class FloatingOverlayController(private val ctx: Context) {
+class FloatingOverlayController(
+    private val ctx: Context,
+    private val standaloneOverlay: Boolean = false
+) {
     private val ui = Handler(Looper.getMainLooper())
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     private val sp = ctx.getSharedPreferences("turbo_settings", Context.MODE_PRIVATE)
@@ -149,6 +153,7 @@ class FloatingOverlayController(private val ctx: Context) {
     @Volatile private var tapHideUntil = 0L
 
     fun onServiceAttached() {
+        current?.takeIf { it !== this }?.onServiceDetached()
         current = this
         ui.post { update() }
     }
@@ -429,10 +434,11 @@ class FloatingOverlayController(private val ctx: Context) {
     private fun isLiveActive(): Boolean = TurboRuntime.enabled && !TurboRuntime.pause
 
     private fun shouldAttach(): Boolean {
-        if (!TurboRuntime.accessibilityConnected) return false
+        if (!standaloneOverlay && !TurboRuntime.accessibilityConnected) return false
         if (!AuthSession.isLoggedIn(ctx)) return false
-        if (TurboRuntime.upiSafetyPaused) return false
         if (appVisible) return false
+        if (standaloneOverlay) return true
+        if (TurboRuntime.upiSafetyPaused) return false
         if (activeRide) return false
         return (TurboRuntime.enabled && !TurboRuntime.pause) || offByCircle
     }
@@ -493,7 +499,8 @@ class FloatingOverlayController(private val ctx: Context) {
         lp = WindowManager.LayoutParams(
             size,
             size,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            if (standaloneOverlay) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -593,6 +600,22 @@ class FloatingOverlayController(private val ctx: Context) {
     }
 
     private fun onTapToggle() {
+        if (standaloneOverlay) {
+            if (!AuthSession.hasPro(ctx)) {
+                toast("RideHelper Pro activation is required to turn Turbo on.")
+                return
+            }
+            TurboRuntime.enabled = true
+            TurboRuntime.pause = false
+            TurboRuntime.upiSafetyPaused = false
+            TurboRuntime.save(ctx)
+            TurboForegroundService.requestManualAccessibilityResume(ctx)
+            SoundChime.playToggle(true)
+            toast("RideHelper ON (RT)")
+            dotView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            dotView?.invalidate()
+            return
+        }
         if (!TurboRuntime.enabled || TurboRuntime.pause) {
             if (!AuthSession.hasPro(ctx)) {
                 toast("RideHelper Pro activation is required to turn Turbo on.")
@@ -610,9 +633,12 @@ class FloatingOverlayController(private val ctx: Context) {
         } else {
             TurboRuntime.pause = true
             offByCircle = true
+            TurboRuntime.upiSafetyPaused = true
             TurboRuntime.save(ctx)
+            FloatingOverlayController.showStandalone(ctx)
+            TurboForegroundService.requestManualAccessibilityPause(ctx)
             SoundChime.playToggle(false)
-            toast("RideHelper Paused")
+            toast("RideHelper OFF — Accessibility paused")
         }
         dotView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         dotView?.invalidate()
@@ -815,6 +841,13 @@ class FloatingOverlayController(private val ctx: Context) {
 
         fun refreshNow() {
             current?.refresh()
+        }
+
+        fun showStandalone(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                !android.provider.Settings.canDrawOverlays(context)
+            ) return
+            FloatingOverlayController(context.applicationContext, standaloneOverlay = true).onServiceAttached()
         }
 
         fun clearPausedBadge() {

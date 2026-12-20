@@ -321,6 +321,30 @@ open class TurboForegroundService : Service() {
                 if (!TurboRuntime.enabled) return START_NOT_STICKY
                 return START_STICKY
             }
+            ACTION_MANUAL_PAUSE_ACCESSIBILITY -> {
+                TurboRuntime.pause = true
+                TurboRuntime.upiSafetyPaused = true
+                TurboRuntime.save(this)
+                val handler = upiHandler ?: expiryHandler
+                handler.post {
+                    if (!setAccessibilityEnabledViaSecure(false)) {
+                        TripAccessibilityService.disableNow()
+                    }
+                    runCatching {
+                        getSystemService(NotificationManager::class.java).notify(7, notification())
+                    }
+                }
+                return START_STICKY
+            }
+            ACTION_MANUAL_RESUME_ACCESSIBILITY -> {
+                TurboRuntime.pause = false
+                TurboRuntime.upiSafetyPaused = false
+                TurboRuntime.enabled = true
+                TurboRuntime.save(this)
+                val handler = upiHandler ?: expiryHandler
+                handler.post { resumeAccessibilityCompat() }
+                return START_STICKY
+            }
         }
         if (!TurboRuntime.enabled) {
             stopSelf()
@@ -607,11 +631,33 @@ open class TurboForegroundService : Service() {
         const val ACTION_STOP = "com.tripfilter.turbo.STOP"
         const val ACTION_UPI_PAUSED = "com.tripfilter.turbo.UPI_PAUSED"
         const val ACTION_RESUME_ACCESSIBILITY = "com.tripfilter.turbo.RESUME_ACCESSIBILITY"
+        const val ACTION_MANUAL_PAUSE_ACCESSIBILITY = "com.tripfilter.turbo.MANUAL_PAUSE_ACCESSIBILITY"
+        const val ACTION_MANUAL_RESUME_ACCESSIBILITY = "com.tripfilter.turbo.MANUAL_RESUME_ACCESSIBILITY"
         const val EXTRA_UPI_PKG = "upi_pkg"
         internal const val UNBOUND_REBIND_GRACE_MS = 6_000L
         @Volatile private var instance: TurboForegroundService? = null
         @Volatile private var pendingUpiPauseUntilMs = 0L
         @Volatile private var resumedFromUpiFlag = false
+
+        fun requestManualAccessibilityPause(context: Context) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, com.core.helper.BackgroundKeepService::class.java)
+                        .setAction(ACTION_MANUAL_PAUSE_ACCESSIBILITY)
+                )
+            }
+        }
+
+        fun requestManualAccessibilityResume(context: Context) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, com.core.helper.BackgroundKeepService::class.java)
+                        .setAction(ACTION_MANUAL_RESUME_ACCESSIBILITY)
+                )
+            }
+        }
 
         internal data class UpiUsageStep(
             val latestPkg: String,

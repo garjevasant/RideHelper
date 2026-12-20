@@ -4153,6 +4153,10 @@ open class TripAccessibilityService : AccessibilityService() {
 
         fun isRunning(): Boolean = instance != null
 
+        fun disableNow() {
+            runCatching { instance?.disableSelf() }
+        }
+
         fun refreshPill(context: Context) {
             FloatingOverlayController.refreshNow()
         }

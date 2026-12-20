@@ -1982,6 +1982,23 @@ open class TripAccessibilityService : AccessibilityService() {
         val existing = olaThread
         if (armId == olaArmKey && existing != null && existing.isAlive) return
         olaArmKey = armId
+        st.key = tripKey
+        st.pkg = pkg
+        st.fare = trip.fare
+        st.pickupKm = trip.pickupKm
+        st.tripKm = trip.tripKm
+        st.pickupAddr = trip.pickupAddr
+        st.dropAddr = trip.dropAddr
+        st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
+        st.lastTapBtn = nodeText(node).ifBlank { btnLabel(node) }.take(18)
+        st.lastTapVid = node.viewIdResourceName.orEmpty().substringAfter(":id/", node.viewIdResourceName.orEmpty()).take(40)
+        val initRect = Rect()
+        runCatching { node.getBoundsInScreen(initRect) }
+        if (!initRect.isEmpty && initRect.left >= 0 && initRect.top >= 0) {
+            st.lastTapBounds = "${initRect.left},${initRect.top},${initRect.right},${initRect.bottom}"
+            st.lastTapX = initRect.centerX()
+            st.lastTapY = safeY(initRect, st.lastTapX)
+        }
         Thread({
             olaWatchLoop(pkg, tripKey, armId, node, trip, startedNs, rapidOnly = false)
         }, "OlaFire").also {

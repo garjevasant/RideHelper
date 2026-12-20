@@ -1107,6 +1107,7 @@ class MainActivity : AppCompatActivity() {
         val timeLeft = expiry - TrustedClock.nowMs(this)
         val renewalWindow = pro && !isAdmin && timeLeft in 1L..TimeUnit.HOURS.toMillis(2)
         val lastHour = pro && !isAdmin && timeLeft in 1L..TimeUnit.HOURS.toMillis(1)
+        val showHeaderExtras = b.homePanel.visibility == View.VISIBLE
         if (!pro || !renewalWindow) renewExpanded = false
         accountCheckHandler.removeCallbacks(proCountdownRunnable)
         if (lastHour) {
@@ -1135,7 +1136,7 @@ class MainActivity : AppCompatActivity() {
             b.headerBadge.text = "👑 PRO"
             b.headerBadge.setTextColor(android.graphics.Color.parseColor("#FBBF24"))
         }
-        if (!isAdmin) {
+        if (!isAdmin && showHeaderExtras) {
             b.headerValidityRow.visibility = View.VISIBLE
             b.headerValidTillText.visibility = View.VISIBLE
             b.headerRechargeButton.visibility = View.VISIBLE
@@ -1909,6 +1910,14 @@ class MainActivity : AppCompatActivity() {
             loadReferralSection(forceRefresh = true)
         }
         val onHome = pageId == R.id.nav_home
+        b.headerWelcomeCard.visibility = if (onHome) View.VISIBLE else View.GONE
+        if (!onHome) {
+            b.headerValidityRow.visibility = View.GONE
+            b.headerValidTillText.visibility = View.GONE
+            b.headerRechargeButton.visibility = View.GONE
+        } else {
+            updateProMembershipUi()
+        }
         b.homeWhatsappHelpButton.visibility = if (onHome) View.VISIBLE else View.GONE
         if (onHome) {
             startWhatsappHelpAnimLoop(initialDelayMs = 800L)

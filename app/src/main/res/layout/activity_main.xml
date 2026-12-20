@@ -83,6 +83,7 @@
 
     <!-- SECTION 2: DISTINCT DARK PURPLE WELCOME CARD -->
     <LinearLayout
+        android:id="@+id/headerWelcomeCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
@@ -139,12 +140,12 @@
 
             <TextView
                 android:id="@+id/welcomeTitle"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:letterSpacing="0.02"
-                android:maxWidth="180dp"
                 android:singleLine="true"
                 android:text="@string/welcome_driver"
                 android:textColor="#FFFFFF"
@@ -1823,11 +1824,16 @@
                                 android:layout_height="44dp"
                                 android:layout_weight="1"
                                 android:background="@drawable/bg_hero_msg"
+                                android:drawableEnd="@drawable/ic_dropdown_arrow"
+                                android:drawablePadding="8dp"
+                                android:dropDownVerticalOffset="4dp"
                                 android:hint="@string/goto_area_hint"
                                 android:imeOptions="actionDone"
                                 android:inputType="text"
                                 android:maxLines="1"
-                                android:paddingHorizontal="12dp"
+                                android:paddingStart="12dp"
+                                android:paddingEnd="8dp"
+                                android:popupBackground="@drawable/bg_clay_surface"
                                 android:textColor="#FFFFFF"
                                 android:textColorHint="#94A3B8"
                                 android:textSize="13sp" />
@@ -1907,10 +1913,12 @@
                                 android:id="@+id/maxPickupKmInput"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
+                                android:hint="@string/max_pickup_km_hint"
                                 android:inputType="numberDecimal"
                                 android:maxLines="1"
                                 android:textColor="#FFFFFF"
-                                android:textSize="14sp"
+                                android:textColorHint="#A7F3D0"
+                                android:textSize="12sp"
                                 android:textStyle="bold" />
                         </com.google.android.material.textfield.TextInputLayout>
 
@@ -1934,10 +1942,12 @@
                                 android:id="@+id/maxDropKmInput"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
+                                android:hint="@string/max_drop_km_hint"
                                 android:inputType="numberDecimal"
                                 android:maxLines="1"
                                 android:textColor="#FFFFFF"
-                                android:textSize="14sp"
+                                android:textColorHint="#93C5FD"
+                                android:textSize="12sp"
                                 android:textStyle="bold" />
                         </com.google.android.material.textfield.TextInputLayout>
 

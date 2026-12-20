@@ -342,7 +342,7 @@
     <string name="goto_enter_area_toast">Enter an area name to add</string>
     <string name="goto_max_limit_toast">Maximum 200 Go-To areas allowed</string>
     <string name="goto_duplicate_toast">Area already added</string>
-    <string name="goto_added_fmt">Added \"%1$s\" (%2$d/10)</string>
+    <string name="goto_added_fmt">Added \"%1$s\" (%2$d/200)</string>
     <string name="goto_removed_fmt">Removed \"%1$s\"</string>
     <string name="distance_limits_title">Pickup &amp; Drop Distance Filter</string>
     <string name="max_pickup_km_hint">Max Pickup (km)</string>

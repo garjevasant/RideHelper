@@ -1679,6 +1679,10 @@ class TurboRuntimeTest {
         assertTrue(TripAccessibilityService.isSafeTapPoint(722, 1206, 1080, 2400))
         assertFalse(TripAccessibilityService.isSafeTapPoint(3, 1206, 1080, 2400))
         assertFalse(TripAccessibilityService.isSafeTapPoint(722, 2390, 1080, 2400))
+        assertTrue(HelperTap.isTouchInjectionFailureLine("ERR inject refused (down=false, up=false)"))
+        assertTrue(HelperTap.isTouchInjectionFailureLine("ERR fast tap refused; using normal touch fallback"))
+        assertTrue(HelperTap.isTouchInjectionFailureLine("ERR inject fast-tap exception: SecurityException"))
+        assertFalse(HelperTap.isTouchInjectionFailureLine("OK fast tap injected at 425,786"))
     }
 
     @Test

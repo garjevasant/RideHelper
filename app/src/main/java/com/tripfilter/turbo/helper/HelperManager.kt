@@ -212,6 +212,12 @@ object HelperTap {
         }
     }
 
+    internal fun isTouchInjectionFailureLine(line: String): Boolean {
+        return line.startsWith("ERR inject") ||
+            line.startsWith("ERR input tap") ||
+            line.startsWith("ERR fast tap refused")
+    }
+
     private fun readLoop(socket: Socket, reader: BufferedReader) {
         try {
             while (true) {
@@ -225,7 +231,7 @@ object HelperTap {
                     }
                 } else if (line.startsWith("OK touch injected") || line.startsWith("OK fast tap injected")) {
                     touchVerified = true
-                } else if (line.startsWith("ERR inject") || line.startsWith("ERR input tap")) {
+                } else if (isTouchInjectionFailureLine(line)) {
                     injectBroken = true
                     touchVerified = false
                     Log.w("ServiceHelper", "TapDaemon blocked, switching to Accessibility tap: $line")

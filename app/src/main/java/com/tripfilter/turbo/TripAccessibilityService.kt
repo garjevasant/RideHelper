@@ -184,6 +184,9 @@ open class TripAccessibilityService : AccessibilityService() {
             tripKm = -1.0
             speedMs = 0L
             sent = false
+            sentAt = 0L
+            lastTapAt = 0L
+            tapCount = 0
             btn = null
             lastTapX = 0
             lastTapY = 0
@@ -2709,9 +2712,23 @@ open class TripAccessibilityService : AccessibilityService() {
     private fun confirmActiveBooking(pkg: String) {
         val appLabel = TurboRuntime.appName(pkg)
         val st = stateFor(appLabel)
-        captureConfirmationDetails(pkg, appLabel, st)
-        val pendingInfo = TurboRuntime.peekPendingAcceptance(pkg)
-        val pendingAddrs = TurboRuntime.peekPendingAddresses(pkg)
+        val prePendingInfo = TurboRuntime.peekPendingAcceptance(pkg)
+        val prePendingAddrs = TurboRuntime.peekPendingAddresses(pkg)
+        if (st.pickupAddr.isNullOrBlank()) {
+            st.pickupAddr = st.lastTappedPickupAddr?.takeIf { it.isNotBlank() }
+                ?: prePendingAddrs?.first?.takeIf { it.isNotBlank() }
+        }
+        if (st.dropAddr.isNullOrBlank()) {
+            st.dropAddr = st.lastTappedDropAddr?.takeIf { it.isNotBlank() }
+                ?: prePendingAddrs?.second?.takeIf { it.isNotBlank() }
+        }
+        if (st.pickupKm < 0.0 && st.lastTappedPickupKm >= 0.0) st.pickupKm = st.lastTappedPickupKm
+        if (st.tripKm < 0.0 && st.lastTappedTripKm >= 0.0) st.tripKm = st.lastTappedTripKm
+        if (st.pickupAddr.isNullOrBlank() || st.dropAddr.isNullOrBlank()) {
+            captureConfirmationDetails(pkg, appLabel, st)
+        }
+        val pendingInfo = prePendingInfo
+        val pendingAddrs = prePendingAddrs
         val candidateRideId = when {
             st.rideId > 0L -> st.rideId
             st.hasRecentTap() -> st.lastTappedRideId
@@ -2778,6 +2795,13 @@ open class TripAccessibilityService : AccessibilityService() {
                 speedMs
             )
             val resolvedDispatch = if (st.lastDispatchMs > 0L || st.lastTapVia.startsWith("HelperTap")) st.lastDispatchMs else speedMs
+            st.rideId = rideId
+            if (st.fare <= 0.0 && fare > 0.0) st.fare = fare
+            if (st.pickupKm < 0.0 && pickupKm >= 0.0) st.pickupKm = pickupKm
+            if (st.tripKm < 0.0 && tripKm >= 0.0) st.tripKm = tripKm
+            if (st.pickupAddr.isNullOrBlank() && !pickupAddr.isNullOrBlank()) st.pickupAddr = pickupAddr
+            if (st.dropAddr.isNullOrBlank() && !dropAddr.isNullOrBlank()) st.dropAddr = dropAddr
+            if (st.speedMs <= 0L && speedMs > 0L) st.speedMs = speedMs
             val confirmationDetail = diagnosticContext(st, "total=${speedMs}ms; conf=VISIBLE")
             logTripConsole("ACCEPTED", appLabel, st, "total=${speedMs}ms; conf=VISIBLE")
             FirebaseUserRepo.recordDiagnosticEvent(

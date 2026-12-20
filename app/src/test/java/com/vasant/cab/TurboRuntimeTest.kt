@@ -1665,6 +1665,11 @@ class TurboRuntimeTest {
         assertEquals("Dr. Pet, Lane Number 6 Madhav Nagar Dhanori Pune", parsedOffer.pickupAddr)
         assertNull(parsedOffer.dropAddr)
         assertTrue(OutcomeText.looksLikeOffer(realOffer, TurboRuntime.defaultKeywords()))
+
+        val navOverlay = listOf("₹194", "1.0 km", "Map Marker", "2.0 km", "पिक-अप वर जा")
+        val parsedNav = RideParser.parse(navOverlay, TurboRuntime.defaultKeywords())
+        assertNull(parsedNav.pickupAddr)
+        assertNull(parsedNav.dropAddr)
     }
 
     @Test

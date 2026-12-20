@@ -746,6 +746,11 @@ object RideParser {
             lower == "drop" || lower == "drop location" || lower.startsWith("drop to be updated") ||
             lower == "google map" || lower == "google maps" || lower == "google नकाशा" ||
             lower == "gmap" || lower == "map" || lower == "navi" || lower == "more options" ||
+            lower == "map marker" || lower == "pin location" ||
+            lower == "पिक-अप वर जा" || lower == "पिकअप वर जा" ||
+            lower == "go to pickup" || lower == "go to drop" ||
+            lower == "start ride" || lower == "reached pickup" ||
+            lower == "navigate" || lower == "नेव्हिगेट" ||
             lower.contains("कालबाह्य") || lower.contains("वैधता") || lower.contains("योजना") ||
             lower.contains("रिचार्ज") || lower.startsWith("pay ") ||
             lower == "old to new" || lower == "new to old" ||

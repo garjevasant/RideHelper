@@ -19,8 +19,8 @@ android {
         applicationId = "com.vasant.ridehelper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 132
-        versionName = "1.0.17"
+        versionCode = 133
+        versionName = "1.0.18"
         resourceConfigurations += listOf("en", "hi", "mr")
     }
 

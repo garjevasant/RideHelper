@@ -1200,6 +1200,27 @@ class TurboRuntimeTest {
         )
         org.junit.Assert.assertNull(reminderPoisoned.pickupAddr)
         org.junit.Assert.assertNull(reminderPoisoned.dropAddr)
+
+        val olaListHeaderPoisoned = RideParser.parse(
+            listOf("1 ride", "Old to New", "Recommended for you", "₹210", "Live 1", "Available 0"),
+            TurboRuntime.defaultKeywords()
+        )
+        org.junit.Assert.assertNull(olaListHeaderPoisoned.pickupAddr)
+        org.junit.Assert.assertNull(olaListHeaderPoisoned.dropAddr)
+
+        val olaListRealCard = RideParser.parse(
+            listOf(
+                "1 ride", "Old to New", "Auto · Cash", "₹210", "₹20/km",
+                "1.5 km · 6 mins", "King's Way, Ghorpadi, Pune",
+                "4.1 km · 17 mins", "PVR Cinemas Koregaon Park", "Accept"
+            ),
+            TurboRuntime.defaultKeywords()
+        )
+        assertEquals(210.0, olaListRealCard.fare, 0.01)
+        assertEquals(1.5, olaListRealCard.pickupKm, 0.01)
+        assertEquals(4.1, olaListRealCard.tripKm, 0.01)
+        assertEquals("King's Way, Ghorpadi, Pune", olaListRealCard.pickupAddr)
+        assertEquals("PVR Cinemas Koregaon Park", olaListRealCard.dropAddr)
     }
 
     @Test

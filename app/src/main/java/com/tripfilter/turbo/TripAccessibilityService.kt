@@ -1263,7 +1263,7 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         nodes.add(node)
         val t = node.text?.toString()
-        val d = node.contentDescription?.toString()
+        val d = if (t.isNullOrEmpty()) node.contentDescription?.toString() else null
         val childTextStart = texts.size
         if (!t.isNullOrEmpty()) {
             texts.add(t)
@@ -2487,13 +2487,12 @@ open class TripAccessibilityService : AccessibilityService() {
                 for (root in roots) {
                     val scan = scanRoot(root, 600)
                     if (scan.texts.isEmpty()) continue
-                    if (app == "Uber" && scan.texts.any { OutcomeText.isLost(it) }) continue
+                    if (scan.texts.any { OutcomeText.isLost(it) } || OutcomeText.isNonOfferScreen(scan.texts)) continue
                     val parsed = RideParser.parse(scan.texts, acceptWords)
-                    if (app == "Uber") {
-                        val validOfferOrTrip = (parsed.fare >= 10.0 && parsed.hasDistances) ||
-                            (!OutcomeText.looksLikeOffer(scan.texts, acceptWords) && OutcomeText.hasStrongPostAccept(scan.texts))
-                        if (!validOfferOrTrip) continue
-                    }
+                    val hasAnyDistance = parsed.hasDistances || parsed.pickupKm >= 0.0 || parsed.tripKm >= 0.0
+                    val validOfferOrTrip = (parsed.fare >= 10.0 && hasAnyDistance) ||
+                        (!OutcomeText.looksLikeOffer(scan.texts, acceptWords) && OutcomeText.hasStrongPostAccept(scan.texts))
+                    if (!validOfferOrTrip) continue
                     if (bestPickup.isNullOrBlank() && !parsed.pickupAddr.isNullOrBlank()) {
                         bestPickup = parsed.pickupAddr
                     }
@@ -3167,7 +3166,7 @@ open class TripAccessibilityService : AccessibilityService() {
         var climbAfterMatch = 0
         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-        val minCardHeightPx = (screenH * 0.12f).toInt().coerceAtLeast(140)
+        val minCardHeightPx = (screenH * 0.16f).toInt().coerceAtLeast(180)
         val leftRailCutoffPx = (screenW * 0.08f).toInt()
         val bounds = Rect()
         val isUberPkg = btn.packageName?.toString()?.let { DriverApps.nameOf(it) == "Uber" } == true
@@ -3210,17 +3209,18 @@ open class TripAccessibilityService : AccessibilityService() {
                     val fastFare = fastExtractFare(container)
                     if (fastFare >= 0.0) trip = trip.copy(fare = fastFare)
                 }
-                val hasDistanceOrAddr = trip.hasDistances ||
-                    trip.pickupKm >= 0.0 ||
-                    trip.tripKm >= 0.0 ||
+                val hasAnyDist = trip.hasDistances || trip.pickupKm >= 0.0 || trip.tripKm >= 0.0
+                val hasDistanceOrAddr = hasAnyDist ||
                     !trip.pickupAddr.isNullOrBlank() ||
                     !trip.dropAddr.isNullOrBlank()
                 val valid = trip.fare >= 0.0 && (allowFareOnly || hasDistanceOrAddr)
                 if (valid && !mixedMultiOrder) {
                     if (best == null) {
                         best = scan to trip
-                        // Fire as soon as the first valid offer card parses on Rapido, or on Ola when Go-To is OFF.
-                        if (isRapidoPkg || (isOlaPkg && (!TurboRuntime.gotoEnabled || TurboRuntime.gotoAreas.isEmpty()))) {
+                        // Fire immediately once a real distance-verified card parses on Rapido, or on Ola when Go-To is OFF.
+                        if ((isRapidoPkg && (hasAnyDist || allowFareOnly)) ||
+                            (isOlaPkg && hasAnyDist && (!TurboRuntime.gotoEnabled || TurboRuntime.gotoAreas.isEmpty()))
+                        ) {
                             return best
                         }
                     } else {
@@ -3664,7 +3664,14 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         }
         if (candidates.isEmpty()) {
-            if (idOnly || !hasFastFareSignal(root, acceptWords)) return null
+            if (idOnly) return null
+            val winRect = Rect()
+            root.getBoundsInScreen(winRect)
+            val dm = resources.displayMetrics
+            if (!isSubstantialWindowBounds(winRect.isEmpty, winRect.width(), winRect.height(), dm.widthPixels, dm.heightPixels)) {
+                return null
+            }
+            if (!hasFastFareSignal(root, acceptWords)) return null
             candidates.addAll(
                 findFastAcceptByWords(
                     pkg, root, acceptWords,

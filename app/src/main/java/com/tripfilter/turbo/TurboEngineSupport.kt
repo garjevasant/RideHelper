@@ -324,7 +324,11 @@ object RideParser {
         Pattern.CASE_INSENSITIVE
     )
     private val NOT_PLACE_WORD = Pattern.compile(
-        "\\b(?:payment|exclusive|trip|away|fare|rating|verified|surge|included|toll|bonus|incentive|match|confirm|accept|decline|online|offline|per\\s+km|view\\s+all|bharattaxi|rapido|uber|ola|captain|bike|auto|cab|parcel|cash|upi|wallet|otp)\\b|/km",
+        "\\b(?:payment|exclusive|trip|away|fare|rating|verified|surge|included|toll|bonus|incentive|match|confirm|accept|decline|online|offline|per\\s+km|view\\s+all|bharattaxi|rapido|uber|ola|captain|bike|auto|cab|parcel|cash|upi|wallet|otp|recommended|sort\\s+by|old\\s+to\\s+new|new\\s+to\\s+old|high\\s+to\\s+low|low\\s+to\\s+high)\\b|/km",
+        Pattern.CASE_INSENSITIVE
+    )
+    private val NON_PLACE_COUNT_BADGE = Pattern.compile(
+        "^\\s*(?:[0-9]+\\s*(?:rides?|orders?|trips?)|(?:live|available|missed)\\s+[0-9]+)\\s*$",
         Pattern.CASE_INSENSITIVE
     )
     private val PICKUP_HEADER = Pattern.compile(
@@ -720,13 +724,19 @@ object RideParser {
         if (line.length < 3 || line.contains('₹') || !line.any { it.isLetter() }) return false
         if (STOPS.matcher(line).matches() || TRIP_CHIP.matcher(line).matches() ||
             NUMBER.matcher(line).matches() || DIST_START.matcher(line).matches() ||
-            CHIP.matcher(line).matches()
+            CHIP.matcher(line).matches() || NON_PLACE_COUNT_BADGE.matcher(line).matches()
         ) {
             return false
         }
         val lower = line.lowercase(Locale.ROOT)
         if (lower == "pick up" || lower == "pickup" || lower == "pickup location" ||
             lower == "drop" || lower == "drop location" || lower.startsWith("drop to be updated") ||
+            lower == "old to new" || lower == "new to old" ||
+            lower == "high to low" || lower == "low to high" ||
+            lower == "recommended for you" || lower == "nearest first" || lower == "farthest first" ||
+            lower == "sort by" || lower == "live rides" || lower == "available rides" ||
+            lower == "all rides" || lower == "missed rides" || lower == "no rides" ||
+            lower == "जुन्यापासून नवीन" || lower == "नवीन ते जुने" ||
             lower == "ride helper" || lower == "ridehelper" ||
             lower.startsWith("ride helper ") || lower.startsWith("ridehelper ") ||
             lower.contains("another driver") || lower.contains("other driver") ||

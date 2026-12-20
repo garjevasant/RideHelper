@@ -67,7 +67,8 @@ object AppNotifier {
         notificationId: Int,
         title: String,
         body: String,
-        forceMandatoryUpdate: Boolean = false
+        forceMandatoryUpdate: Boolean = false,
+        openUpdate: Boolean = false
     ) {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -88,6 +89,7 @@ object AppNotifier {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (forceMandatoryUpdate) putExtra("force_mandatory_update", true)
+            if (openUpdate || forceMandatoryUpdate) putExtra("open_update", true)
         }
         val pi = PendingIntent.getActivity(
             context,

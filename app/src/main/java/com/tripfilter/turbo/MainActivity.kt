@@ -274,6 +274,7 @@ class MainActivity : AppCompatActivity() {
         }
         bindState()
         bindActions()
+        handleUpdateNotificationIntent(intent)
         connectivitySession = ConnectivityMonitor.Session(this) {
             loadAnnouncementForUser(force = true)
             refreshAccountEntitlement(force = true)
@@ -328,6 +329,7 @@ class MainActivity : AppCompatActivity() {
         if (tab != 0 && ::b.isInitialized) {
             b.bottomNav.selectedItemId = tab
         }
+        handleUpdateNotificationIntent(intent)
         handlePairingNotificationIntent(intent)
         handleMandatoryUpdatePushIntent(intent)
     }
@@ -340,6 +342,33 @@ class MainActivity : AppCompatActivity() {
             loadAnnouncementForUser(force = true)
             refreshAccountEntitlement(force = true)
             triggerMandatoryUpdateDialogNow("")
+        }
+    }
+
+    private fun handleUpdateNotificationIntent(intent: Intent?) {
+        if (intent == null || !intent.getBooleanExtra("open_update", false)) return
+        intent.removeExtra("open_update")
+        val mandatory = intent.getBooleanExtra("force_mandatory_update", false)
+        if (!::b.isInitialized || isFinishing || isDestroyed) return
+        AppUpdater.checkLatest(this, force = true) { result ->
+            if (isFinishing || isDestroyed) return@checkLatest
+            result.onSuccess { info ->
+                if (info.isNewer || mandatory) {
+                    AppUpdater.showUpdateDialog(this, info, mandatory = mandatory)
+                } else {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.update_latest_msg_fmt, AppUpdater.currentVersionName(this)),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }.onFailure { err ->
+                Toast.makeText(
+                    this,
+                    ConnectivityMonitor.friendlyNetworkError(this, err),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
@@ -747,6 +776,9 @@ class MainActivity : AppCompatActivity() {
                     b.updateCardStatusPill.setTextColor(ContextCompat.getColor(this, R.color.turbo_warning))
                     b.updateCardMessage.text = getString(R.string.update_available_msg_fmt, info.tagName)
                     b.checkUpdateButton.text = getString(R.string.update_download_btn_fmt, info.tagName)
+                    b.checkUpdateButton.setOnClickListener {
+                        AppUpdater.showUpdateDialog(this, info, mandatory = mandatoryUpdateRequired)
+                    }
                     val notifKey = "notified_update_${info.tagName}"
                     if (!reminderPrefs.getBoolean(notifKey, false)) {
                         reminderPrefs.edit().putBoolean(notifKey, true).apply()
@@ -754,7 +786,8 @@ class MainActivity : AppCompatActivity() {
                             this,
                             2001,
                             getString(R.string.notif_update_title),
-                            getString(R.string.update_available_msg_fmt, info.tagName)
+                            getString(R.string.update_available_msg_fmt, info.tagName),
+                            openUpdate = true
                         )
                     }
                     if (!AppUpdater.isBusyWithUpdate() &&
@@ -769,12 +802,14 @@ class MainActivity : AppCompatActivity() {
                     if (!autoPrompt) {
                         Toast.makeText(this, getString(R.string.update_latest_msg_fmt, current), Toast.LENGTH_SHORT).show()
                     }
+                    b.checkUpdateButton.setOnClickListener { checkAppUpdate(autoPrompt = false) }
                 }
             }.onFailure { err ->
                 if (!autoPrompt) {
                     val friendly = ConnectivityMonitor.friendlyNetworkError(this, err)
                     connectivitySession?.notifyNetworkFailure()
                     b.updateCardMessage.text = friendly
+                    b.checkUpdateButton.setOnClickListener { checkAppUpdate(autoPrompt = false) }
                     Toast.makeText(this, friendly, Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1765,7 +1800,8 @@ class MainActivity : AppCompatActivity() {
                 this,
                 2002,
                 getString(R.string.msg_from_ridehelper),
-                localizedMsg
+                localizedMsg,
+                openUpdate = needsGlobalUpdate || looksLikeUpdateMsg
             )
         }
         if (announcement.showAlert && !needsGlobalUpdate) {

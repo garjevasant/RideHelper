@@ -23,7 +23,7 @@ data class SpeedLog(
 object TurboRuntime {
     const val CLICK_COOLDOWN_MS = 3_000L
     const val DUPLICATE_TRIP_WINDOW_MS = 4_000L
-    const val MAX_GOTO_AREAS = 10
+    const val MAX_GOTO_AREAS = 200
     private const val PENDING_ACCEPTANCE_WINDOW_MS = 180_000L
     const val OLA = "com.olacabs.oladriver"
     const val UBER = "com.ubercab.driver"

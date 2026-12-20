@@ -334,13 +334,13 @@
     <string name="auto_decline_title">Auto-Decline Low Rides</string>
     <string name="auto_decline_sub">Automatically tap Reject / × on skipped rides</string>
     <string name="goto_filter_title">Go-To Area Filter</string>
-    <string name="goto_filter_sub">Only accept rides matching your added areas (max 10 · EN / HI / MR)</string>
+    <string name="goto_filter_sub">Only accept rides matching your added areas (up to 200 · EN / HI / MR)</string>
     <string name="goto_area_hint">Add area (e.g. Airport, Wakad, पुणे)</string>
     <string name="goto_add_btn">+ Add</string>
-    <string name="goto_count_fmt">%1$d / 10 areas</string>
-    <string name="goto_empty_list">No areas added yet. Add up to 10 area names above.</string>
+    <string name="goto_count_fmt">%1$d / 200 areas</string>
+    <string name="goto_empty_list">No areas added yet. Add up to 200 area names above.</string>
     <string name="goto_enter_area_toast">Enter an area name to add</string>
-    <string name="goto_max_limit_toast">Maximum 10 Go-To areas allowed</string>
+    <string name="goto_max_limit_toast">Maximum 200 Go-To areas allowed</string>
     <string name="goto_duplicate_toast">Area already added</string>
     <string name="goto_added_fmt">Added \"%1$s\" (%2$d/10)</string>
     <string name="goto_removed_fmt">Removed \"%1$s\"</string>

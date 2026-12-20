@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -490,6 +491,7 @@ class MainActivity : AppCompatActivity() {
             if (value) renderGotoAreasList()
             TurboRuntime.save(this)
         }
+        setupGotoSuggestions()
         b.gotoAddButton.setOnClickListener { addGotoAreaFromInput() }
         b.gotoAreasInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
@@ -705,6 +707,21 @@ class MainActivity : AppCompatActivity() {
         b.bottomNav.setOnItemSelectedListener { itemId ->
             if (!changingPage) showPage(itemId)
             true
+        }
+    }
+
+    private fun setupGotoSuggestions() {
+        val locations = PUNE_GOTO_SUGGESTIONS.toList()
+        val adapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, locations)
+        b.gotoAreasInput.setAdapter(adapter)
+        b.gotoAreasInput.threshold = 1
+        b.gotoAreasInput.setOnItemClickListener { parent, _, position, _ ->
+            val selected = parent.getItemAtPosition(position)?.toString().orEmpty()
+            if (selected.isNotBlank()) {
+                b.gotoAreasInput.setText(selected)
+                b.gotoAreasInput.setSelection(selected.length)
+                addGotoAreaFromInput()
+            }
         }
     }
 
@@ -2818,6 +2835,42 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val ACTION_ACCOUNT_REVOKED = "com.vasant.cab.ACCOUNT_REVOKED"
         const val EXTRA_FIRST_TIME_WELCOME = "first_time_welcome"
+        private val PUNE_GOTO_SUGGESTIONS = arrayOf(
+            "Pune", "Shivajinagar", "Deccan Gymkhana", "Camp", "Pune Cantonment", "MG Road",
+            "Koregaon Park", "Boat Club Road", "Bund Garden Road", "Dhole Patil Road", "Sangamwadi",
+            "Yerawada", "Tadiwala Road", "Swargate", "Model Colony", "Prabhat Road", "Law College Road",
+            "Senapati Bapat Road", "FC Road", "JM Road", "Gokhale Nagar", "Bhosale Nagar", "Mukund Nagar",
+            "Salisbury Park", "Gultekdi", "Market Yard", "Parvati", "Sahakar Nagar", "Kasba Peth",
+            "Shaniwar Peth", "Budhwar Peth", "Raviwar Peth", "Somwar Peth", "Mangalwar Peth",
+            "Guruwar Peth", "Shukrawar Peth", "Sadashiv Peth", "Narayan Peth", "Nana Peth", "Rasta Peth",
+            "Bhawani Peth", "Ganesh Peth", "Ganj Peth", "Mahatma Phule Peth", "Ghorpade Peth",
+            "Kharadi", "Viman Nagar", "Kalyani Nagar", "Wadgaon Sheri", "Hadapsar", "Magarpatta City",
+            "Amanora Park Town", "Mundhwa", "Keshav Nagar", "Wagholi", "Chandan Nagar", "Sopan Baug",
+            "Ghorpadi", "B.T. Kawade Road", "Fatima Nagar", "Wanowrie", "Wanwadi", "Ramtekdi",
+            "Manjri Budruk", "Manjri Khurd", "Sasane Nagar", "Bhekrai Nagar", "Phursungi", "Shewalwadi",
+            "Loni Kalbhor", "Kesnand", "Bakori", "Awhalwadi", "Uruli Kanchan", "Uruli Devachi",
+            "Kothrud", "Baner", "Balewadi", "Aundh", "Pashan", "Bavdhan", "Warje", "Karve Nagar",
+            "Erandwane", "Wakad", "Hinjewadi", "Hinjewadi Phase 1", "Hinjewadi Phase 2", "Hinjewadi Phase 3",
+            "Sus", "Mahalunge", "Baner-Pashan Link Road", "Pashan-Sus Road", "Bhugaon", "Bhukum",
+            "Lavale", "Nande", "Marunji", "Pirangut", "Paud Road", "Chandani Chowk", "Bhusari Colony",
+            "Ideal Colony", "Vanaz", "Rambaug Colony", "Shivane", "Uttam Nagar", "Kondhawe Dhawade",
+            "Khadakwasla", "Nanded City", "Kirkatwadi", "Kondhwa", "Kondhwa Budruk", "Kondhwa Khurd",
+            "Katraj", "Bibwewadi", "Dhankawadi", "NIBM Road", "NIBM Annexe", "Mohammedwadi", "Undri",
+            "Pisoli", "Sinhagad Road", "Dhayari", "Salunke Vihar", "Lulla Nagar", "Ganga Dham",
+            "Sukhsagar Nagar", "Balaji Nagar", "Padmavati", "Ambegaon", "Ambegaon Budruk", "Ambegaon Khurd",
+            "Narhe", "Vadgaon Budruk", "Hingne Khurd", "Anand Nagar", "Manik Baug", "Yewalewadi",
+            "Handewadi", "Wadki", "Khed Shivapur", "Vishrantwadi", "Dhanori", "Lohegaon", "Tingre Nagar",
+            "Dighi", "Kalas", "Khadki", "Bopodi", "Dapodi", "Sanjay Park", "Vidyanagar", "Charholi",
+            "Charholi Budruk", "Charholi Khurd", "Alandi", "Bopkhel", "Range Hills", "Wakadewadi",
+            "Old Sangvi", "New Sangvi", "Pimple Gurav", "Pimple Saudagar", "Pimple Nilakh", "Pimpri",
+            "Chinchwad", "Pimpri-Chinchwad", "Akurdi", "Nigdi", "Pradhikaran", "Bhosari", "Moshi",
+            "Ravet", "Tathawade", "Punawale", "Thergaon", "Kalewadi", "Rahatani", "Chikhali", "Kiwale",
+            "Mamurdi", "Dehu", "Dehu Road", "Talawade", "Kasarwadi", "Phugewadi", "Chakan",
+            "Talegaon Dabhade", "Somatne Phata", "Gahunje", "Maan", "Sangavade", "Shikrapur", "Sanaswadi",
+            "Ranjangaon", "Koregaon Bhima", "Saswad", "Jejuri", "Daund", "Shirur", "Baramati", "Bhor",
+            "Lonavala", "Kamshet", "Mulshi", "Panshet", "Lavasa", "Rajgurunagar", "Manchar", "Narayangaon",
+            "Junnar", "Alephata", "Pune Airport"
+        )
     }
 
     private fun refreshHelperUi() {

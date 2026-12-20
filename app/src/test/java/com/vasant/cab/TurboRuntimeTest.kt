@@ -1508,13 +1508,13 @@ class TurboRuntimeTest {
     }
 
     @Test
-    fun parseAreasCapsAtTenAndDeduplicates() {
-        val raw = "Airport, Wakad, airport, Baner, Hinjewadi, Kothrud, Aundh, Kharadi, Viman Nagar, Hadapsar, Swargate, Katraj"
+    fun parseAreasCapsAtTwoHundredAndDeduplicates() {
+        val raw = (1..205).joinToString(", ") { "Pune Area $it" } + ", Pune Area 1"
         val parsed = TurboRuntime.parseAreas(raw)
         assertEquals(TurboRuntime.MAX_GOTO_AREAS, parsed.size)
-        assertEquals("Airport", parsed.first())
-        assertEquals("Swargate", parsed.last())
-        assertFalse(parsed.any { it.equals("Katraj", ignoreCase = true) })
+        assertEquals("Pune Area 1", parsed.first())
+        assertEquals("Pune Area 200", parsed.last())
+        assertEquals(200, parsed.distinctBy { it.lowercase() }.size)
     }
 
     @Test

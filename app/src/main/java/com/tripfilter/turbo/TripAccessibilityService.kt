@@ -643,7 +643,10 @@ open class TripAccessibilityService : AccessibilityService() {
             "Rapido" -> rapidoReceivedAtNs.remove(pkg)
             else -> eventReceivedAtNs.remove(pkg)
         } ?: startedNs
-        stateFor(app).eventQueueMs = ((startedNs - receivedAtNs).coerceAtLeast(0L)) / 1_000_000L
+        val stApp = stateFor(app)
+        if (!stApp.sent) {
+            stApp.eventQueueMs = ((startedNs - receivedAtNs).coerceAtLeast(0L)) / 1_000_000L
+        }
         val roots = collectRoots(pkg, event)
         if (roots.isEmpty()) return
         scanWindowAndAct(app, pkg, roots, startedNs)
@@ -662,10 +665,14 @@ open class TripAccessibilityService : AccessibilityService() {
             val score = baseScore + if (eventWinId >= 0 && winId == eventWinId) 100 else 0
             prioritized.add(score to root)
         }
+        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val rect = Rect()
         runCatching { windows }.getOrNull()?.forEach { win ->
-            val rect = Rect()
+            val wType = win.type
+            if (wType == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
+                wType == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+            ) return@forEach
             win.getBoundsInScreen(rect)
-            val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
             val overlayBonus = if (!rect.isEmpty && rect.height() in 120 until (screenH * 0.85f).toInt()) 15 else 0
             val bonus = (if (win.isActive) 20 else 0) + (if (win.isFocused) 10 else 0) + overlayBonus
             addIfMatch(runCatching { win.root }.getOrNull(), baseScore = bonus)
@@ -2061,6 +2068,7 @@ open class TripAccessibilityService : AccessibilityService() {
         var prevSeconds = -1
         var oneSeenNs = 0L
         var predictedLiveNs = 0L
+        var lastCountingSeenNs = 0L
         var tapped = rapidOnly
         var firedAtNs = if (rapidOnly) System.nanoTime() else 0L
         var lastTapNs = firedAtNs
@@ -2123,6 +2131,7 @@ open class TripAccessibilityService : AccessibilityService() {
             if (tapped && (tripKey == st.takenKey || System.nanoTime() - firedAtNs > OlaCountdown.ONE_WATCH_AFTER_NS)) return
 
             if (isCounting && seconds >= 0) {
+                lastCountingSeenNs = nowNs
                 if (predictedLiveNs == 0L) predictedLiveNs = OlaCountdown.predictedLiveNs(prevSeconds, seconds, nowNs)
                 if (seconds == 1 && oneSeenNs == 0L) oneSeenNs = nowNs
                 prevSeconds = seconds
@@ -2175,7 +2184,13 @@ open class TripAccessibilityService : AccessibilityService() {
                             performClickOrTouch(nodeRef, "Ola", 0, zeroHold = false)
                         }
                         val dispatchMs = if (usedHelper) 1L else ((System.nanoTime() - dispatchStartedNs) / 1_000_000L)
-                        val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+                        val doneNs = System.nanoTime()
+                        val cdWaitMs = (doneNs - startedNs).coerceAtLeast(0L) / 1_000_000L
+                        val elapsedMs = if (lastCountingSeenNs > 0L) {
+                            ((doneNs - lastCountingSeenNs).coerceAtLeast(0L) / 1_000_000L).coerceAtLeast(dispatchMs)
+                        } else {
+                            cdWaitMs
+                        }
                         st.key = tripKey
                         st.pkg = pkg
                         st.fare = fareVal
@@ -2196,7 +2211,7 @@ open class TripAccessibilityService : AccessibilityService() {
                         if (!lastBoundsRect.isEmpty) {
                             st.lastTapBounds = "${lastBoundsRect.left},${lastBoundsRect.top},${lastBoundsRect.right},${lastBoundsRect.bottom}"
                         }
-                        if (usedHelper) st.lastTapVia = "HelperTap(25ms)"
+                        if (usedHelper) st.lastTapVia = "HelperTap(0ms)"
                         st.tapLabel = label
                         st.takenKey = ""
                         st.lostKey = ""
@@ -2204,12 +2219,12 @@ open class TripAccessibilityService : AccessibilityService() {
                         st.touchSerial++
                         val serial = st.touchSerial
                         if (trip != null) {
-                            val via = st.lastTapVia.ifBlank { if (usedHelper) "HelperTap(25ms)" else "Accessibility tap" }
-                            st.rideId = RideStore.get(this).recordOffer("Ola", trip, "TAPPED", "$via after countdown (${elapsedMs}ms)", elapsedMs)
+                            val via = st.lastTapVia.ifBlank { if (usedHelper) "HelperTap(0ms)" else "Accessibility tap" }
+                            st.rideId = RideStore.get(this).recordOffer("Ola", trip, "TAPPED", "$via after countdown (${elapsedMs}ms; cdWait=${cdWaitMs}ms)", elapsedMs)
                             st.rememberTapped(st.rideId, fareVal, trip.pickupKm, trip.tripKm, elapsedMs, trip.pickupAddr, trip.dropAddr)
                             scheduleCompleteDetails("Ola", pkg, st.rideId, trip)
                         }
-                        logTripConsole("TAP", "Ola", st, "countdown=done")
+                        logTripConsole("TAP", "Ola", st, "cdWait=${cdWaitMs}ms")
                         TurboRuntime.lastSpeedMs = elapsedMs
                         if (fareVal >= 0) TurboRuntime.lastFare = fareVal
                         TurboRuntime.armPendingAcceptance(

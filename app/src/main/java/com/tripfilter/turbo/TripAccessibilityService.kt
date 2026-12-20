@@ -3483,20 +3483,23 @@ open class TripAccessibilityService : AccessibilityService() {
                     if (++climbAfterMatch > maxClimb) return best
                 } else if (isRapidoPkg && mixedMultiOrder && best == null) {
                     // Two stacked cards may share the same parent container without an inner card wrapper;
-                    // isolate only the texts sitting in this Accept button's vertical card band.
-                    val bandScan = if (scan.nodes.size >= maxScanNodes) {
-                        scanRoot(container, maxNodes = 260, skipRapidoLeftTabs = true)
-                    } else {
-                        scan
-                    }
-                    val bandTexts = collectBandTextsAboveButton(bandScan, btn, acceptWords)
-                    if (bandTexts.isNotEmpty() && !RideParser.hasMultipleDistinctFares(bandTexts)) {
+                    // isolate only the texts sitting in this Accept button's vertical card band without re-scanning first.
+                    fun parseBandFrom(sourceScan: Scan): Pair<Scan, RideParser.Trip>? {
+                        val bandTexts = collectBandTextsAboveButton(sourceScan, btn, acceptWords)
+                        if (bandTexts.isEmpty() || RideParser.hasMultipleDistinctFares(bandTexts)) return null
                         val bandTrip = RideParser.parse(bandTexts, acceptWords)
                         val bandHasDistOrAddr = bandTrip.hasDistances || bandTrip.pickupKm >= 0.0 ||
                             bandTrip.tripKm >= 0.0 || !bandTrip.pickupAddr.isNullOrBlank() || !bandTrip.dropAddr.isNullOrBlank()
-                        if (bandTrip.fare >= 0.0 && (allowFareOnly || bandHasDistOrAddr)) {
-                            return Scan(bandScan.nodes, ArrayList(bandTexts)) to bandTrip
+                        return if (bandTrip.fare >= 0.0 && (allowFareOnly || bandHasDistOrAddr)) {
+                            Scan(sourceScan.nodes, ArrayList(bandTexts)) to bandTrip
+                        } else {
+                            null
                         }
+                    }
+                    parseBandFrom(scan)?.let { return it }
+                    if (scan.nodes.size >= maxScanNodes) {
+                        val expandedScan = scanRoot(container, maxNodes = 170, skipRapidoLeftTabs = true)
+                        parseBandFrom(expandedScan)?.let { return it }
                     }
                 }
             } else if (best != null) {

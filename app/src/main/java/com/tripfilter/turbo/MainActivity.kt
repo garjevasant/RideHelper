@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private var guidingPermissions = false
     private var activeSetupDialog: android.app.Dialog? = null
     private var activeMandatoryAlertDialog: androidx.appcompat.app.AlertDialog? = null
+    private var pairingCodeDialog: androidx.appcompat.app.AlertDialog? = null
     private var pairingPlayer: MediaPlayer? = null
     private var pairingResultPending = false
     private var pairingResultDialogShowing = false
@@ -375,6 +376,71 @@ class MainActivity : AppCompatActivity() {
     private fun handlePairingNotificationIntent(intent: Intent?) {
         if (intent == null || !intent.getBooleanExtra("open_pairing_code", false)) return
         intent.removeExtra("open_pairing_code")
+        if (!::b.isInitialized || isFinishing || isDestroyed) return
+        pairingResultPending = true
+        showPairingCodeDialog()
+    }
+
+    private fun showPairingCodeDialog() {
+        if (pairingCodeDialog?.isShowing == true || isFinishing || isDestroyed) return
+        val input = EditText(this).apply {
+            hint = "123456 or 123456 37123"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine(true)
+            setSelectAllOnFocus(false)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (24f * resources.displayMetrics.density).toInt()
+            setPadding(pad, 0, pad, 0)
+            addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Enter pairing code")
+            .setMessage("Enter the 6-digit code shown under Pair device with pairing code.")
+            .setView(box)
+            .setNegativeButton("Cancel") { _, _ ->
+                if (Helper.isAwaitingCodeOrWireless()) {
+                    Helper.cancelPairing(this)
+                    pairingResultPending = false
+                }
+            }
+            .setPositiveButton("Connect", null)
+            .create()
+        pairingCodeDialog = dialog
+        dialog.setOnShowListener {
+            input.requestFocus()
+            dialog.window?.setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+            )
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val raw = input.text?.toString()?.trim().orEmpty()
+                val error = Helper.submitCode(this, raw)
+                if (error.isNotEmpty()) {
+                    input.error = error
+                    input.requestFocus()
+                } else {
+                    dialog.dismiss()
+                    hideKeyboard()
+                    Toast.makeText(this, "Connecting to Wireless debugging…", Toast.LENGTH_SHORT).show()
+                }
+            }
+            input.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick()
+                    true
+                } else false
+            }
+        }
+        dialog.setOnDismissListener {
+            if (pairingCodeDialog === dialog) pairingCodeDialog = null
+        }
+        dialog.show()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -2638,7 +2704,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         FloatingOverlayController.setAppVisible(true)
         AccessibilityAlertManager.consumeBatteryPromptOpened(this)
-        if (pairingResultPending && Helper.isAwaitingCodeOrWireless()) {
+        if (pairingResultPending && pairingCodeDialog?.isShowing != true && Helper.isAwaitingCodeOrWireless()) {
             Helper.cancelPairing(this)
             pairingResultPending = false
         }

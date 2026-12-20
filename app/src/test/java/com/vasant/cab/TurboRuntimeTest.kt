@@ -1668,6 +1668,15 @@ class TurboRuntimeTest {
     }
 
     @Test
+    fun formatTapAxisAndSafeTapPointGuardBounds() {
+        assertEquals("66%,50%@1080x2400", TripAccessibilityService.formatTapAxis(722, 1206, 1080, 2400))
+        assertEquals("", TripAccessibilityService.formatTapAxis(0, 1206, 1080, 2400))
+        assertTrue(TripAccessibilityService.isSafeTapPoint(722, 1206, 1080, 2400))
+        assertFalse(TripAccessibilityService.isSafeTapPoint(3, 1206, 1080, 2400))
+        assertFalse(TripAccessibilityService.isSafeTapPoint(722, 2390, 1080, 2400))
+    }
+
+    @Test
     fun rideCardWithWalletOrSingleDistanceIsNotRejectedAsAdPromo() {
         val walletCard = listOf(
             "Auto • Wallet",

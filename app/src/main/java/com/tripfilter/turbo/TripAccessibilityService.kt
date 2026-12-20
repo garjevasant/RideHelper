@@ -103,6 +103,7 @@ open class TripAccessibilityService : AccessibilityService() {
         @Volatile var lastTapVia = ""
         @Volatile var lastTapVid = ""
         @Volatile var lastTapBounds = ""
+        @Volatile var lastDispatchMs = 0L
         @Volatile var pickupAddr: String? = null
         @Volatile var dropAddr: String? = null
         @Volatile var uberMatched = false
@@ -169,6 +170,7 @@ open class TripAccessibilityService : AccessibilityService() {
             lastTapVia = ""
             lastTapVid = ""
             lastTapBounds = ""
+            lastDispatchMs = 0L
             pickupAddr = null
             dropAddr = null
             uberMatched = false
@@ -1438,9 +1440,17 @@ open class TripAccessibilityService : AccessibilityService() {
             if (rect.width() >= screenW * 0.30 && rect.height() in 24..(screenH * 0.16).toInt()) {
                 val lbl = btnLabel(node).lowercase(Locale.ROOT)
                 if (ButtonText.isDecline(lbl) || ButtonText.isNonButtonLabel(lbl) ||
+                    ButtonText.isDialogAck(lbl) ||
                     OutcomeText.isPostAccept(lbl) || OutcomeText.isPending(lbl) ||
-                    lbl.contains("view all") || lbl.contains('₹')
+                    lbl.contains("view all") || lbl.contains('₹') ||
+                    lbl.contains("google") || lbl.contains("map") || lbl.contains("navi") ||
+                    lbl.contains("setting") || lbl.contains("more option") ||
+                    lbl.contains("plan") || lbl.contains("recharge") ||
+                    lbl.contains("choose") || lbl.contains("select")
                 ) {
+                    continue
+                }
+                if (rect.left < 0 || rect.right > screenW || rect.bottom > screenH - 24) {
                     continue
                 }
                 var score = (rect.width() * 50) / screenW
@@ -1615,6 +1625,7 @@ open class TripAccessibilityService : AccessibilityService() {
         val dispatchMs = (System.nanoTime() - dispatchStartedNs) / 1_000_000L
         val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
         st.speedMs = elapsedMs
+        st.lastDispatchMs = dispatchMs
         st.tapCount = 1
         if (app == "Ola") {
             olaRapid(pkg, tripKey, node)
@@ -1692,21 +1703,13 @@ open class TripAccessibilityService : AccessibilityService() {
         ) {
             rect.set(rectBefore)
         }
+        val dm = resources.displayMetrics
         val validBounds = !rect.isEmpty && rect.left >= 0 && rect.top >= 0
-        val learned = if (!validBounds) loadLearnedSpot(st.pkg) else null
-        val canTapCoords = validBounds || learned != null
-        st.lastTapBounds = if (validBounds) "${rect.left},${rect.top},${rect.right},${rect.bottom}" else if (learned != null) "learned" else ""
-
-        var x = when {
-            validBounds -> rect.centerX()
-            learned != null -> learned.first
-            else -> 0
-        }
-        var y = when {
-            validBounds -> rect.centerY()
-            learned != null -> learned.second
-            else -> 0
-        }
+        var x = if (validBounds) rect.centerX() else 0
+        var y = if (validBounds) rect.centerY() else 0
+        val onScreenBounds = validBounds && isSafeTapPoint(x, y, dm.widthPixels, dm.heightPixels)
+        val canTapCoords = onScreenBounds
+        st.lastTapBounds = if (validBounds) "${rect.left},${rect.top},${rect.right},${rect.bottom}" else ""
         var safeYResolved = !validBounds
         fun resolvedY(): Int {
             if (!safeYResolved) {
@@ -2104,9 +2107,11 @@ open class TripAccessibilityService : AccessibilityService() {
                     val usedHelper = isSafeFastInMemory() &&
                         HelperTap.available() && HelperTap.tapStyled(tapX, tapY, 25, true)
                     engHandler.post {
+                        val dispatchStartedNs = System.nanoTime()
                         if (!usedHelper) {
                             performClickOrTouch(nodeRef, "Ola", 0, zeroHold = false)
                         }
+                        val dispatchMs = if (usedHelper) 1L else ((System.nanoTime() - dispatchStartedNs) / 1_000_000L)
                         val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
                         st.key = tripKey
                         st.pkg = pkg
@@ -2116,6 +2121,7 @@ open class TripAccessibilityService : AccessibilityService() {
                         st.pickupAddr = trip?.pickupAddr ?: st.pickupAddr
                         st.dropAddr = trip?.dropAddr ?: st.dropAddr
                         st.speedMs = elapsedMs
+                        st.lastDispatchMs = dispatchMs
                         st.sent = true
                         st.sentAt = System.currentTimeMillis()
                         st.lastTapAt = st.sentAt
@@ -2123,6 +2129,11 @@ open class TripAccessibilityService : AccessibilityService() {
                         st.lastTapX = tapX
                         st.lastTapY = tapY
                         st.lastTapBtn = label.take(18)
+                        st.lastTapVid = nodeRef.viewIdResourceName.orEmpty().substringAfter(":id/", nodeRef.viewIdResourceName.orEmpty()).take(40)
+                        if (!lastBoundsRect.isEmpty) {
+                            st.lastTapBounds = "${lastBoundsRect.left},${lastBoundsRect.top},${lastBoundsRect.right},${lastBoundsRect.bottom}"
+                        }
+                        if (usedHelper) st.lastTapVia = "HelperTap(25ms)"
                         st.tapLabel = label
                         st.takenKey = ""
                         st.lostKey = ""
@@ -2130,11 +2141,12 @@ open class TripAccessibilityService : AccessibilityService() {
                         st.touchSerial++
                         val serial = st.touchSerial
                         if (trip != null) {
-                            val via = if (usedHelper) "Helper touch" else "Accessibility tap"
+                            val via = st.lastTapVia.ifBlank { if (usedHelper) "HelperTap(25ms)" else "Accessibility tap" }
                             st.rideId = RideStore.get(this).recordOffer("Ola", trip, "TAPPED", "$via after countdown (${elapsedMs}ms)", elapsedMs)
                             st.rememberTapped(st.rideId, fareVal, trip.pickupKm, trip.tripKm, elapsedMs, trip.pickupAddr, trip.dropAddr)
                             scheduleCompleteDetails("Ola", pkg, st.rideId, trip)
                         }
+                        logTripConsole("TAP", "Ola", st, "countdown=done")
                         TurboRuntime.lastSpeedMs = elapsedMs
                         if (fareVal >= 0) TurboRuntime.lastFare = fareVal
                         TurboRuntime.armPendingAcceptance(
@@ -2705,8 +2717,9 @@ open class TripAccessibilityService : AccessibilityService() {
                 tripKm,
                 speedMs
             )
-            val confirmationDetail = diagnosticContext(st, "conf=VISIBLE")
-            logTripConsole("ACCEPTED", appLabel, st, "conf=VISIBLE")
+            val resolvedDispatch = if (st.lastDispatchMs > 0L || st.lastTapVia.startsWith("HelperTap")) st.lastDispatchMs else speedMs
+            val confirmationDetail = diagnosticContext(st, "total=${speedMs}ms; conf=VISIBLE")
+            logTripConsole("ACCEPTED", appLabel, st, "total=${speedMs}ms; conf=VISIBLE")
             FirebaseUserRepo.recordDiagnosticEvent(
                 this,
                 appLabel,
@@ -2714,7 +2727,7 @@ open class TripAccessibilityService : AccessibilityService() {
                 "Accepted: $confirmationDetail",
                 st.eventQueueMs,
                 st.scanMs,
-                speedMs,
+                resolvedDispatch,
                 HelperTap.available()
             )
         }
@@ -2868,15 +2881,19 @@ open class TripAccessibilityService : AccessibilityService() {
     private fun diagnosticContext(st: AppState, extra: String = ""): String {
         val fg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull().orEmpty()
         val age = if (st.sentAt > 0L) (System.currentTimeMillis() - st.sentAt).coerceAtLeast(0L) else 0L
+        val dm = resources.displayMetrics
+        val axis = formatTapAxis(st.lastTapX, st.lastTapY, dm.widthPixels, dm.heightPixels)
         return buildString {
             append("rideId=${st.rideId}; via=${st.lastTapVia.ifBlank { "unknown" }}; taps=${st.tapCount}; ")
-            append("xy=${st.lastTapX},${st.lastTapY}; btn=${st.lastTapBtn.take(24)}; ")
+            append("xy=${st.lastTapX},${st.lastTapY}; ")
+            if (axis.isNotEmpty()) append("axis=$axis; ")
+            append("btn=${st.lastTapBtn.take(24)}; ")
             if (st.lastTapVid.isNotBlank()) append("vid=${st.lastTapVid.take(36)}; ")
             if (st.lastTapBounds.isNotBlank()) append("rect=[${st.lastTapBounds}]; ")
-            append("q=${st.eventQueueMs}ms; s=${st.scanMs}ms; d=${st.speedMs}ms; age=${age}ms; ")
+            append("q=${st.eventQueueMs}ms; s=${st.scanMs}ms; d=${st.lastDispatchMs}ms; total=${st.speedMs}ms; age=${age}ms; ")
             append("helper=${HelperTap.available()}; fg=${fg.ifBlank { "?" }}; ")
             append("pkKm=${st.pickupKm}; trKm=${st.tripKm}; ")
-            append("pk=${st.pickupAddr.orEmpty().take(70)}; dr=${st.dropAddr.orEmpty().take(70)}")
+            append("pk=${st.pickupAddr.orEmpty().take(64)}; dr=${st.dropAddr.orEmpty().take(64)}")
             if (extra.isNotBlank()) append("; $extra")
         }
     }
@@ -3265,6 +3282,7 @@ open class TripAccessibilityService : AccessibilityService() {
         acceptWords: Array<String>,
         allowFareOnly: Boolean = false
     ): Pair<Scan, RideParser.Trip>? {
+        if (ButtonText.isDialogAck(btnLabel(btn))) return null
         var container: AccessibilityNodeInfo = btn
         var best: Pair<Scan, RideParser.Trip>? = null
         var climbAfterMatch = 0
@@ -3318,8 +3336,9 @@ open class TripAccessibilityService : AccessibilityService() {
                     if (fastFare >= 0.0) trip = trip.copy(fare = fastFare)
                 }
                 val hasAnyDist = trip.hasDistances || trip.pickupKm >= 0.0 || trip.tripKm >= 0.0
+                val looksLikeRealOffer = OutcomeText.looksLikeOffer(scan.texts, acceptWords)
                 val blockedNonOffer = (!hasAnyDist && nonTripPromoWithoutDist) ||
-                    (!hasAnyDist && !OutcomeText.looksLikeOffer(scan.texts, acceptWords) && OutcomeText.isNonOfferScreen(scan.texts))
+                    (!hasAnyDist && !looksLikeRealOffer && (OutcomeText.isNonOfferScreen(scan.texts) || !allowFareOnly))
                 val hasDistanceOrAddr = hasAnyDist ||
                     !trip.pickupAddr.isNullOrBlank() ||
                     !trip.dropAddr.isNullOrBlank()
@@ -3647,7 +3666,9 @@ open class TripAccessibilityService : AccessibilityService() {
         val rupees = runCatching { root.findAccessibilityNodeInfosByText("₹") }.getOrNull().orEmpty()
         if (rupees.size > 24) return false
         if (rupees.isNotEmpty()) {
-            val fareTexts = rupees.mapNotNull { nodeText(it).trim().takeIf { s -> s.isNotEmpty() } }
+            val fareTexts = rupees.mapNotNull {
+                nodeText(it).trim().takeIf { s -> s.isNotEmpty() && !RideParser.isNonTripPromo(s) }
+            }
             if (fareTexts.any { RideParser.parse(listOf(it), acceptWords).fare in 10.0..4999.99 }) {
                 return true
             }
@@ -4170,6 +4191,18 @@ open class TripAccessibilityService : AccessibilityService() {
             if (!turboEnabled || pausedForUpi || upiSafetyPaused) return false
             if (accessibilityEnabledInOs && foregroundWatchdogActive) return false
             return true
+        }
+
+        internal fun formatTapAxis(x: Int, y: Int, screenW: Int, screenH: Int): String {
+            if (x <= 0 || y <= 0 || screenW <= 0 || screenH <= 0) return ""
+            val pctX = ((x.toLong() * 100L) / screenW).toInt().coerceIn(0, 100)
+            val pctY = ((y.toLong() * 100L) / screenH).toInt().coerceIn(0, 100)
+            return "$pctX%,$pctY%@${screenW}x${screenH}"
+        }
+
+        internal fun isSafeTapPoint(x: Int, y: Int, screenW: Int, screenH: Int): Boolean {
+            if (screenW <= 16 || screenH <= 64) return x > 0 && y > 0
+            return x in 8 until (screenW - 8) && y in 40 until (screenH - 24)
         }
 
         /** Returns true when a window is empty-bounds (unmeasured) or large enough to hold a real offer card. */

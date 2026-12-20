@@ -2573,6 +2573,7 @@ open class TripAccessibilityService : AccessibilityService() {
     private fun confirmActiveBooking(pkg: String) {
         val appLabel = TurboRuntime.appName(pkg)
         val st = stateFor(appLabel)
+        captureConfirmationDetails(pkg, appLabel, st)
         val pendingInfo = TurboRuntime.peekPendingAcceptance(pkg)
         val pendingAddrs = TurboRuntime.peekPendingAddresses(pkg)
         val candidateRideId = when {
@@ -2640,6 +2641,21 @@ open class TripAccessibilityService : AccessibilityService() {
                 tripKm,
                 speedMs
             )
+            val confirmationDetail = diagnosticContext(
+                st,
+                "confirmation=VISIBLE; rideId=$rideId; fare=$fare; pickup=${pickupAddr.orEmpty()}; drop=${dropAddr.orEmpty()}"
+            )
+            Log.i("ServiceCore", "$appLabel ACCEPTED $confirmationDetail")
+            FirebaseUserRepo.recordDiagnosticEvent(
+                this,
+                appLabel,
+                fare.coerceAtLeast(0.0),
+                "Accepted booking confirmed; $confirmationDetail",
+                st.eventQueueMs,
+                st.scanMs,
+                speedMs,
+                HelperTap.available()
+            )
         }
         TurboRuntime.confirmPendingAcceptance(pkg, this)
         FloatingOverlayController.setActiveRide(true)
@@ -2666,7 +2682,7 @@ open class TripAccessibilityService : AccessibilityService() {
             this,
             app,
             fare.coerceAtLeast(0.0),
-            reason,
+            "$reason | ${diagnosticContext(st)}",
             st.eventQueueMs,
             st.scanMs,
             resolvedDispatch,
@@ -2709,17 +2725,60 @@ open class TripAccessibilityService : AccessibilityService() {
 
     private fun recordMissedTelemetry(app: String, fare: Double, reason: String, dispatchMs: Long = 0L) {
         val st = stateFor(app)
-        Log.i("ServiceCore", "$app MISSED/ERR fare=$fare reason=$reason q=${st.eventQueueMs}ms s=${st.scanMs}ms helper=${HelperTap.available()}")
+        val detail = diagnosticContext(st, "fare=$fare")
+        Log.i("ServiceCore", "$app MISSED/ERR $reason | $detail")
         FirebaseUserRepo.recordDiagnosticEvent(
             this,
             app,
             fare.coerceAtLeast(0.0),
-            reason,
+            "$reason | $detail",
             st.eventQueueMs,
             st.scanMs,
             dispatchMs,
             HelperTap.available()
         )
+    }
+
+    /**
+     * Capture route data from the first post-tap screen before the green popup is rendered.
+     * This is deliberately one bounded scan; it must never delay or repeat a tap.
+     */
+    private fun captureConfirmationDetails(pkg: String, app: String, st: AppState) {
+        if (!st.pickupAddr.isNullOrBlank() && !st.dropAddr.isNullOrBlank()) return
+        for (root in collectRoots(pkg, null)) {
+            val scan = scanRoot(root, 600)
+            if (scan.texts.isEmpty()) continue
+            val parsed = RideParser.parse(scan.texts, TurboRuntime.effectiveKeywordsFor(pkg))
+            if (st.pickupAddr.isNullOrBlank() && !parsed.pickupAddr.isNullOrBlank()) st.pickupAddr = parsed.pickupAddr
+            if (st.dropAddr.isNullOrBlank() && !parsed.dropAddr.isNullOrBlank()) st.dropAddr = parsed.dropAddr
+            if (st.pickupKm < 0.0 && parsed.pickupKm >= 0.0) st.pickupKm = parsed.pickupKm
+            if (st.tripKm < 0.0 && parsed.tripKm >= 0.0) st.tripKm = parsed.tripKm
+            if (!st.pickupAddr.isNullOrBlank() && !st.dropAddr.isNullOrBlank()) break
+        }
+        if (st.rideId > 0L) {
+            val trip = RideParser.Trip(
+                fare = st.fare,
+                pickupKm = st.pickupKm,
+                tripKm = st.tripKm,
+                pickupAddr = st.pickupAddr,
+                dropAddr = st.dropAddr
+            )
+            RideStore.get(this).updateDetails(st.rideId, trip)
+        }
+    }
+
+    private fun diagnosticContext(st: AppState, extra: String = ""): String {
+        val fg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull().orEmpty()
+        val age = if (st.sentAt > 0L) (System.currentTimeMillis() - st.sentAt).coerceAtLeast(0L) else 0L
+        return buildString {
+            append("rideId=${st.rideId}; key=${st.key.take(80)}; taps=${st.tapCount}; ")
+            append("tapXY=${st.lastTapX},${st.lastTapY}; btn=${st.lastTapBtn.take(32)}; ")
+            append("queue=${st.eventQueueMs}ms; scan=${st.scanMs}ms; speed=${st.speedMs}ms; age=${age}ms; ")
+            append("helper=${HelperTap.available()}; fg=${fg.ifBlank { "unknown" }}; ")
+            append("pickup=${st.pickupAddr.orEmpty().take(120)}; drop=${st.dropAddr.orEmpty().take(120)}; ")
+            append("pickupKm=${st.pickupKm}; tripKm=${st.tripKm}")
+            if (extra.isNotBlank()) append("; $extra")
+        }
     }
 
     private fun markLost(app: String, reason: String) {

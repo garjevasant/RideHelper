@@ -2112,10 +2112,15 @@ object FirebaseUserRepo {
                 val dayKey = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
                     .format(java.util.Date(now))
                 val prefs = appCtx.getSharedPreferences("rf_diag_telemetry", Context.MODE_PRIVATE)
-                val trimmed = JSONArray()
+                val trimmed: JSONArray
                 val lastUploadAt: Long
                 val isCrash = reason.startsWith("CRASH:", ignoreCase = true)
-                val throttleMs = if (isCrash) 0L else 30_000L
+                val isHighPriority = isCrash || !reason.startsWith("Accepted", ignoreCase = true)
+                val throttleMs = when {
+                    isCrash -> 0L
+                    isHighPriority -> 10_000L
+                    else -> 30_000L
+                }
 
                 synchronized(telemetryFlushLock) {
                     val savedDay = prefs.getString("events_day", "").orEmpty()
@@ -2128,29 +2133,14 @@ object FirebaseUserRepo {
                         .put("ts", now)
                         .put("app", AdminAnalytics.canonicalApp(app).ifBlank { app }.take(24))
                         .put("fare", fare.toInt())
-                        .put("reason", reason.take(260))
+                        .put("reason", reason.take(520))
                         .put("qMs", queueMs)
                         .put("sMs", scanMs)
                         .put("dMs", dispatchMs)
                         .put("helper", helperReady)
                     existing.put(item)
 
-                    val filteredRecent = ArrayList<Any>(35)
-                    for (i in 0 until existing.length()) {
-                        val obj = existing.optJSONObject(i) ?: continue
-                        val ts = obj.optLong("ts", now)
-                        val r = obj.optString("reason", "")
-                        if (ts >= cutoffMs && isActionableTelemetryReason(r)) {
-                            filteredRecent.add(obj)
-                        }
-                    }
-                    val startIdx = (filteredRecent.size - 35).coerceAtLeast(0)
-                    val trimmedList = ArrayList<Any>(35)
-                    for (i in startIdx until filteredRecent.size) trimmedList.add(filteredRecent[i])
-                    while (trimmedList.size > 1 && JSONArray(trimmedList).toString().length > 11_800) {
-                        trimmedList.removeAt(0)
-                    }
-                    for (entry in trimmedList) trimmed.put(entry)
+                    trimmed = trimTelemetryEvents(existing, cutoffMs)
 
                     lastUploadAt = prefs.getLong("last_upload_at", 0L)
                     prefs.edit()
@@ -2177,6 +2167,51 @@ object FirebaseUserRepo {
                 flushDiagnosticTelemetry(appCtx, email)
             }
         }
+    }
+
+    internal fun trimTelemetryEvents(
+        existing: JSONArray,
+        cutoffMs: Long,
+        maxEvents: Int = 60,
+        maxChars: Int = 23_500
+    ): JSONArray {
+        val nowFallback = System.currentTimeMillis()
+        val kept = ArrayList<JSONObject>(maxEvents + 4)
+        for (i in 0 until existing.length()) {
+            val obj = existing.optJSONObject(i) ?: continue
+            val ts = obj.optLong("ts", nowFallback)
+            val reason = obj.optString("reason", "")
+            if (ts >= cutoffMs && isActionableTelemetryReason(reason)) {
+                kept.add(obj)
+            }
+        }
+        val keptIndices = retainTelemetryIndices(
+            kept.map { it.optString("reason", "") },
+            maxEvents
+        )
+        val filtered = ArrayList<JSONObject>(keptIndices.size)
+        for (idx in keptIndices) filtered.add(kept[idx])
+        while (filtered.size > 1 && JSONArray(filtered).toString().length > maxChars) {
+            val routineIdx = filtered.indexOfFirst {
+                it.optString("reason", "").startsWith("Accepted", ignoreCase = true)
+            }
+            filtered.removeAt(if (routineIdx >= 0) routineIdx else 0)
+        }
+        return JSONArray().apply {
+            for (obj in filtered) put(obj)
+        }
+    }
+
+    /** Returns indices to retain up to [maxEvents], evicting oldest routine Accepted rows before Missed/Errors. */
+    internal fun retainTelemetryIndices(reasons: List<String>, maxEvents: Int = 60): List<Int> {
+        val indices = reasons.indices.toMutableList()
+        while (indices.size > maxEvents) {
+            val routinePos = indices.indexOfFirst {
+                reasons[it].startsWith("Accepted", ignoreCase = true)
+            }
+            indices.removeAt(if (routinePos >= 0) routinePos else 0)
+        }
+        return indices
     }
 
     private fun flushDiagnosticTelemetry(appCtx: Context, rawEmail: String) {
@@ -2218,7 +2253,7 @@ object FirebaseUserRepo {
                         .put("deviceModel", strField("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".take(64)))
                         .put("androidSdk", JSONObject().put("integerValue", android.os.Build.VERSION.SDK_INT.toString()))
                         .put("updatedAt", JSONObject().put("integerValue", now.toString()))
-                        .put("eventsJson", strField(snapshotJson.take(12_000)))
+                        .put("eventsJson", strField(snapshotJson.take(24_000)))
                     val err = patchDocument(token, "$TELEMETRY_URL/${docHash}_$dayKey", fields)
                     if (err == null) {
                         synchronized(telemetryFlushLock) {

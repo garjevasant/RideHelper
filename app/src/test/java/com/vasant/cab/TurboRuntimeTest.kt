@@ -1609,6 +1609,29 @@ class TurboRuntimeTest {
         assertTrue(FirebaseUserRepo.isActionableTelemetryReason("Slow tap 148ms (>80ms target) via Helper touch"))
         assertTrue(FirebaseUserRepo.isActionableTelemetryReason("Driver app notification: ride unavailable"))
         assertTrue(FirebaseUserRepo.isActionableTelemetryReason("Offer vanished before Accept enabled"))
+        assertTrue(FirebaseUserRepo.isActionableTelemetryReason("Accepted: rideId=12; via=HelperTap(0ms); q=1ms; s=18ms"))
+        assertTrue(FirebaseUserRepo.isActionableTelemetryReason("Offer closed without confirmation screen clues=[Accept|₹345]"))
+    }
+
+    @Test
+    fun retainTelemetryIndicesKeepsMissedAndLogicOverRoutineAccepted() {
+        val reasons = mutableListOf(
+            "Accepted: rideId=1",
+            "Driver app reported ride unavailable | q=2ms",
+            "Accepted: rideId=2",
+            "Logic: Offer parsed (₹210) but Accept unmatched",
+            "Accepted: rideId=3",
+            "Accepted: rideId=4",
+            "Accepted: rideId=5"
+        )
+        val retained = FirebaseUserRepo.retainTelemetryIndices(reasons, maxEvents = 4)
+        val keptReasons = retained.map { reasons[it] }
+        assertEquals(4, keptReasons.size)
+        assertTrue(keptReasons.contains("Driver app reported ride unavailable | q=2ms"))
+        assertTrue(keptReasons.contains("Logic: Offer parsed (₹210) but Accept unmatched"))
+        assertTrue(keptReasons.contains("Accepted: rideId=4"))
+        assertTrue(keptReasons.contains("Accepted: rideId=5"))
+        assertFalse(keptReasons.contains("Accepted: rideId=1"))
     }
 
     @Test

@@ -2767,6 +2767,8 @@ class SuperAdminActivity : AppCompatActivity() {
     private fun renderTelemetryChips() {
         val filters = listOf(
             "ALL" to "All",
+            "MISSED" to "Missed",
+            "ACCEPTED" to "Accepted",
             "CRASH" to "Crashes",
             "LOGIC" to "Logic Errors",
             "Ola" to "Ola",
@@ -2784,11 +2786,23 @@ class SuperAdminActivity : AppCompatActivity() {
         }
     }
 
+    private fun isTelemetryMissed(reason: String): Boolean {
+        return reason.contains("unavailable", ignoreCase = true) ||
+            reason.contains("expired", ignoreCase = true) ||
+            reason.contains("vanished", ignoreCase = true) ||
+            reason.contains("failed", ignoreCase = true) ||
+            reason.contains("remained on screen", ignoreCase = true) ||
+            reason.contains("without confirmation", ignoreCase = true) ||
+            reason.contains("stayed up", ignoreCase = true)
+    }
+
     private fun renderTelemetrySection() {
         if (!::b.isInitialized) return
         val filtered = telemetryEvents.filter { ev ->
             when (telemetryFilter) {
                 "ALL" -> true
+                "MISSED" -> isTelemetryMissed(ev.reason)
+                "ACCEPTED" -> ev.reason.startsWith("Accepted", ignoreCase = true)
                 "CRASH" -> ev.reason.contains("CRASH", ignoreCase = true) || ev.app.equals("App", ignoreCase = true)
                 "LOGIC" -> ev.reason.startsWith("Logic:", ignoreCase = true) ||
                     ev.reason.contains("Accessibility error", ignoreCase = true) ||
@@ -2801,13 +2815,15 @@ class SuperAdminActivity : AppCompatActivity() {
         }
         val crashCount = telemetryEvents.count { it.reason.contains("CRASH", ignoreCase = true) || it.app.equals("App", ignoreCase = true) }
         val logicCount = telemetryEvents.count { it.reason.startsWith("Logic:", ignoreCase = true) || it.reason.contains("Accessibility error", ignoreCase = true) }
+        val missedCount = telemetryEvents.count { isTelemetryMissed(it.reason) }
+        val acceptedCount = telemetryEvents.count { it.reason.startsWith("Accepted", ignoreCase = true) }
         val slowCount = telemetryEvents.count { it.dispatchMs > 80L || it.reason.contains("Slow tap", ignoreCase = true) }
         val olaCount = telemetryEvents.count { it.app.equals("Ola", ignoreCase = true) }
         val rapidoCount = telemetryEvents.count { it.app.equals("Rapido", ignoreCase = true) }
         b.adminTelemetrySummary.text = if (telemetryEvents.isEmpty()) {
             "0 crashes, logic errors, or misses in last 2 days"
         } else {
-            "Showing ${filtered.size} of ${telemetryEvents.size} (2d) · Crash $crashCount · Logic $logicCount · Ola $olaCount · Rapido $rapidoCount · >80ms $slowCount"
+            "Showing ${filtered.size} of ${telemetryEvents.size} (2d) · Crash $crashCount · Miss $missedCount · Ok $acceptedCount · Logic $logicCount · Ola $olaCount · Rapido $rapidoCount · >80ms $slowCount"
         }
 
         b.adminTelemetryList.removeAllViews()
@@ -2820,16 +2836,14 @@ class SuperAdminActivity : AppCompatActivity() {
         val resolver = AdminAnalytics.nameResolver(users)
         val timeFmt = SimpleDateFormat("dd MMM · hh:mm:ss a", Locale.getDefault())
         filtered.take(150).forEachIndexed { idx, ev ->
+            val isAccepted = ev.reason.startsWith("Accepted", ignoreCase = true)
             val isCrash = ev.reason.contains("CRASH", ignoreCase = true) || ev.app.equals("App", ignoreCase = true)
             val isLogic = ev.reason.startsWith("Logic:", ignoreCase = true) || ev.reason.contains("Accessibility error", ignoreCase = true)
             val isSlow = ev.dispatchMs > 80L || ev.reason.contains("Slow tap", ignoreCase = true)
-            val isUnavailable = isCrash ||
-                ev.reason.contains("unavailable", ignoreCase = true) ||
-                ev.reason.contains("expired", ignoreCase = true) ||
-                ev.reason.contains("vanished", ignoreCase = true) ||
-                ev.reason.contains("failed", ignoreCase = true)
+            val isUnavailable = isCrash || isTelemetryMissed(ev.reason)
             val accent = when {
                 isUnavailable -> color(R.color.adm_red)
+                isAccepted -> color(R.color.adm_green)
                 isLogic || isSlow -> color(R.color.adm_amber)
                 else -> color(R.color.adm_blue)
             }
@@ -2878,11 +2892,12 @@ class SuperAdminActivity : AppCompatActivity() {
             })
 
             val who = resolver(ev.driverEmail).ifBlank { ev.driverEmail.ifBlank { "Driver" } }
+            val devicePart = if (ev.deviceModel.isNotBlank()) " · ${ev.deviceModel} (API ${ev.androidSdk})" else ""
             val verPart = if (ev.appVersion.isNotBlank()) " · v${ev.appVersion}" else ""
             val helperPart = if (ev.helperReady) " · Helper ON" else " · Helper OFF"
             val whenStr = if (ev.ts > 0L) timeFmt.format(Date(ev.ts)) else ""
             row.addView(TextView(this).apply {
-                text = "$who$verPart$helperPart · $whenStr"
+                text = "$who$devicePart$verPart$helperPart · $whenStr"
                 textSize = 11f
                 setTextColor(color(R.color.adm_text_dim))
             })

@@ -100,6 +100,9 @@ open class TripAccessibilityService : AccessibilityService() {
         @Volatile var lastTapX = 0
         @Volatile var lastTapY = 0
         @Volatile var lastTapBtn = ""
+        @Volatile var lastTapVia = ""
+        @Volatile var lastTapVid = ""
+        @Volatile var lastTapBounds = ""
         @Volatile var pickupAddr: String? = null
         @Volatile var dropAddr: String? = null
         @Volatile var uberMatched = false
@@ -107,6 +110,7 @@ open class TripAccessibilityService : AccessibilityService() {
         @Volatile var pendingOfferKey = ""
         @Volatile var pendingOfferFare = -1.0
         @Volatile var pendingOfferReason = ""
+        @Volatile var pendingOfferClues = ""
         @Volatile var pendingOfferAtMs = 0L
 
         fun rememberTapped(
@@ -162,12 +166,16 @@ open class TripAccessibilityService : AccessibilityService() {
             lastTapX = 0
             lastTapY = 0
             lastTapBtn = ""
+            lastTapVia = ""
+            lastTapVid = ""
+            lastTapBounds = ""
             pickupAddr = null
             dropAddr = null
             uberMatched = false
             pendingOfferKey = ""
             pendingOfferFare = -1.0
             pendingOfferReason = ""
+            pendingOfferClues = ""
             pendingOfferAtMs = 0L
         }
     }
@@ -848,7 +856,13 @@ open class TripAccessibilityService : AccessibilityService() {
                 (trip.fare >= 5000.0 && !trip.hasDistances)
             if (unverifiedFareOffer && unverifiedOfferSnippet.isNotBlank()) {
                 stateFor(app).scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
-                notePendingUnacceptedOffer(app, "unverified:${pkg}:${unverifiedOfferSnippet.hashCode()}", trip.fare, "Logic: Fare unverified ($unverifiedOfferSnippet)")
+                notePendingUnacceptedOffer(
+                    app,
+                    "unverified:${pkg}:${unverifiedOfferSnippet.hashCode()}",
+                    trip.fare,
+                    "Logic: Fare unverified ($unverifiedOfferSnippet)",
+                    cluesFromScan(scan)
+                )
             }
             if (!promoScreen && cardFareVerified && trip.fare >= 0.0 && (acceptNode != null || trip.hasDistances)) {
                 if (bestOffer == null || (bestOffer.third == null && acceptNode != null)) {
@@ -984,7 +998,13 @@ open class TripAccessibilityService : AccessibilityService() {
                     .take(3)
                     .joinToString(",")
                 val unmatchedSuffix = if (btnClues.isNotBlank()) " [$btnClues]" else ""
-                notePendingUnacceptedOffer(app, pendingKey, trip.fare, "Logic: Offer parsed (₹${trip.fare.toInt()}) but Accept unmatched$unmatchedSuffix")
+                notePendingUnacceptedOffer(
+                    app,
+                    pendingKey,
+                    trip.fare,
+                    "Logic: Offer parsed (₹${trip.fare.toInt()}) but Accept unmatched$unmatchedSuffix",
+                    cluesFromScan(scan)
+                )
             } else {
                 st.pendingOfferKey = ""
             }
@@ -1603,6 +1623,8 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         st.tapLabel = btnLabel(node)
         st.lastTapBtn = st.tapLabel.orEmpty().take(18)
+        st.lastTapVid = node.viewIdResourceName.orEmpty().substringAfter(":id/", node.viewIdResourceName.orEmpty()).take(40)
+        val resolvedVia = st.lastTapVia.ifBlank { via }
         val fgAtStart = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
         st.navAtStart = DriverApps.isNavApp(fgAtStart)
         TurboRuntime.lastSpeedMs = elapsedMs
@@ -1611,7 +1633,7 @@ open class TripAccessibilityService : AccessibilityService() {
             app = app,
             trip = trip,
             state = if (sent) "TAPPED" else "MISSED",
-            reason = if (sent) "queue ${st.eventQueueMs}ms; scan ${st.scanMs}ms; $via dispatch ${dispatchMs}ms" else "Tap dispatch failed (queue ${st.eventQueueMs}ms; scan ${st.scanMs}ms)",
+            reason = if (sent) "q ${st.eventQueueMs}ms; s ${st.scanMs}ms; $resolvedVia d ${dispatchMs}ms" else "Tap dispatch failed ($resolvedVia; q ${st.eventQueueMs}ms; s ${st.scanMs}ms)",
             speedMs = elapsedMs
         )
         if (sent) {
@@ -1621,23 +1643,20 @@ open class TripAccessibilityService : AccessibilityService() {
                 pkg, trip.fare, trip.pickupKm, trip.displayedFarePerKm, elapsedMs,
                 rideId = st.rideId, pickupAddr = trip.pickupAddr, dropAddr = trip.dropAddr
             )
-            TurboRuntime.observeTrip(pkg, trip.fare, true, "queue ${st.eventQueueMs}ms; scan ${st.scanMs}ms; $via dispatch ${dispatchMs}ms; confirmation pending")
-            Log.i("ServiceCore", "$app fare=${trip.fare} queue=${st.eventQueueMs}ms scan=${st.scanMs}ms dispatch=${dispatchMs}ms btn=${st.tapLabel.orEmpty().take(24)}")
+            TurboRuntime.observeTrip(pkg, trip.fare, true, "q ${st.eventQueueMs}ms; s ${st.scanMs}ms; $resolvedVia d ${dispatchMs}ms; confirmation pending")
+            logTripConsole("TAP", app, st, "d=${dispatchMs}ms total=${elapsedMs}ms")
             if (elapsedMs > 80L) {
                 emitTelemetryOnce(
                     app,
                     "slow:$tripKey",
                     trip.fare,
-                    "Slow tap ${elapsedMs}ms total (>80ms target; dispatch ${dispatchMs}ms) via $via",
+                    "Slow tap ${elapsedMs}ms total (>80ms target; d ${dispatchMs}ms) via $resolvedVia",
                     dispatchMs
                 )
             }
         } else {
-            TurboRuntime.observeTrip(pkg, trip.fare, true, "Tap dispatch failed")
-            FirebaseUserRepo.recordDiagnosticEvent(
-                this, app, trip.fare, "Tap dispatch failed",
-                st.eventQueueMs, st.scanMs, dispatchMs, HelperTap.available()
-            )
+            TurboRuntime.observeTrip(pkg, trip.fare, true, "Tap dispatch failed ($resolvedVia)")
+            recordMissedTelemetry(app, trip.fare, "Tap dispatch failed ($resolvedVia)", elapsedMs)
         }
 
         pollCard(serial, app, pkg, 0)
@@ -1652,7 +1671,11 @@ open class TripAccessibilityService : AccessibilityService() {
         zeroHold: Boolean = false,
         skipRefresh: Boolean = false
     ): Boolean {
-        if (!isSafeFastInMemory()) return false
+        val st = stateFor(app)
+        if (!isSafeFastInMemory()) {
+            st.lastTapVia = "UnsafePause"
+            return false
+        }
         val rect = Rect()
         val rectBefore = Rect()
         node.getBoundsInScreen(rectBefore)
@@ -1672,8 +1695,9 @@ open class TripAccessibilityService : AccessibilityService() {
             rect.set(rectBefore)
         }
         val validBounds = !rect.isEmpty && rect.left >= 0 && rect.top >= 0
-        val learned = if (!validBounds) loadLearnedSpot(stateFor(app).pkg) else null
+        val learned = if (!validBounds) loadLearnedSpot(st.pkg) else null
         val canTapCoords = validBounds || learned != null
+        st.lastTapBounds = if (validBounds) "${rect.left},${rect.top},${rect.right},${rect.bottom}" else if (learned != null) "learned" else ""
 
         var x = when {
             validBounds -> rect.centerX()
@@ -1725,26 +1749,29 @@ open class TripAccessibilityService : AccessibilityService() {
         if (!TapPolicy.touchApp(app)) {
             val clickable = findSaneClickable(node, rect)
             if (clickable != null && runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
+                st.lastTapVia = "ACTION_CLICK"
                 recordLearnedTapSpot()
                 return true
             }
             val tapY = resolvedY()
-            stateFor(app).lastTapY = tapY
+            st.lastTapY = tapY
             if (canTapCoords && HelperTap.available() && HelperTap.tapStyled(x, tapY, holdMs, zeroHold)) {
+                st.lastTapVia = "HelperTap(${if (zeroHold) 0L else holdMs}ms)"
                 recordLearnedTapSpot()
                 return true
             }
         } else if (canTapCoords && HelperTap.available()) {
             val tapY = resolvedY()
-            stateFor(app).lastTapY = tapY
+            st.lastTapY = tapY
             if (HelperTap.tapStyled(x, tapY, holdMs, zeroHold)) {
+                st.lastTapVia = "HelperTap(${if (zeroHold) 0L else holdMs}ms)"
                 recordLearnedTapSpot()
                 return true
             }
         }
 
         val tapY = resolvedY()
-        stateFor(app).lastTapY = tapY
+        st.lastTapY = tapY
         var gestureSent = false
         val nowMs = SystemClock.uptimeMillis()
         if (gestureBusy.get() && nowMs - gestureAtMs > 90L) {
@@ -1762,14 +1789,28 @@ open class TripAccessibilityService : AccessibilityService() {
                 dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), gestureCallback, null)
             }.getOrDefault(false)
             if (!gestureSent) gestureBusy.set(false)
+            if (gestureSent) {
+                st.lastTapVia = "Gesture(${strokeMs}ms)"
+                recordLearnedTapSpot()
+                return true
+            }
         }
-        if (gestureSent) {
-            recordLearnedTapSpot()
-            return true
+        val clickable = findSaneClickable(node, rect)
+        if (clickable == null) {
+            st.lastTapVia = when {
+                !canTapCoords -> "NoCoords"
+                gestureBusy.get() -> "GestureBusy"
+                else -> "NoClickable"
+            }
+            return false
         }
-        val clickable = findSaneClickable(node, rect) ?: return false
         val clicked = runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
-        if (clicked) recordLearnedTapSpot()
+        if (clicked) {
+            st.lastTapVia = "ACTION_CLICK(fallback)"
+            recordLearnedTapSpot()
+        } else {
+            st.lastTapVia = "ClickRejected"
+        }
         return clicked
     }
 
@@ -1886,6 +1927,7 @@ open class TripAccessibilityService : AccessibilityService() {
         if (performClickOrTouch(node, app, st.tapCount)) {
             st.tapCount++
             st.lastTapAt = now
+            logTripConsole("RETRY_TAP", app, st, "age=${now - st.sentAt}ms")
         }
     }
 
@@ -2246,7 +2288,7 @@ open class TripAccessibilityService : AccessibilityService() {
             if (!sent) {
                 RideStore.get(this).updateState(st.rideId, "MISSED", "Uber tap dispatch failed", ageMs)
                 TurboRuntime.observeTrip(pkg, st.fare, true, "Uber tap dispatch failed")
-                recordMissedTelemetry("Uber", st.fare, "Uber tap dispatch failed", ageMs)
+                recordMissedTelemetry("Uber", st.fare, "Uber tap dispatch failed (${st.lastTapVia.ifBlank { "no_coords" }})", ageMs)
             }
         }
         if (waitMs <= 0L) {
@@ -2269,11 +2311,18 @@ open class TripAccessibilityService : AccessibilityService() {
         val tapY = uberY
         st.lastTapX = tapX
         st.lastTapY = tapY
-        if (node != null) st.lastTapBtn = btnLabel(node).take(18)
+        if (node != null) {
+            st.lastTapBtn = btnLabel(node).take(18)
+            st.lastTapVid = node.viewIdResourceName.orEmpty().substringAfter(":id/", node.viewIdResourceName.orEmpty()).take(40)
+            val b = Rect()
+            node.getBoundsInScreen(b)
+            if (!b.isEmpty) st.lastTapBounds = "${b.left},${b.top},${b.right},${b.bottom}"
+        }
         val holdMs = TapPolicy.holdFor("Uber")
         val viaHelper = tapX > 0 && tapY > 0 &&
             HelperTap.available() && HelperTap.tap(tapX, tapY, holdMs)
         var sent = viaHelper
+        if (viaHelper) st.lastTapVia = "HelperTap(${holdMs}ms)"
         if (!sent && tapX > 0 && tapY > 0) {
             val nowMs = SystemClock.uptimeMillis()
             if (gestureBusy.get() && nowMs - gestureAtMs > 90L) {
@@ -2289,14 +2338,15 @@ open class TripAccessibilityService : AccessibilityService() {
                     dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), gestureCallback, null)
                 }.getOrDefault(false)
                 if (!sent) gestureBusy.set(false)
+                if (sent) st.lastTapVia = "Gesture(${maxOf(holdMs, 40)}ms)"
             }
         }
         if (!sent && nodeVisible && node != null) {
             sent = performClickOrTouch(node, "Uber", backupIdx)
         }
-        Log.i("ServiceCore", "Uber tap#${st.tapCount} x=$tapX y=$tapY helper=$viaHelper sent=$sent")
+        if (!sent && st.lastTapVia.isBlank()) st.lastTapVia = if (tapX <= 0) "NoCoords" else "GestureBusy"
+        logTripConsole(if (sent) "TAP" else "TAP_FAIL", "Uber", st, "idx=$backupIdx age=${ageMs}ms")
         val mode = if (viaHelper) "Helper touch" else "Accessibility tap"
-        Log.i("ServiceCore", "Uber tap #$backupIdx ($mode) at $tapX,$tapY age=${ageMs}ms sent=$sent")
         TurboRuntime.observeTrip(st.pkg, st.fare, true, "Uber $mode sent (${ageMs}ms); waiting confirmation")
         return sent
     }
@@ -2640,16 +2690,13 @@ open class TripAccessibilityService : AccessibilityService() {
                 tripKm,
                 speedMs
             )
-            val confirmationDetail = diagnosticContext(
-                st,
-                "confirmation=VISIBLE; rideId=$rideId; fare=$fare; pickup=${pickupAddr.orEmpty()}; drop=${dropAddr.orEmpty()}"
-            )
-            Log.i("ServiceCore", "$appLabel ACCEPTED $confirmationDetail")
+            val confirmationDetail = diagnosticContext(st, "conf=VISIBLE")
+            logTripConsole("ACCEPTED", appLabel, st, "conf=VISIBLE")
             FirebaseUserRepo.recordDiagnosticEvent(
                 this,
                 appLabel,
                 fare.coerceAtLeast(0.0),
-                "Accepted booking confirmed; $confirmationDetail",
+                "Accepted: $confirmationDetail",
                 st.eventQueueMs,
                 st.scanMs,
                 speedMs,
@@ -2689,16 +2736,18 @@ open class TripAccessibilityService : AccessibilityService() {
         )
     }
 
-    private fun notePendingUnacceptedOffer(app: String, key: String, fare: Double, reason: String) {
+    private fun notePendingUnacceptedOffer(app: String, key: String, fare: Double, reason: String, clues: String = "") {
         val st = stateFor(app)
         if (st.sent) return
         if (key.isNotBlank() && st.pendingOfferKey != key) {
             st.pendingOfferKey = key
             st.pendingOfferFare = fare
             st.pendingOfferReason = reason
+            st.pendingOfferClues = clues
             st.pendingOfferAtMs = SystemClock.uptimeMillis()
-        } else if (fare > 0.0 && st.pendingOfferFare <= 0.0) {
-            st.pendingOfferFare = fare
+        } else {
+            if (fare > 0.0 && st.pendingOfferFare <= 0.0) st.pendingOfferFare = fare
+            if (clues.isNotBlank() && st.pendingOfferClues.isBlank()) st.pendingOfferClues = clues
         }
     }
 
@@ -2707,25 +2756,31 @@ open class TripAccessibilityService : AccessibilityService() {
         val key = st.pendingOfferKey
         if (key.isBlank() || st.sent) {
             st.pendingOfferKey = ""
+            st.pendingOfferClues = ""
             return
         }
         val ageMs = SystemClock.uptimeMillis() - st.pendingOfferAtMs
         if (ageMs < 350L) return
         val fare = st.pendingOfferFare
         val detail = st.pendingOfferReason.ifBlank { finalContext }
+        val clues = st.pendingOfferClues
         st.pendingOfferKey = ""
         st.pendingOfferFare = -1.0
         st.pendingOfferReason = ""
+        st.pendingOfferClues = ""
         st.pendingOfferAtMs = 0L
         if (ageMs <= 25_000L) {
-            emitTelemetryOnce(app, "vanish:$key", fare, "Offer vanished before Accept enabled ($detail)")
+            val cluePart = if (clues.isNotBlank()) " clues=[$clues]" else ""
+            val msg = "Offer vanished before Accept enabled ($detail)$cluePart"
+            logTripConsole("VANISH", app, st, "$msg ageMs=$ageMs")
+            emitTelemetryOnce(app, "vanish:$key", fare, msg)
         }
     }
 
     private fun recordMissedTelemetry(app: String, fare: Double, reason: String, dispatchMs: Long = 0L) {
         val st = stateFor(app)
-        val detail = diagnosticContext(st, "fare=$fare")
-        Log.i("ServiceCore", "$app MISSED/ERR $reason | $detail")
+        val detail = diagnosticContext(st, "fare=${fare.toInt()}")
+        logTripConsole("MISSED", app, st, "$reason | $detail")
         FirebaseUserRepo.recordDiagnosticEvent(
             this,
             app,
@@ -2736,6 +2791,35 @@ open class TripAccessibilityService : AccessibilityService() {
             dispatchMs,
             HelperTap.available()
         )
+    }
+
+    private fun logTripConsole(phase: String, app: String, st: AppState, extra: String = "") {
+        val ctx = diagnosticContext(st, extra)
+        Log.i("ServiceCore", "[$phase] app=$app fare=${st.fare.toInt()} $ctx")
+    }
+
+    private fun cluesFromScan(scan: Scan): String {
+        return scan.texts.asSequence()
+            .map { it.trim().replace('\n', ' ') }
+            .filter { it.isNotEmpty() && !it.startsWith("₹") }
+            .distinct()
+            .take(5)
+            .joinToString("|") { it.take(28) }
+            .take(140)
+    }
+
+    private fun collectScreenClues(roots: List<AccessibilityNodeInfo>): String {
+        val items = LinkedHashSet<String>()
+        for (root in roots) {
+            val scan = scanRoot(root, 120)
+            for (raw in scan.texts) {
+                val t = raw.trim().replace('\n', ' ')
+                if (t.isNotEmpty()) items.add(t.take(28))
+                if (items.size >= 5) break
+            }
+            if (items.size >= 5) break
+        }
+        return items.joinToString("|").take(140)
     }
 
     /**
@@ -2770,19 +2854,21 @@ open class TripAccessibilityService : AccessibilityService() {
         val fg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull().orEmpty()
         val age = if (st.sentAt > 0L) (System.currentTimeMillis() - st.sentAt).coerceAtLeast(0L) else 0L
         return buildString {
-            append("rideId=${st.rideId}; key=${st.key.take(80)}; taps=${st.tapCount}; ")
-            append("tapXY=${st.lastTapX},${st.lastTapY}; btn=${st.lastTapBtn.take(32)}; ")
-            append("queue=${st.eventQueueMs}ms; scan=${st.scanMs}ms; speed=${st.speedMs}ms; age=${age}ms; ")
-            append("helper=${HelperTap.available()}; fg=${fg.ifBlank { "unknown" }}; ")
-            append("pickup=${st.pickupAddr.orEmpty().take(120)}; drop=${st.dropAddr.orEmpty().take(120)}; ")
-            append("pickupKm=${st.pickupKm}; tripKm=${st.tripKm}")
+            append("rideId=${st.rideId}; via=${st.lastTapVia.ifBlank { "unknown" }}; taps=${st.tapCount}; ")
+            append("xy=${st.lastTapX},${st.lastTapY}; btn=${st.lastTapBtn.take(24)}; ")
+            if (st.lastTapVid.isNotBlank()) append("vid=${st.lastTapVid.take(36)}; ")
+            if (st.lastTapBounds.isNotBlank()) append("rect=[${st.lastTapBounds}]; ")
+            append("q=${st.eventQueueMs}ms; s=${st.scanMs}ms; d=${st.speedMs}ms; age=${age}ms; ")
+            append("helper=${HelperTap.available()}; fg=${fg.ifBlank { "?" }}; ")
+            append("pkKm=${st.pickupKm}; trKm=${st.tripKm}; ")
+            append("pk=${st.pickupAddr.orEmpty().take(70)}; dr=${st.dropAddr.orEmpty().take(70)}")
             if (extra.isNotBlank()) append("; $extra")
         }
     }
 
     private fun markLost(app: String, reason: String) {
         val st = stateFor(app)
-        Log.i("ServiceCore", "$app LOST fare=${st.fare} reason=$reason q=${st.eventQueueMs}ms s=${st.scanMs}ms")
+        logTripConsole("MISSED", app, st, "reason=$reason")
         if (st.key.isEmpty() || st.key == st.lostKey) return
         if (System.currentTimeMillis() - st.lastConfirmedAt < 15_000L) return
         st.lostKey = st.key
@@ -2790,7 +2876,7 @@ open class TripAccessibilityService : AccessibilityService() {
             RideStore.get(this).updateState(st.rideId, "MISSED", reason, st.speedMs)
         }
         FirebaseUserRepo.recordDiagnosticEvent(
-            this, app, st.fare, reason,
+            this, app, st.fare, "$reason | ${diagnosticContext(st)}",
             st.eventQueueMs, st.scanMs, st.speedMs, HelperTap.available()
         )
         st.clearRecentTap()
@@ -2996,7 +3082,8 @@ open class TripAccessibilityService : AccessibilityService() {
             if (st.rideId > 0L) {
                 RideStore.get(this).updateState(st.rideId, "MISSED", missedReason, st.speedMs)
             }
-            val diagDetail = "$missedReason [taps=${st.tapCount} @${st.lastTapX},${st.lastTapY} btn=${st.lastTapBtn}]"
+            val clues = collectScreenClues(roots)
+            val diagDetail = if (clues.isNotBlank()) "$missedReason clues=[$clues]" else missedReason
             recordMissedTelemetry(app, st.fare, diagDetail, st.speedMs)
             clearAppActive(app, st)
             return
@@ -3009,10 +3096,12 @@ open class TripAccessibilityService : AccessibilityService() {
             RideStore.get(this).updateState(st.rideId, "TAPPED", "Offer closed (check driver app)", st.speedMs)
         }
         if (app == "Ola" || app == "Uber") {
+            val clues = collectScreenClues(roots)
+            val cluePart = if (clues.isNotBlank()) " clues=[$clues]" else ""
             recordMissedTelemetry(
                 app,
                 st.fare,
-                "Offer closed without confirmation screen [taps=${st.tapCount} @${st.lastTapX},${st.lastTapY}]",
+                "Offer closed without confirmation screen$cluePart",
                 st.speedMs
             )
         }

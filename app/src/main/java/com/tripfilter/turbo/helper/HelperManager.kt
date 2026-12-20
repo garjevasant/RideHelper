@@ -512,10 +512,10 @@ object Helper {
         if (disable) {
             animKeys.forEach { key ->
                 val cur = SysSettings.get(context, key)
-                if (!cur.isNullOrBlank() && cur.toFloatOrNull()?.let { it > 0f } == true) {
+                if (!cur.isNullOrBlank() && cur.toFloatOrNull()?.let { it > 0.1f } == true) {
                     settingsSp.edit().putString("saved_$key", cur).apply()
                 }
-                SysSettings.put(context, key, "0")
+                SysSettings.put(context, key, DeviceTuning.fastScaleValueFor(key))
             }
             runCatching { DeviceTuning.applyMaxRefreshRate(context) }
             runCatching { DeviceTuning.applyFastNetworkAndPower(context) }
@@ -1836,7 +1836,7 @@ open class HelperService : Service() {
                 .setShowWhen(true)
                 .setWhen(System.currentTimeMillis())
                 .setOnlyAlertOnce(phase in setOf("pairing", "starting"))
-                .setCategory(if (isConnectedPhase) Notification.CATEGORY_STATUS else Notification.CATEGORY_CALL)
+                .setCategory(Notification.CATEGORY_STATUS)
                 .setPriority(if (isConnectedPhase) Notification.PRIORITY_DEFAULT else Notification.PRIORITY_MAX)
                 .setOngoing(ongoing)
                 .setAutoCancel(isConnectedPhase)

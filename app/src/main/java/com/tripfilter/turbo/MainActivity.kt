@@ -2999,7 +2999,7 @@ class MainActivity : AppCompatActivity() {
         val animScale = runCatching {
             Settings.Global.getString(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE)
         }.getOrNull().orEmpty().ifBlank { "1" }
-        val animZero = animScale.toFloatOrNull()?.let { it == 0f } == true
+        val animFast = animScale.toFloatOrNull()?.let { it <= 0.1f } == true
         val triggerReady = running && accRunning
 
         b.triggerEnginePill.text = when {
@@ -3021,7 +3021,7 @@ class MainActivity : AppCompatActivity() {
             else -> "Real-Touch Trigger: Not paired (Accessibility fallback)"
         }
         val accLine = "Accessibility Engine: ${if (accRunning) "Connected" else "Not enabled"}"
-        val tuningLine = "Display & Anim: $hzLabel · Anim ${if (animZero) "0 (Fast)" else animScale}"
+        val tuningLine = "Display & Anim: $hzLabel · Anim ${if (animFast) "$animScale (Fast)" else animScale}"
         b.triggerEngineDetailText.text = "$helperLine\n$accLine\n$tuningLine"
         b.triggerEngineDetailText.setTextColor(
             ContextCompat.getColor(this, if (triggerReady) R.color.turbo_success else R.color.turbo_warning)

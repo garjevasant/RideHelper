@@ -62,7 +62,10 @@ object DeviceTuning {
         context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
 
-    /** Sets animation scales to 0 and locks maximum refresh rate for faster offer rendering. */
+    internal fun fastScaleValueFor(key: String): String =
+        if (key == "animator_duration_scale") "0.05" else "0"
+
+    /** Sets window/transition scales to 0 and animator scale to 0.05 so call banners/InCallUI animators never stall. */
     fun applyFastTransitions(context: Context): Boolean {
         val canDirect = canWriteSecureSettings(context)
         val helperReady = HelperTap.available()
@@ -75,8 +78,9 @@ object DeviceTuning {
                     val cur = runCatching { Settings.Global.getString(cr, key) }.getOrNull().orEmpty().ifBlank { "1.0" }
                     sp.edit().putString("orig_$key", cur).apply()
                 }
-                val wrote = (canDirect && runCatching { Settings.Global.putString(cr, key, "0") }.getOrDefault(false)) ||
-                    HelperTap.setting(key, "0")
+                val desired = fastScaleValueFor(key)
+                val wrote = (canDirect && runCatching { Settings.Global.putString(cr, key, desired) }.getOrDefault(false)) ||
+                    HelperTap.setting(key, desired)
                 if (!wrote) animOk = false
             }
         }

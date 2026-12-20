@@ -791,7 +791,8 @@ open class TripAccessibilityService : AccessibilityService() {
                         (vid.contains("template_1_header", ignoreCase = true) && RideParser.isNonTripPromo(scan.texts.joinToString(" ")))
                 }
                 val hasDlButton = scan.nodes.any {
-                    it.viewIdResourceName?.endsWith("dl_button_positive") == true
+                    val v = it.viewIdResourceName.orEmpty()
+                    v.endsWith("btn_accept") || v.endsWith("dl_button_positive")
                 }
                 if (hasOlaAdNode && !hasDlButton && !OutcomeText.looksLikeOffer(scan.texts, acceptWords)) {
                     continue
@@ -1339,10 +1340,7 @@ open class TripAccessibilityService : AccessibilityService() {
         }
 
         if (app == "Ola") {
-            val byViewId = runCatching {
-                root.findAccessibilityNodeInfosByViewId("$pkg:id/dl_button_positive")
-            }.getOrNull().orEmpty()
-            for (node in byViewId) {
+            for (node in olaAcceptNodesById(pkg, root, requireVisible = false)) {
                 val label = btnLabel(node).trim()
                 if (!ButtonText.isDialogAck(label) && !ButtonText.isDecline(label)) {
                     return node
@@ -1417,7 +1415,7 @@ open class TripAccessibilityService : AccessibilityService() {
             if (ButtonText.isDecline(label) || OutcomeText.isPending(label)) return@any false
             val isAcceptCandidate = ButtonText.isAccept(label, acceptWords) ||
                 (app == "Uber" && vid.contains("accept", ignoreCase = true)) ||
-                (app == "Ola" && vid.endsWith("dl_button_positive") && !ButtonText.isDialogAck(label))
+                (app == "Ola" && (vid.endsWith("btn_accept") || vid.endsWith("dl_button_positive")) && !ButtonText.isDialogAck(label))
             if (!isAcceptCandidate) return@any false
             !node.isEnabled || clickableAncestor(node)?.isEnabled == false
         }
@@ -2184,13 +2182,30 @@ open class TripAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun olaAcceptNodesById(
+        pkg: String,
+        root: AccessibilityNodeInfo,
+        requireVisible: Boolean = true
+    ): List<AccessibilityNodeInfo> {
+        val out = ArrayList<AccessibilityNodeInfo>(2)
+        for (suffix in OLA_ACCEPT_VIEW_IDS) {
+            val hits = runCatching {
+                root.findAccessibilityNodeInfosByViewId("$pkg:id/$suffix")
+            }.getOrNull().orEmpty()
+            for (node in hits) {
+                if (!requireVisible || node.isVisibleToUser) {
+                    out.add(node)
+                }
+            }
+        }
+        return out
+    }
+
     private fun findOlaButton(pkg: String): AccessibilityNodeInfo? {
         for (root in collectRoots(pkg, null)) {
-            val byId = runCatching { root.findAccessibilityNodeInfosByViewId("$pkg:id/dl_button_positive") }.getOrNull()
-            if (!byId.isNullOrEmpty()) {
-                val btn = byId[0]
+            for (btn in olaAcceptNodesById(pkg, root, requireVisible = false)) {
                 val lbl = btnLabel(btn).trim()
-                if (!lbl.equals("ok", ignoreCase = true) && !ButtonText.isDecline(lbl)) return btn
+                if (!ButtonText.isDialogAck(lbl) && !ButtonText.isDecline(lbl)) return btn
             }
             for (word in FAST_ACCEPT_WORDS + TurboRuntime.effectiveKeywordsFor(pkg)) {
                 val hits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull() ?: continue
@@ -3292,17 +3307,23 @@ open class TripAccessibilityService : AccessibilityService() {
                 return best
             }
             val hasDigits = scan.texts.any { t -> t.any { it.isDigit() } }
-            if (hasDigits && !RideParser.isHardAdPromo(scan.texts.joinToString(" "))) {
+            val joinedTexts = if (hasDigits) scan.texts.joinToString(" ") else ""
+            val nonTripPromoWithoutDist = hasDigits &&
+                RideParser.isNonTripPromo(joinedTexts) &&
+                !OutcomeText.looksLikeOffer(scan.texts, acceptWords)
+            if (hasDigits && !RideParser.isHardAdPromo(joinedTexts)) {
                 var trip = RideParser.parse(scan.texts, acceptWords)
                 if (trip.fare < 0.0 && (scan.nodes.size >= 250 || scan.texts.any { it.contains('₹') || it.contains("Rs", ignoreCase = true) })) {
                     val fastFare = fastExtractFare(container)
                     if (fastFare >= 0.0) trip = trip.copy(fare = fastFare)
                 }
                 val hasAnyDist = trip.hasDistances || trip.pickupKm >= 0.0 || trip.tripKm >= 0.0
+                val blockedNonOffer = (!hasAnyDist && nonTripPromoWithoutDist) ||
+                    (!hasAnyDist && !OutcomeText.looksLikeOffer(scan.texts, acceptWords) && OutcomeText.isNonOfferScreen(scan.texts))
                 val hasDistanceOrAddr = hasAnyDist ||
                     !trip.pickupAddr.isNullOrBlank() ||
                     !trip.dropAddr.isNullOrBlank()
-                val valid = trip.fare >= 0.0 && (allowFareOnly || hasDistanceOrAddr)
+                val valid = !blockedNonOffer && trip.fare >= 0.0 && (allowFareOnly || hasDistanceOrAddr)
                 if (valid && !mixedMultiOrder) {
                     if (best == null) {
                         best = scan to trip
@@ -3730,17 +3751,16 @@ open class TripAccessibilityService : AccessibilityService() {
         if (root.childCount == 0) return null
         val candidates = ArrayList<AccessibilityNodeInfo>()
         if (idOnly) {
-            val hits = runCatching {
-                root.findAccessibilityNodeInfosByViewId("$pkg:id/dl_button_positive")
-            }.getOrNull().orEmpty()
-            for (node in hits) {
+            for (node in olaAcceptNodesById(pkg, root, requireVisible = true)) {
                 val label = btnLabel(node).trim()
-                if (!ButtonText.isDialogAck(label) && !ButtonText.isDecline(label) && node.isVisibleToUser) {
+                if (!ButtonText.isDialogAck(label) && !ButtonText.isDecline(label)) {
                     candidates.add(node)
                 }
             }
             if (candidates.isEmpty()) {
-                val learnedId = loadLearnedViewId(pkg)?.takeIf { it != "$pkg:id/dl_button_positive" }
+                val learnedId = loadLearnedViewId(pkg)?.takeIf { vid ->
+                    OLA_ACCEPT_VIEW_IDS.none { suffix -> vid == "$pkg:id/$suffix" }
+                }
                 if (learnedId != null) {
                     val learnedHits = runCatching { root.findAccessibilityNodeInfosByViewId(learnedId) }.getOrNull().orEmpty()
                     for (node in learnedHits) {
@@ -4127,6 +4147,7 @@ open class TripAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private val OLA_ACCEPT_VIEW_IDS = arrayOf("btn_accept", "dl_button_positive")
         private val FAST_ACCEPT_WORDS = arrayOf(
             "Accept", "स्वीकार", "Confirm", "पुष्ट", "कन्फर्म"
         )

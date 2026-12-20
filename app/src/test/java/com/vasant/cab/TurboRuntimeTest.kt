@@ -1635,6 +1635,39 @@ class TurboRuntimeTest {
     }
 
     @Test
+    fun olaSubscriptionModalAndGoogleMapAreNeverTreatedAsOfferOrAddress() {
+        assertTrue(ButtonText.isDialogAck("योजना सम्पूर्ण चुन"))
+        assertTrue(ButtonText.isDialogAck("Pay ₹25"))
+        val modalLines = listOf(
+            "कालबाह्य - वैधता संपली",
+            "₹849",
+            "20 Dec 2026, 12:01 am",
+            "Pay ₹25",
+            "More Options",
+            "योजना सम्पूर्ण चुन"
+        )
+        assertTrue(OutcomeText.isNonOfferScreen(modalLines))
+        assertTrue(RideParser.isNonTripPromo(modalLines.joinToString(" ")))
+        val parsedModal = RideParser.parse(modalLines, TurboRuntime.defaultKeywords())
+        assertNull(parsedModal.pickupAddr)
+        assertNull(parsedModal.dropAddr)
+
+        val realOffer = listOf(
+            "₹208",
+            "0.5 km",
+            "Dr. Pet, Lane Number 6 Madhav Nagar Dhanori Pune",
+            "3.2 km",
+            "Google Map",
+            "Accept"
+        )
+        val parsedOffer = RideParser.parse(realOffer, TurboRuntime.defaultKeywords())
+        assertEquals(208.0, parsedOffer.fare, 0.01)
+        assertEquals("Dr. Pet, Lane Number 6 Madhav Nagar Dhanori Pune", parsedOffer.pickupAddr)
+        assertNull(parsedOffer.dropAddr)
+        assertTrue(OutcomeText.looksLikeOffer(realOffer, TurboRuntime.defaultKeywords()))
+    }
+
+    @Test
     fun rideCardWithWalletOrSingleDistanceIsNotRejectedAsAdPromo() {
         val walletCard = listOf(
             "Auto • Wallet",

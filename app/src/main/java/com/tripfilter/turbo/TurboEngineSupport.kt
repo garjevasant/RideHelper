@@ -150,13 +150,21 @@ object ButtonText {
     private val DIALOG_ACK_FOLDED = arrayOf(
         "ok", "okay", "got it", "done", "enable", "turn on", "settings", "allow", "retry",
         "ठीक आहे", "ठीक है", "होय", "हां", "सक्षम करा", "सक्षम करें", "चालू करा", "चालू करें",
-        "समजले", "समझ गया", "सेटिंग्ज", "सेटिंग्स"
+        "समजले", "समझ गया", "सेटिंग्ज", "सेटिंग्स",
+        "more options", "choose plan", "select plan", "renew plan", "recharge", "subscribe", "know more", "learn more"
+    ).map { fold(it) }
+
+    private val NON_OFFER_CTA_SUBSTRINGS_FOLDED = arrayOf(
+        "योजना", "चुन", "निवडा", "चयन", "रिचार्ज", "recharge", "subscribe", "renew",
+        "more options", "choose plan", "select plan", "know more", "learn more"
     ).map { fold(it) }
 
     fun isDialogAck(text: String?): Boolean {
         val folded = fold(text)
         if (folded.isEmpty()) return false
-        return DIALOG_ACK_FOLDED.any { folded == it }
+        if (DIALOG_ACK_FOLDED.any { folded == it }) return true
+        if (NON_OFFER_CTA_SUBSTRINGS_FOLDED.any { folded.contains(it) }) return true
+        return folded.startsWith("pay ") || folded.startsWith("pay ₹") || folded.contains("pay ₹")
     }
 
     fun isAccept(text: String?, acceptWords: Array<String>?): Boolean {
@@ -308,7 +316,7 @@ object RideParser {
     private val LONG_TRIP = Pattern.compile("\\b([2-9][0-9]|[1-9][0-9]{2,})\\s*(?:km|kilometer)", Pattern.CASE_INSENSITIVE)
     private val SURGE = Pattern.compile("surge|bonus|boost|peak", Pattern.CASE_INSENSITIVE)
     private val NON_TRIP_PROMO = Pattern.compile(
-        "\\b(?:earn\\s+up\\s+to|get\\s+up\\s+to|up\\s+to\\s*(?:₹|rs\\.?|inr)|win\\s*(?:up\\s+to\\s*)?(?:₹|rs\\.?|inr)|save\\s*(?:₹|rs\\.?|inr)|(?:ad\\s+choices|exchange|deal|sponsored|advertisement|refer(?:ral)?|subscription|expire[sd]?|wallet|loan|emi|cashback|recharge|credit\\s+card|bill\\s+due|per\\s+(?:week|month)|weekly|monthly|incentive|deposit|penalty|simulator|leaderboard|insurance|challan|install|prize|jackpot|voucher|quest|guarantee)\\b)|कमाएं|कमाए|कमाई|बोनस|इंसेंटिव|वॉलेट|लक्ष्य|प्रोत्साहन|गारंटी|रिफर|वाउचर",
+        "\\b(?:earn\\s+up\\s+to|get\\s+up\\s+to|up\\s+to\\s*(?:₹|rs\\.?|inr)|win\\s*(?:up\\s+to\\s*)?(?:₹|rs\\.?|inr)|save\\s*(?:₹|rs\\.?|inr)|pay\\s*(?:₹|rs\\.?|inr)|more\\s+options|choose\\s+(?:a\\s+)?plan|select\\s+(?:a\\s+)?plan|(?:validity|plan)\\s+expired|(?:ad\\s+choices|exchange|deal|sponsored|advertisement|refer(?:ral)?|subscription|expire[sd]?|wallet|loan|emi|cashback|recharge|credit\\s+card|bill\\s+due|per\\s+(?:week|month)|weekly|monthly|incentive|deposit|penalty|simulator|leaderboard|insurance|challan|install|prize|jackpot|voucher|quest|guarantee)\\b)|कमाएं|कमाए|कमाई|बोनस|इंसेंटिव|वॉलेट|लक्ष्य|प्रोत्साहन|गारंटी|रिफर|वाउचर|कालबाह्य|वैधता|योजना|रिचार्ज|निवडा|चुन|चयन",
         Pattern.CASE_INSENSITIVE
     )
     private val HARD_AD_PROMO = Pattern.compile(
@@ -329,6 +337,10 @@ object RideParser {
     )
     private val NON_PLACE_COUNT_BADGE = Pattern.compile(
         "^\\s*(?:[0-9]+\\s*(?:rides?|orders?|trips?)|(?:live|available|missed)\\s+[0-9]+)\\s*$",
+        Pattern.CASE_INSENSITIVE
+    )
+    private val DATE_TIME_LINE = Pattern.compile(
+        "^\\s*[0-9]{1,2}\\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\s+[0-9]{2,4}\\b.*|.*\\b[0-9]{1,2}:[0-9]{2}\\s*(?:am|pm)\\b.*",
         Pattern.CASE_INSENSITIVE
     )
     private val PICKUP_HEADER = Pattern.compile(
@@ -724,13 +736,18 @@ object RideParser {
         if (line.length < 3 || line.contains('₹') || !line.any { it.isLetter() }) return false
         if (STOPS.matcher(line).matches() || TRIP_CHIP.matcher(line).matches() ||
             NUMBER.matcher(line).matches() || DIST_START.matcher(line).matches() ||
-            CHIP.matcher(line).matches() || NON_PLACE_COUNT_BADGE.matcher(line).matches()
+            CHIP.matcher(line).matches() || NON_PLACE_COUNT_BADGE.matcher(line).matches() ||
+            DATE_TIME_LINE.matcher(line).matches()
         ) {
             return false
         }
         val lower = line.lowercase(Locale.ROOT)
         if (lower == "pick up" || lower == "pickup" || lower == "pickup location" ||
             lower == "drop" || lower == "drop location" || lower.startsWith("drop to be updated") ||
+            lower == "google map" || lower == "google maps" || lower == "google नकाशा" ||
+            lower == "gmap" || lower == "map" || lower == "navi" || lower == "more options" ||
+            lower.contains("कालबाह्य") || lower.contains("वैधता") || lower.contains("योजना") ||
+            lower.contains("रिचार्ज") || lower.startsWith("pay ") ||
             lower == "old to new" || lower == "new to old" ||
             lower == "high to low" || lower == "low to high" ||
             lower == "recommended for you" || lower == "nearest first" || lower == "farthest first" ||
@@ -927,6 +944,9 @@ object OutcomeText {
         "enable mobile data", "turn on mobile data", "please enable mobile data",
         "close sheet", "sheet icon", "pune_east_mc", "you are offline", "google map", "google maps",
         "google नकाशा", "गूगल मैप", "गूगल मानचित्र",
+        "कालबाह्य", "वैधता संपली", "वैधता", "योजना सम्पूर्ण", "योजना चुन", "प्लान चुन", "संपूर्ण योजना",
+        "रिचार्ज", "more options", "choose plan", "select plan", "choose a plan",
+        "validity expired", "plan expired", "renew plan", "subscription",
         "keep right to stay", "keep left to stay", "head north", "head south", "head east", "head west",
         "confirming order", "ऑर्डरची पुष्टी करत आहे",
         "शीट बंद करा", "सर्व्हिस बंद करायची", "स्विच ऑफ करू",

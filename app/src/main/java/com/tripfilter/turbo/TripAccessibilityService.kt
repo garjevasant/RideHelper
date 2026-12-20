@@ -904,7 +904,10 @@ open class TripAccessibilityService : AccessibilityService() {
             val promoScreen = (RideParser.isNonTripPromo(scan.texts.joinToString(" ")) && !hasOfferSignal) ||
                 (trip.fare >= 5000.0 && !trip.hasDistances)
             if (unverifiedFareOffer && unverifiedOfferSnippet.isNotBlank()) {
-                stateFor(app).scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
+                val stUnverified = stateFor(app)
+                if (!stUnverified.sent) {
+                    stUnverified.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
+                }
                 notePendingUnacceptedOffer(
                     app,
                     "unverified:${pkg}:${unverifiedOfferSnippet.hashCode()}",
@@ -1017,7 +1020,9 @@ open class TripAccessibilityService : AccessibilityService() {
 
         val (scan, trip, acceptNode) = offer
         if (acceptNode == null) {
-            st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
+            if (!st.sent) {
+                st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
+            }
             val pendingKey = offerTripKey(app, trip)
             val alreadyIneligible = st.lastSkippedKey == pendingKey ||
                 (trip.fare >= 0.0 && (!TurboRuntime.meetsFareBounds(pkg, trip.fare) || !TurboRuntime.meetsDistanceBounds(trip.pickupKm, trip.tripKm)))
@@ -1091,7 +1096,9 @@ open class TripAccessibilityService : AccessibilityService() {
         nodeAlreadyFresh: Boolean = false
     ): Boolean {
         val st = stateFor(app)
-        st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
+        if (!st.sent) {
+            st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
+        }
         val tripKey = offerTripKey(app, trip)
         if (tripKey != st.seenKey || (!st.sent && System.currentTimeMillis() - st.seenAt > 3_000L) || System.currentTimeMillis() - st.seenAt > 20_000L) {
             st.seenKey = tripKey
@@ -1999,7 +2006,9 @@ open class TripAccessibilityService : AccessibilityService() {
         st.tripKm = trip.tripKm
         st.pickupAddr = trip.pickupAddr
         st.dropAddr = trip.dropAddr
-        st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
+        if (!st.sent) {
+            st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
+        }
         st.lastTapBtn = nodeText(node).ifBlank { btnLabel(node) }.take(18)
         st.lastTapVid = node.viewIdResourceName.orEmpty().substringAfter(":id/", node.viewIdResourceName.orEmpty()).take(40)
         val initRect = Rect()
@@ -3426,7 +3435,7 @@ open class TripAccessibilityService : AccessibilityService() {
             }
             val maxScanNodes = when {
                 isRapidoPkg -> 85
-                isOlaPkg -> 110
+                isOlaPkg -> if (!TurboRuntime.gotoEnabled || TurboRuntime.gotoAreas.isEmpty()) 70 else 100
                 else -> 250
             }
             val needLeftTabGuard = isRapidoPkg && (bounds.isEmpty || bounds.left <= leftRailCutoffPx)

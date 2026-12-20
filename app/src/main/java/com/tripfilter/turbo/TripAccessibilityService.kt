@@ -1496,8 +1496,12 @@ open class TripAccessibilityService : AccessibilityService() {
                 if (rect.left < 0 || rect.right > screenW || rect.bottom > screenH - 24) {
                     continue
                 }
-                var score = (rect.width() * 50) / screenW
+                var score = (minOf(rect.width(), (screenW * 0.65f).toInt()) * 40) / screenW
                 if (rect.centerY() >= lowerHalfY) score += 200
+                score += (rect.centerY() * 60) / screenH
+                if (rect.left >= (screenW * 0.35f).toInt() && rect.centerX() >= (screenW * 0.52f).toInt()) {
+                    score += 180
+                }
                 if (lbl.isNotBlank()) score += 100 else if (rect.centerY() < lowerHalfY) score -= 150
                 if (score > bestScore) {
                     bestScore = score
@@ -1661,6 +1665,7 @@ open class TripAccessibilityService : AccessibilityService() {
             return
         }
 
+        val preBtnLabel = btnLabel(node)
         val dispatchStartedNs = System.nanoTime()
         // Instant 0ms H-tap for Ola (backed immediately by olaRapid timed retries); timed press elsewhere.
         val useZeroHold = app == "Ola" && HelperTap.available()
@@ -1673,7 +1678,7 @@ open class TripAccessibilityService : AccessibilityService() {
         if (app == "Ola") {
             olaRapid(pkg, tripKey, node)
         }
-        st.tapLabel = btnLabel(node)
+        st.tapLabel = btnLabel(node).ifBlank { preBtnLabel }
         st.lastTapBtn = st.tapLabel.orEmpty().take(18)
         st.lastTapVid = node.viewIdResourceName.orEmpty().substringAfter(":id/", node.viewIdResourceName.orEmpty()).take(40)
         val resolvedVia = st.lastTapVia.ifBlank { via }
@@ -1790,25 +1795,20 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (!TapPolicy.touchApp(app)) {
-            val clickable = findSaneClickable(node, rect)
-            if (clickable != null && runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
-                st.lastTapVia = "ACTION_CLICK"
-                recordLearnedTapSpot()
-                return true
-            }
-            val tapY = resolvedY()
-            st.lastTapY = tapY
-            if (canTapCoords && HelperTap.available() && HelperTap.tapStyled(x, tapY, holdMs, zeroHold)) {
-                st.lastTapVia = "HelperTap(${if (zeroHold) 0L else holdMs}ms)"
-                recordLearnedTapSpot()
-                return true
-            }
-        } else if (canTapCoords && HelperTap.available()) {
+        if (canTapCoords && HelperTap.available()) {
             val tapY = resolvedY()
             st.lastTapY = tapY
             if (HelperTap.tapStyled(x, tapY, holdMs, zeroHold)) {
                 st.lastTapVia = "HelperTap(${if (zeroHold) 0L else holdMs}ms)"
+                recordLearnedTapSpot()
+                return true
+            }
+        }
+
+        if (!TapPolicy.touchApp(app)) {
+            val clickable = findSaneClickable(node, rect)
+            if (clickable != null && runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
+                st.lastTapVia = "ACTION_CLICK"
                 recordLearnedTapSpot()
                 return true
             }

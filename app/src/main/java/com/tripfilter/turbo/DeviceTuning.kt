@@ -62,10 +62,9 @@ object DeviceTuning {
         context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
 
-    internal fun fastScaleValueFor(key: String): String =
-        if (key == "animator_duration_scale") "0.05" else "0"
+    internal fun fastScaleValueFor(key: String): String = "0"
 
-    /** Sets window/transition scales to 0 and animator scale to 0.05 so call banners/InCallUI animators never stall. */
+    /** Sets window, transition, and animator scales to 0 when Disable Animations is enabled. */
     fun applyFastTransitions(context: Context): Boolean {
         val canDirect = canWriteSecureSettings(context)
         val helperReady = HelperTap.available()

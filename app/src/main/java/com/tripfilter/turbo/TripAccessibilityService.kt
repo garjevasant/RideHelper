@@ -133,6 +133,16 @@ open class TripAccessibilityService : AccessibilityService() {
         @Volatile var lastTapVid = ""
         @Volatile var lastTapBounds = ""
         @Volatile var lastDispatchMs = 0L
+        @Volatile var lastScanPath = ""
+        @Volatile var lastRootsMs = 0L
+        @Volatile var lastRootCount = 0
+        @Volatile var lastFastMs = 0L
+        @Volatile var lastCardMs = 0L
+        @Volatile var lastCardClimbs = 0
+        @Volatile var lastCardScans = 0
+        @Volatile var lastCardNodes = 0
+        @Volatile var lastCardDoneNs = 0L
+        @Volatile var lastEvalMs = 0L
         @Volatile var pickupAddr: String? = null
         @Volatile var dropAddr: String? = null
         @Volatile var uberMatched = false
@@ -210,6 +220,7 @@ open class TripAccessibilityService : AccessibilityService() {
             tripKm = -1.0
             speedMs = 0L
             sent = false
+            navAtStart = false
             sentAt = 0L
             lastTapAt = 0L
             tapCount = 0
@@ -221,6 +232,16 @@ open class TripAccessibilityService : AccessibilityService() {
             lastTapVid = ""
             lastTapBounds = ""
             lastDispatchMs = 0L
+            lastScanPath = ""
+            lastRootsMs = 0L
+            lastRootCount = 0
+            lastFastMs = 0L
+            lastCardMs = 0L
+            lastCardClimbs = 0
+            lastCardScans = 0
+            lastCardNodes = 0
+            lastCardDoneNs = 0L
+            lastEvalMs = 0L
             pickupAddr = null
             dropAddr = null
             uberMatched = false
@@ -581,10 +602,16 @@ open class TripAccessibilityService : AccessibilityService() {
             if (pkg == packageName) return
             if (DriverApps.isNavApp(pkg)) {
                 val pendingPkg = TurboRuntime.mostRecentPendingPackage(35_000L)
-                if (pendingPkg != null && !stateFor(TurboRuntime.appName(pendingPkg)).navAtStart &&
-                    !(TurboRuntime.appName(pendingPkg) == "Uber" && uberTripAtStart)
-                ) {
-                    handlerForPkg(pendingPkg).post { confirmActiveBooking(pendingPkg) }
+                if (pendingPkg != null) {
+                    val pendingApp = TurboRuntime.appName(pendingPkg)
+                    val pendingSt = stateFor(pendingApp)
+                    val sinceTapMs = if (pendingSt.sentAt > 0L) System.currentTimeMillis() - pendingSt.sentAt else 0L
+                    if (!pendingSt.navAtStart &&
+                        sinceTapMs >= 600L &&
+                        !(pendingApp == "Uber" && uberTripAtStart)
+                    ) {
+                        handlerForPkg(pendingPkg).post { confirmActiveBooking(pendingPkg) }
+                    }
                 }
                 return
             }
@@ -682,6 +709,7 @@ open class TripAccessibilityService : AccessibilityService() {
     }
 
     private fun collectRoots(pkg: String, event: AccessibilityEvent?): List<AccessibilityNodeInfo> {
+        val rootsStartedNs = System.nanoTime()
         val prioritized = ArrayList<Pair<Int, AccessibilityNodeInfo>>()
         val seenIds = HashSet<Int>()
         val eventWinId = runCatching { event?.source?.windowId ?: -1 }.getOrDefault(-1)
@@ -722,7 +750,13 @@ open class TripAccessibilityService : AccessibilityService() {
         if (prioritized.size > 1) {
             prioritized.sortByDescending { it.first }
         }
-        return prioritized.map { it.second }
+        val out = prioritized.map { it.second }
+        DriverApps.nameOf(pkg)?.let { appName ->
+            val st = stateFor(appName)
+            st.lastRootsMs = (System.nanoTime() - rootsStartedNs).coerceAtLeast(0L) / 1_000_000L
+            st.lastRootCount = out.size
+        }
+        return out
     }
 
     private fun probeUber(pkg: String, event: AccessibilityEvent?): String? {
@@ -778,26 +812,52 @@ open class TripAccessibilityService : AccessibilityService() {
         val acceptWords = TurboRuntime.effectiveKeywordsFor(pkg)
 
         var fastCardHandled = false
+        val stMetrics = stateFor(app)
+        if (!stMetrics.sent) {
+            stMetrics.lastScanPath = ""
+            stMetrics.lastFastMs = 0L
+            stMetrics.lastCardMs = 0L
+            stMetrics.lastCardClimbs = 0
+            stMetrics.lastCardScans = 0
+            stMetrics.lastCardNodes = 0
+            stMetrics.lastCardDoneNs = 0L
+            stMetrics.lastEvalMs = 0L
+        }
         if (app == "BharatTaxi") {
+            val pathStartNs = System.nanoTime()
             for (root in roots) {
                 when (tryFastPathBharat(pkg, root, acceptWords, startedNs)) {
-                    true -> return true
+                    true -> {
+                        stMetrics.lastScanPath = "bt"
+                        stMetrics.lastFastMs = (((System.nanoTime() - pathStartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
+                        return true
+                    }
                     false -> fastCardHandled = true
                     null -> Unit
                 }
             }
         } else if (app == "Ola") {
+            val idStartNs = System.nanoTime()
             for (root in roots) {
                 when (tryFastPathOla(pkg, root, acceptWords, startedNs, idOnly = true)) {
-                    true -> return true
+                    true -> {
+                        stMetrics.lastScanPath = "ola-id"
+                        stMetrics.lastFastMs = (((System.nanoTime() - idStartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
+                        return true
+                    }
                     false -> fastCardHandled = true
                     null -> Unit
                 }
             }
             if (!fastCardHandled) {
+                val wordStartNs = System.nanoTime()
                 for (root in roots) {
                     when (tryFastPathOla(pkg, root, acceptWords, startedNs, idOnly = false)) {
-                        true -> return true
+                        true -> {
+                            stMetrics.lastScanPath = "ola-word"
+                            stMetrics.lastFastMs = (((System.nanoTime() - wordStartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
+                            return true
+                        }
                         false -> fastCardHandled = true
                         null -> Unit
                     }
@@ -807,25 +867,40 @@ open class TripAccessibilityService : AccessibilityService() {
             if (!stateFor(app).sent && !TurboRuntime.hasPendingAcceptance(pkg) && !hasSubstantialRootWindow(roots)) {
                 return false
             }
+            val pathStartNs = System.nanoTime()
             for (root in roots) {
                 when (tryFastPathUberRapido(app, pkg, root, acceptWords, startedNs)) {
-                    true -> return true
+                    true -> {
+                        stMetrics.lastScanPath = "uber"
+                        stMetrics.lastFastMs = (((System.nanoTime() - pathStartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
+                        return true
+                    }
                     false -> fastCardHandled = true
                     null -> Unit
                 }
             }
         } else if (app == "Rapido") {
+            val w1StartNs = System.nanoTime()
             for (root in roots) {
                 when (tryFastRapido(pkg, root, acceptWords, startedNs, primaryWordOnly = true)) {
-                    true -> return true
+                    true -> {
+                        stMetrics.lastScanPath = "rap-w1"
+                        stMetrics.lastFastMs = (((System.nanoTime() - w1StartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
+                        return true
+                    }
                     false -> fastCardHandled = true
                     null -> Unit
                 }
             }
             if (!fastCardHandled) {
+                val w2StartNs = System.nanoTime()
                 for (root in roots) {
                     when (tryFastRapido(pkg, root, acceptWords, startedNs, primaryWordOnly = false)) {
-                        true -> return true
+                        true -> {
+                            stMetrics.lastScanPath = "rap-w2"
+                            stMetrics.lastFastMs = (((System.nanoTime() - w2StartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
+                            return true
+                        }
                         false -> fastCardHandled = true
                         null -> Unit
                     }
@@ -833,6 +908,7 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         }
         if (fastCardHandled) return false
+        if (!stMetrics.sent && stMetrics.lastScanPath.isEmpty()) stMetrics.lastScanPath = "full"
 
         if (app == "Ola" && !stateFor(app).sent && !TurboRuntime.hasPendingAcceptance(pkg) &&
             isOlaIdleUi(pkg, roots)
@@ -1722,6 +1798,9 @@ open class TripAccessibilityService : AccessibilityService() {
 
         val preBtnLabel = btnLabel(node)
         val dispatchStartedNs = System.nanoTime()
+        if (st.lastCardDoneNs > 0L) {
+            st.lastEvalMs = (dispatchStartedNs - st.lastCardDoneNs).coerceAtLeast(0L) / 1_000_000L
+        }
         // Instant 0ms H-tap for Ola (backed immediately by olaRapid timed retries); timed press elsewhere.
         val useZeroHold = app == "Ola" && HelperTap.available()
         val sent = performClickOrTouch(node, app, tapIdx = 0, zeroHold = useZeroHold, skipRefresh = alreadyVerified)
@@ -2266,6 +2345,8 @@ open class TripAccessibilityService : AccessibilityService() {
                         st.btn = nodeRef
                         st.touchSerial++
                         val serial = st.touchSerial
+                        val fgAtStart = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+                        st.navAtStart = DriverApps.isNavApp(fgAtStart)
                         if (trip != null) {
                             val via = st.lastTapVia.ifBlank { if (usedHelper) "HelperTap(0ms)" else "Accessibility tap" }
                             st.rideId = RideStore.get(this).recordOffer("Ola", trip, "TAPPED", "$via after countdown (${elapsedMs}ms; cdWait=${cdWaitMs}ms)", elapsedMs)
@@ -3052,6 +3133,10 @@ open class TripAccessibilityService : AccessibilityService() {
             if (st.lastTapVid.isNotBlank()) append("vid=${st.lastTapVid.take(36)}; ")
             if (st.lastTapBounds.isNotBlank()) append("rect=[${st.lastTapBounds}]; ")
             append("q=${st.eventQueueMs}ms; s=${st.scanMs}ms; d=${st.lastDispatchMs}ms; total=${st.speedMs}ms; e2e=${st.eventQueueMs + st.speedMs}ms; age=${age}ms; ")
+            if (st.lastScanPath.isNotBlank() || st.lastCardMs > 0L || st.lastRootsMs > 0L) {
+                append("path=${st.lastScanPath.ifBlank { "?" }}; rt=${st.lastRootsMs}ms/${st.lastRootCount}w; ")
+                append("fk=${st.lastFastMs}ms; cs=${st.lastCardMs}ms/${st.lastCardScans}x/${st.lastCardNodes}n/c${st.lastCardClimbs}; ev=${st.lastEvalMs}ms; ")
+            }
             append("helper=${HelperTap.available()}; fg=${fg.ifBlank { "?" }}; ")
             append("pkKm=${st.pickupKm}; trKm=${st.tripKm}; ")
             append("pk=${st.pickupAddr.orEmpty().take(64)}; dr=${st.dropAddr.orEmpty().take(64)}")
@@ -3458,13 +3543,31 @@ open class TripAccessibilityService : AccessibilityService() {
         var climbAfterMatch = 0
         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-        val minCardHeightPx = (screenH * 0.16f).toInt().coerceAtLeast(180)
+        val minCardHeightPx = (screenH * 0.12f).toInt().coerceAtLeast(140)
         val leftRailCutoffPx = (screenW * 0.08f).toInt()
         val bounds = Rect()
         val isUberPkg = btn.packageName?.toString()?.let { DriverApps.nameOf(it) == "Uber" } == true
         val isRapidoPkg = btn.packageName?.toString()?.let { DriverApps.nameOf(it) == "Rapido" } == true
         val isOlaPkg = btn.packageName?.toString()?.let { DriverApps.nameOf(it) == "Ola" } == true
+        val cardMetricsApp = btn.packageName?.toString()?.let { DriverApps.nameOf(it) }
+        val cardStartedNs = System.nanoTime()
+        var cardClimbs = 0
+        var cardScans = 0
+        var cardNodes = 0
+        fun finishCard(res: Pair<Scan, RideParser.Trip>?): Pair<Scan, RideParser.Trip>? {
+            if (cardMetricsApp != null) {
+                val stCard = stateFor(cardMetricsApp)
+                val nowNs = System.nanoTime()
+                stCard.lastCardMs = (nowNs - cardStartedNs).coerceAtLeast(0L) / 1_000_000L
+                stCard.lastCardClimbs = cardClimbs
+                stCard.lastCardScans = cardScans
+                stCard.lastCardNodes = cardNodes
+                stCard.lastCardDoneNs = nowNs
+            }
+            return res
+        }
         for (depth in 0 until 10) {
+            cardClimbs = depth
             if (depth == 0 && container.childCount == 0) {
                 val parent = runCatching { container.parent }.getOrNull() ?: break
                 container = parent
@@ -3486,17 +3589,19 @@ open class TripAccessibilityService : AccessibilityService() {
             }
             val maxScanNodes = when {
                 isRapidoPkg -> if (!TurboRuntime.gotoEnabled || TurboRuntime.gotoAreas.isEmpty()) 65 else 85
-                isOlaPkg -> if (!TurboRuntime.gotoEnabled || TurboRuntime.gotoAreas.isEmpty()) 60 else 85
+                isOlaPkg -> 120
                 else -> 250
             }
             val needLeftTabGuard = isRapidoPkg && (bounds.isEmpty || bounds.left <= leftRailCutoffPx)
             val scan = scanRoot(container, maxNodes = maxScanNodes, skipRapidoLeftTabs = needLeftTabGuard)
+            cardScans++
+            cardNodes += scan.nodes.size
             val mightHaveMultiFares = isRapidoPkg && depth > 0 &&
                 scan.texts.count { it.contains('₹') || it.contains("Rs", ignoreCase = true) } >= 2
             val mixedMultiOrder = mightHaveMultiFares && RideParser.hasMultipleDistinctFares(scan.texts)
             if (mixedMultiOrder && best != null) {
                 // Stop before climbing into Rapido's outer multi-order wrapper where queued sidebar tabs sit.
-                return best
+                return finishCard(best)
             }
             val hasDigits = scan.texts.any { t -> t.any { it.isDigit() } }
             val joinedTexts = if (hasDigits) scan.texts.joinToString(" ") else ""
@@ -3525,7 +3630,7 @@ open class TripAccessibilityService : AccessibilityService() {
                         best = scan to trip
                         // Fire immediately once a real distance-verified card passes Go-To without climbing parents.
                         if (((isRapidoPkg && (hasAnyDist || allowFareOnly)) || (isOlaPkg && hasAnyDist)) && gotoSatisfied) {
-                            return best
+                            return finishCard(best)
                         }
                     } else {
                         val sameFare = kotlin.math.abs(trip.fare - best.second.fare) < 1.0
@@ -3552,10 +3657,10 @@ open class TripAccessibilityService : AccessibilityService() {
                     if (allowFareOnly || (bestHasDist && bestGotoOk) ||
                         (!bestTrip.pickupAddr.isNullOrBlank() && !bestTrip.dropAddr.isNullOrBlank())
                     ) {
-                        return best
+                        return finishCard(best)
                     }
                     val maxClimb = if ((isOlaPkg || isRapidoPkg) && bestHasDist) 1 else 2
-                    if (++climbAfterMatch > maxClimb) return best
+                    if (++climbAfterMatch > maxClimb) return finishCard(best)
                 } else if (isRapidoPkg && mixedMultiOrder && best == null) {
                     // Two stacked cards may share the same parent container without an inner card wrapper;
                     // isolate only the texts sitting in this Accept button's vertical card band without re-scanning first.
@@ -3571,20 +3676,22 @@ open class TripAccessibilityService : AccessibilityService() {
                             null
                         }
                     }
-                    parseBandFrom(scan)?.let { return it }
+                    parseBandFrom(scan)?.let { return finishCard(it) }
                     if (scan.nodes.size >= maxScanNodes) {
                         val expandedScan = scanRoot(container, maxNodes = 170, skipRapidoLeftTabs = true)
-                        parseBandFrom(expandedScan)?.let { return it }
+                        cardScans++
+                        cardNodes += expandedScan.nodes.size
+                        parseBandFrom(expandedScan)?.let { return finishCard(it) }
                     }
                 }
             } else if (best != null) {
-                return best
+                return finishCard(best)
             }
             val parent = runCatching { container.parent }.getOrNull() ?: break
             if ((parent == windowRoot && best != null) || parent.childCount > 40) break
             container = parent
         }
-        return best
+        return finishCard(best)
     }
 
     private fun collectBandTextsAboveButton(
@@ -4359,7 +4466,7 @@ open class TripAccessibilityService : AccessibilityService() {
 
     companion object {
         private val OLA_ACCEPT_VIEW_IDS = arrayOf("btn_accept", "dl_button_positive")
-        private val OLA_FAST_ACCEPT_WORDS = arrayOf("Accept", "स्वीकार")
+        private val OLA_FAST_ACCEPT_WORDS = arrayOf("Accept", "स्वीकार", "स्वीकारा")
         private val FAST_ACCEPT_WORDS = arrayOf(
             "Accept", "स्वीकार", "Confirm", "पुष्ट", "कन्फर्म"
         )

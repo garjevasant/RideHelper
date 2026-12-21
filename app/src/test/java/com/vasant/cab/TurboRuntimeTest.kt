@@ -1688,7 +1688,7 @@ class TurboRuntimeTest {
         assertFalse(HelperTap.isTouchInjectionFailureLine("OK fast tap injected at 425,786"))
         assertEquals("0", DeviceTuning.fastScaleValueFor("window_animation_scale"))
         assertEquals("0", DeviceTuning.fastScaleValueFor("transition_animation_scale"))
-        assertEquals("0.05", DeviceTuning.fastScaleValueFor("animator_duration_scale"))
+        assertEquals("0", DeviceTuning.fastScaleValueFor("animator_duration_scale"))
     }
 
     @Test

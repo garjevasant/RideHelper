@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
  */
 class AppHeartbeatJobService : JobService() {
     private val io = Executors.newSingleThreadExecutor()
+    @Volatile private var destroyed = false
 
     override fun onStartJob(params: JobParameters?): Boolean {
         val appCtx = applicationContext
@@ -26,11 +27,15 @@ class AppHeartbeatJobService : JobService() {
         if (email.isBlank()) return false
 
         FirebaseUserRepo.freshIdToken { token ->
-            if (token.isNullOrBlank()) {
-                jobFinished(params, true)
+            if (destroyed || io.isShutdown) {
                 return@freshIdToken
             }
-            io.execute {
+            if (token.isNullOrBlank()) {
+                runCatching { jobFinished(params, true) }
+                return@freshIdToken
+            }
+            val submitted = runCatching {
+                io.execute {
                 try {
                     val prevRenewal = AuthSession.renewalAt(appCtx)
                     val hadPro = AuthSession.hasPro(appCtx)
@@ -70,8 +75,12 @@ class AppHeartbeatJobService : JobService() {
                     }
                     jobFinished(params, false)
                 } catch (_: Throwable) {
-                    jobFinished(params, true)
+                    runCatching { jobFinished(params, true) }
                 }
+            }
+            }.isSuccess
+            if (!submitted && !destroyed) {
+                runCatching { jobFinished(params, true) }
             }
         }
         return true
@@ -80,6 +89,7 @@ class AppHeartbeatJobService : JobService() {
     override fun onStopJob(params: JobParameters?): Boolean = true
 
     override fun onDestroy() {
+        destroyed = true
         io.shutdownNow()
         super.onDestroy()
     }

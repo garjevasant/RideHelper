@@ -753,8 +753,10 @@ open class TripAccessibilityService : AccessibilityService() {
         val out = prioritized.map { it.second }
         DriverApps.nameOf(pkg)?.let { appName ->
             val st = stateFor(appName)
-            st.lastRootsMs = (System.nanoTime() - rootsStartedNs).coerceAtLeast(0L) / 1_000_000L
-            st.lastRootCount = out.size
+            if (!st.sent) {
+                st.lastRootsMs = (System.nanoTime() - rootsStartedNs).coerceAtLeast(0L) / 1_000_000L
+                st.lastRootCount = out.size
+            }
         }
         return out
     }
@@ -825,10 +827,10 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         if (app == "BharatTaxi") {
             val pathStartNs = System.nanoTime()
+            if (!stMetrics.sent) stMetrics.lastScanPath = "bt"
             for (root in roots) {
                 when (tryFastPathBharat(pkg, root, acceptWords, startedNs)) {
                     true -> {
-                        stMetrics.lastScanPath = "bt"
                         stMetrics.lastFastMs = (((System.nanoTime() - pathStartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
                         return true
                     }
@@ -838,10 +840,10 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         } else if (app == "Ola") {
             val idStartNs = System.nanoTime()
+            if (!stMetrics.sent) stMetrics.lastScanPath = "ola-id"
             for (root in roots) {
                 when (tryFastPathOla(pkg, root, acceptWords, startedNs, idOnly = true)) {
                     true -> {
-                        stMetrics.lastScanPath = "ola-id"
                         stMetrics.lastFastMs = (((System.nanoTime() - idStartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
                         return true
                     }
@@ -851,10 +853,10 @@ open class TripAccessibilityService : AccessibilityService() {
             }
             if (!fastCardHandled) {
                 val wordStartNs = System.nanoTime()
+                if (!stMetrics.sent) stMetrics.lastScanPath = "ola-word"
                 for (root in roots) {
                     when (tryFastPathOla(pkg, root, acceptWords, startedNs, idOnly = false)) {
                         true -> {
-                            stMetrics.lastScanPath = "ola-word"
                             stMetrics.lastFastMs = (((System.nanoTime() - wordStartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
                             return true
                         }
@@ -868,10 +870,10 @@ open class TripAccessibilityService : AccessibilityService() {
                 return false
             }
             val pathStartNs = System.nanoTime()
+            if (!stMetrics.sent) stMetrics.lastScanPath = "uber"
             for (root in roots) {
                 when (tryFastPathUberRapido(app, pkg, root, acceptWords, startedNs)) {
                     true -> {
-                        stMetrics.lastScanPath = "uber"
                         stMetrics.lastFastMs = (((System.nanoTime() - pathStartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
                         return true
                     }
@@ -881,10 +883,10 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         } else if (app == "Rapido") {
             val w1StartNs = System.nanoTime()
+            if (!stMetrics.sent) stMetrics.lastScanPath = "rap-w1"
             for (root in roots) {
                 when (tryFastRapido(pkg, root, acceptWords, startedNs, primaryWordOnly = true)) {
                     true -> {
-                        stMetrics.lastScanPath = "rap-w1"
                         stMetrics.lastFastMs = (((System.nanoTime() - w1StartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
                         return true
                     }
@@ -894,10 +896,10 @@ open class TripAccessibilityService : AccessibilityService() {
             }
             if (!fastCardHandled) {
                 val w2StartNs = System.nanoTime()
+                if (!stMetrics.sent) stMetrics.lastScanPath = "rap-w2"
                 for (root in roots) {
                     when (tryFastRapido(pkg, root, acceptWords, startedNs, primaryWordOnly = false)) {
                         true -> {
-                            stMetrics.lastScanPath = "rap-w2"
                             stMetrics.lastFastMs = (((System.nanoTime() - w2StartNs).coerceAtLeast(0L) / 1_000_000L) - stMetrics.lastCardMs - stMetrics.lastEvalMs).coerceAtLeast(0L)
                             return true
                         }
@@ -908,7 +910,7 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         }
         if (fastCardHandled) return false
-        if (!stMetrics.sent && stMetrics.lastScanPath.isEmpty()) stMetrics.lastScanPath = "full"
+        if (!stMetrics.sent) stMetrics.lastScanPath = "full"
 
         if (app == "Ola" && !stateFor(app).sent && !TurboRuntime.hasPendingAcceptance(pkg) &&
             isOlaIdleUi(pkg, roots)
@@ -980,8 +982,15 @@ open class TripAccessibilityService : AccessibilityService() {
             var cardFareVerified = acceptNode == null
             var unverifiedOfferSnippet = ""
             if (acceptNode != null) {
-                val scoped = scopedCardScan(acceptNode, root, acceptWords)
-                if (scoped != null) {
+                val skipRedundantOlaScope = app == "Ola" &&
+                    trip.fare >= 0.0 &&
+                    (trip.hasDistances || (trip.pickupKm >= 0.0 && trip.tripKm >= 0.0)) &&
+                    !RideParser.isHardAdPromo(scan.texts.joinToString(" ")) &&
+                    scan.texts.count { it.contains('₹') } <= 2
+                val scoped = if (skipRedundantOlaScope) null else scopedCardScan(acceptNode, root, acceptWords)
+                if (skipRedundantOlaScope) {
+                    cardFareVerified = true
+                } else if (scoped != null) {
                     trip = scoped.second
                     cardFareVerified = true
                 } else if (app == "Rapido") {
@@ -1035,6 +1044,7 @@ open class TripAccessibilityService : AccessibilityService() {
                     bestOffer = Triple(scan, trip, acceptNode)
                     bestOfferRoot = root
                 }
+                if (acceptNode != null) break
             } else if (app == "Uber" && acceptNode != null && trip.fare < 0.0) {
                 TurboRuntime.observeTrip(pkg, -1.0, true, "Uber offer button visible; reading fare")
             }
@@ -3557,12 +3567,14 @@ open class TripAccessibilityService : AccessibilityService() {
         fun finishCard(res: Pair<Scan, RideParser.Trip>?): Pair<Scan, RideParser.Trip>? {
             if (cardMetricsApp != null) {
                 val stCard = stateFor(cardMetricsApp)
-                val nowNs = System.nanoTime()
-                stCard.lastCardMs = (nowNs - cardStartedNs).coerceAtLeast(0L) / 1_000_000L
-                stCard.lastCardClimbs = cardClimbs
-                stCard.lastCardScans = cardScans
-                stCard.lastCardNodes = cardNodes
-                stCard.lastCardDoneNs = nowNs
+                if (!stCard.sent) {
+                    val nowNs = System.nanoTime()
+                    stCard.lastCardMs = (nowNs - cardStartedNs).coerceAtLeast(0L) / 1_000_000L
+                    stCard.lastCardClimbs = cardClimbs
+                    stCard.lastCardScans = cardScans
+                    stCard.lastCardNodes = cardNodes
+                    stCard.lastCardDoneNs = nowNs
+                }
             }
             return res
         }
@@ -3819,7 +3831,11 @@ open class TripAccessibilityService : AccessibilityService() {
         val vid = loadLearnedViewId(pkg)
         if (vid != null) {
             val idHits = runCatching { root.findAccessibilityNodeInfosByViewId(vid) }.getOrNull().orEmpty()
-            candidates.addAll(idHits)
+            for (hit in idHits) {
+                if (hit.isVisibleToUser && hit.isEnabled && ButtonText.isAccept(btnLabel(hit), acceptWords)) {
+                    candidates.add(hit)
+                }
+            }
         }
         if (candidates.isEmpty()) {
             val words = if (primaryWordOnly) arrayOf("Accept") else FAST_ACCEPT_WORDS
@@ -3941,7 +3957,11 @@ open class TripAccessibilityService : AccessibilityService() {
         val vid = loadLearnedViewId(pkg)
         if (vid != null) {
             val idHits = runCatching { root.findAccessibilityNodeInfosByViewId(vid) }.getOrNull().orEmpty()
-            candidates.addAll(idHits)
+            for (hit in idHits) {
+                if (hit.isVisibleToUser && hit.isEnabled && ButtonText.isAccept(btnLabel(hit), acceptWords)) {
+                    candidates.add(hit)
+                }
+            }
         }
         if (candidates.isEmpty()) {
             if (!hasFastFareSignal(root, acceptWords)) return null

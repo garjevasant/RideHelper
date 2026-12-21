@@ -485,7 +485,9 @@ object Helper {
         init(context)
         val ctx = app ?: return
         worker.post {
-            if (!pairing && autoDisableDeveloperOptionsAfterPairing() && SysSettings.canWrite(ctx)) {
+            if (!pairing && autoDisableDeveloperOptionsAfterPairing() &&
+                (SysSettings.canWrite(ctx) || HelperTap.available())
+            ) {
                 if (SysSettings.getInt(ctx, "development_settings_enabled", 0) == 1) {
                     disableDeveloperOptionsAfterPairing(ctx)
                     main.post { onStateChanged?.invoke() }
@@ -1620,10 +1622,20 @@ open class HelperService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         running = true
         val notif = buildStatus(this)
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTE_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
+        val started = runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTE_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTE_ID, notif)
+            }
+        }.isSuccess || runCatching {
+            @Suppress("DEPRECATION")
             startForeground(NOTE_ID, notif)
+        }.isSuccess
+        if (!started) {
+            running = false
+            stopSelf()
+            return START_NOT_STICKY
         }
         return START_NOT_STICKY
     }

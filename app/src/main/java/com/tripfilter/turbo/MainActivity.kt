@@ -658,8 +658,8 @@ class MainActivity : AppCompatActivity() {
         }
         b.autoDisableDeveloperOptionsSwitch.setOnCheckedChangeListener { _, checked ->
             Helper.setAutoDisableDeveloperOptionsAfterPairing(this, checked, userInitiated = true)
-            if (checked && developerOptionsEnabled() && Helper.canWriteSecureSettings(this)) {
-                Helper.setDeveloperOptionsEnabled(this, false)
+            if (checked && developerOptionsEnabled() && (Helper.canWriteSecureSettings(this) || HelperTap.available())) {
+                Helper.autoHideDeveloperOptionsNow(this)
                 refreshHelperUi()
             }
         }

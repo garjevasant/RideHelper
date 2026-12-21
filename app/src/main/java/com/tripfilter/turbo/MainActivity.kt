@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private var rechargePillAnimator: android.animation.AnimatorSet? = null
     private var engineGlowAnimator: android.animation.ObjectAnimator? = null
     private var announcementIconAnimator: android.animation.AnimatorSet? = null
+    private var profileRingAnimator: android.animation.ObjectAnimator? = null
     private val proCountdownRunnable = object : Runnable {
         override fun run() {
             if (!isFinishing && !isDestroyed && ::b.isInitialized) {
@@ -265,14 +266,7 @@ class MainActivity : AppCompatActivity() {
                 b.fireworksCelebration.startCelebration(getString(R.string.first_welcome_congrats))
             }
         }
-        if (!Helper.animDisabledWanted()) {
-            android.animation.ObjectAnimator.ofFloat(b.profileVerifiedRing, android.view.View.ROTATION, 0f, 360f).apply {
-                duration = 4000L
-                repeatCount = android.animation.ValueAnimator.INFINITE
-                interpolator = android.view.animation.LinearInterpolator()
-                start()
-            }
-        }
+        syncProfileRingAnimator()
         bindState()
         bindActions()
         handleUpdateNotificationIntent(intent)
@@ -549,7 +543,6 @@ class MainActivity : AppCompatActivity() {
             TurboRuntime.enabled = checked
             if (checked) {
                 TurboRuntime.pause = false
-                Thread { runCatching { DeviceTuning.applyFastTransitions(applicationContext) } }.start()
                 if (!TurboRuntime.targetOla && !TurboRuntime.targetUber &&
                     !TurboRuntime.targetRapido && !TurboRuntime.targetBharatTaxi
                 ) {
@@ -705,8 +698,19 @@ class MainActivity : AppCompatActivity() {
         }
         b.disableAnimSwitch.setOnCheckedChangeListener { _, checked ->
             val applied = Helper.setAnimationsDisabled(this, checked)
-            if (checked && !applied) {
-                Toast.makeText(this, "Preference saved — start Real-Touch Helper in Settings to apply.", Toast.LENGTH_SHORT).show()
+            syncProfileRingAnimator()
+            updateProMembershipUi()
+            refreshDashboard()
+            if (checked) {
+                announcementIconAnimator?.cancel()
+                announcementIconAnimator = null
+                b.announcementCardIcon.scaleX = 1f
+                b.announcementCardIcon.scaleY = 1f
+                Toast.makeText(
+                    this,
+                    if (applied) "Animations disabled." else "Preference saved — start Real-Touch Helper in Settings to apply.",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
         b.engineCard.setOnClickListener { b.masterSwitch.isChecked = !b.masterSwitch.isChecked }
@@ -1217,13 +1221,19 @@ class MainActivity : AppCompatActivity() {
             val secs = (totalSecs % 60L).toInt()
             b.proCountdownText.visibility = View.VISIBLE
             b.proCountdownText.text = getString(R.string.pro_countdown_fmt, mins, secs)
-            if (proCountdownAnimator == null) {
-                proCountdownAnimator = android.animation.ObjectAnimator.ofFloat(b.proCountdownText, View.ALPHA, 1f, 0.45f).apply {
-                    duration = 650L
-                    repeatMode = android.animation.ValueAnimator.REVERSE
-                    repeatCount = android.animation.ValueAnimator.INFINITE
-                    start()
+            if (!Helper.animDisabledWanted()) {
+                if (proCountdownAnimator == null) {
+                    proCountdownAnimator = android.animation.ObjectAnimator.ofFloat(b.proCountdownText, View.ALPHA, 1f, 0.45f).apply {
+                        duration = 650L
+                        repeatMode = android.animation.ValueAnimator.REVERSE
+                        repeatCount = android.animation.ValueAnimator.INFINITE
+                        start()
+                    }
                 }
+            } else {
+                proCountdownAnimator?.cancel()
+                proCountdownAnimator = null
+                b.proCountdownText.alpha = 1f
             }
             accountCheckHandler.postDelayed(proCountdownRunnable, 1000L)
         } else {
@@ -1261,16 +1271,22 @@ class MainActivity : AppCompatActivity() {
                     b.headerValidTillText.setTextColor(android.graphics.Color.parseColor("#5CF29B"))
                 }
             }
-            if (validTillGlowAnimator == null) {
-                validTillGlowAnimator = android.animation.ObjectAnimator.ofFloat(b.headerValidTillText, View.ALPHA, 1f, 0.72f).apply {
-                    duration = 1400L
-                    repeatMode = android.animation.ValueAnimator.REVERSE
-                    repeatCount = android.animation.ValueAnimator.INFINITE
-                    interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-                    start()
+            if (!Helper.animDisabledWanted()) {
+                if (validTillGlowAnimator == null) {
+                    validTillGlowAnimator = android.animation.ObjectAnimator.ofFloat(b.headerValidTillText, View.ALPHA, 1f, 0.72f).apply {
+                        duration = 1400L
+                        repeatMode = android.animation.ValueAnimator.REVERSE
+                        repeatCount = android.animation.ValueAnimator.INFINITE
+                        interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                        start()
+                    }
                 }
+            } else {
+                validTillGlowAnimator?.cancel()
+                validTillGlowAnimator = null
+                b.headerValidTillText.alpha = 1f
             }
-            if (!pro || renewalWindow) {
+            if ((!pro || renewalWindow) && !Helper.animDisabledWanted()) {
                 if (rechargePillAnimator == null) {
                     val sx = android.animation.ObjectAnimator.ofFloat(b.headerRechargeButton, View.SCALE_X, 1f, 1.06f, 1f).apply {
                         duration = 1200L
@@ -2757,6 +2773,7 @@ class MainActivity : AppCompatActivity() {
             showPairingOutcomeIfReady()
             refreshLogs()
             updateProMembershipUi()
+            syncProfileRingAnimator()
             showProReminderIfNeeded()
             loadAnnouncementForUser(force = false)
             refreshAccountEntitlement(force = false)
@@ -2924,6 +2941,9 @@ class MainActivity : AppCompatActivity() {
         engineGlowAnimator = null
         announcementIconAnimator?.cancel()
         announcementIconAnimator = null
+        profileRingAnimator?.cancel()
+        profileRingAnimator = null
+        b.profileVerifiedRing.rotation = 0f
         FloatingOverlayController.setAppVisible(false)
         super.onPause()
     }
@@ -2938,6 +2958,7 @@ class MainActivity : AppCompatActivity() {
         rechargePillAnimator?.cancel()
         engineGlowAnimator?.cancel()
         announcementIconAnimator?.cancel()
+        profileRingAnimator?.cancel()
         if (accountRevokedReceiverRegistered) runCatching { unregisterReceiver(accountRevokedReceiver) }
         Helper.onStateChanged = null
         super.onDestroy()
@@ -3421,6 +3442,24 @@ class MainActivity : AppCompatActivity() {
     private fun appVersionLabel(): String = runCatching {
         "v${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
     }.getOrDefault("RideHelper")
+
+    private fun syncProfileRingAnimator() {
+        if (!::b.isInitialized) return
+        if (!Helper.animDisabledWanted()) {
+            if (profileRingAnimator == null) {
+                profileRingAnimator = android.animation.ObjectAnimator.ofFloat(b.profileVerifiedRing, android.view.View.ROTATION, 0f, 360f).apply {
+                    duration = 4000L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    interpolator = android.view.animation.LinearInterpolator()
+                    start()
+                }
+            }
+        } else {
+            profileRingAnimator?.cancel()
+            profileRingAnimator = null
+            b.profileVerifiedRing.rotation = 0f
+        }
+    }
 
     private fun startWhatsappHelpAnimLoop(initialDelayMs: Long = 800L) {
         stopAndResetWhatsappHelpAnim()

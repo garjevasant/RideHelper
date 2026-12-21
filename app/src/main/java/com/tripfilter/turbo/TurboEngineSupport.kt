@@ -886,7 +886,7 @@ object OutcomeText {
         "ask for otp", "share otp", "verify otp", "customer otp", "4-digit otp", "4 digit otp",
         "cancel booking", "call rider", "cash collected", "rate customer", "rate rider",
         "turn right", "turn left", "pickup zone", "please dont cancel", "please don't cancel",
-        "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी",
+        "पिकअप वर जा", "पिकअपवर जा", "पिक-अप वर जा", "पिक-अपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी",
         "ग्राहकाला कॉल", "पिकअप पर जाएं", "राइड शुरू", "यात्रा शुरू", "ग्राहक को कॉल",
         "ग्राहक स्थान", "रद्द करा", "डावीकडे वळा", "उजवीकडे वळा",
         "पिकअप पर पहुंचें", "पिकअपवर पोहोचा", "पहुंच गए", "पोहोचलो",
@@ -917,7 +917,7 @@ object OutcomeText {
         "trip accepted", "booking accepted", "ride confirmed", "trip confirmed", "booking confirmed",
         "driver has been assigned", "you have been assigned", "ride has been assigned",
         "complete ride", "complete trip", "end ride", "end trip", "collect cash", "dropping off",
-        "पिकअप वर जा", "पिकअपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी टाका", "ओटीपी दर्ज करें"
+        "पिकअप वर जा", "पिकअपवर जा", "पिक-अप वर जा", "पिक-अपवर जा", "राईड सुरू", "ट्रिप सुरू", "ओटीपी टाका", "ओटीपी दर्ज करें"
     )
 
     fun isPostAccept(text: String?): Boolean {

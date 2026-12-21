@@ -213,9 +213,8 @@ object HelperTap {
     }
 
     internal fun isTouchInjectionFailureLine(line: String): Boolean {
-        return line.startsWith("ERR inject") ||
-            line.startsWith("ERR input tap") ||
-            line.startsWith("ERR fast tap refused")
+        return line.startsWith("ERR inject ") ||
+            line.startsWith("ERR input tap")
     }
 
     private fun readLoop(socket: Socket, reader: BufferedReader) {
@@ -231,6 +230,7 @@ object HelperTap {
                     }
                 } else if (line.startsWith("OK touch injected") || line.startsWith("OK fast tap injected")) {
                     touchVerified = true
+                    if (injectPath != "none") injectBroken = false
                 } else if (isTouchInjectionFailureLine(line)) {
                     injectBroken = true
                     touchVerified = false
@@ -455,7 +455,10 @@ object Helper {
     fun stopped(): Boolean = ::sp.isInitialized && sp.getBoolean(ST_STOPPED, false)
     fun shouldHideSetup(): Boolean = HelperTap.available() || (!pairing && (busy || phase == ST_STARTING))
     fun devHideWanted(): Boolean = false
-    fun animDisabledWanted(): Boolean = true
+    /** User-controlled app/system animation preference. Defaults to normal animations. */
+    fun animDisabledWanted(): Boolean =
+        app?.getSharedPreferences("turbo_settings", Context.MODE_PRIVATE)
+            ?.getBoolean("disable_animations", false) == true
     fun autoDisableDeveloperOptionsAfterPairing(): Boolean = ::sp.isInitialized && sp.getBoolean("auto_disable_dev_after_pair", true)
 
     fun canWriteSecureSettings(context: Context): Boolean = SysSettings.canWrite(context)
@@ -512,21 +515,23 @@ object Helper {
         if (disable) {
             animKeys.forEach { key ->
                 val cur = SysSettings.get(context, key)
-                if (!cur.isNullOrBlank() && cur.toFloatOrNull()?.let { it > 0.1f } == true) {
+                // Capture the user's value only once. Reconnecting the helper must
+                // never replace the original value with an already-disabled value.
+                if (!settingsSp.contains("saved_$key") && !cur.isNullOrBlank() &&
+                    cur.toFloatOrNull()?.let { it >= 0f && it <= 10f } == true
+                ) {
                     settingsSp.edit().putString("saved_$key", cur).apply()
                 }
                 SysSettings.put(context, key, DeviceTuning.fastScaleValueFor(key))
             }
-            runCatching { DeviceTuning.applyMaxRefreshRate(context) }
-            runCatching { DeviceTuning.applyFastNetworkAndPower(context) }
         } else {
             animKeys.forEach { key ->
-                val saved = settingsSp.getString("saved_$key", "1") ?: "1"
-                val valid = saved.toFloatOrNull()?.takeIf { it > 0f && it <= 10f }?.toString() ?: "1"
-                SysSettings.put(context, key, valid)
+                // If the user never enabled this option, leave the phone's current
+                // animation preference untouched instead of forcing it to 1.0.
+                val saved = settingsSp.getString("saved_$key", null)
+                val valid = saved?.toFloatOrNull()?.takeIf { it >= 0f && it <= 10f }?.toString()
+                if (valid != null) SysSettings.put(context, key, valid)
             }
-            runCatching { DeviceTuning.restoreRefreshRate(context) }
-            runCatching { DeviceTuning.restoreFastNetworkAndPower(context) }
         }
         main.post { onStateChanged?.invoke() }
     }

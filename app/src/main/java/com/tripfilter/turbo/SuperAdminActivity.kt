@@ -2796,6 +2796,12 @@ class SuperAdminActivity : AppCompatActivity() {
             reason.contains("stayed up", ignoreCase = true)
     }
 
+    private fun isSlowTelemetry(reason: String, dispatchMs: Long): Boolean {
+        return dispatchMs > 80L ||
+            reason.startsWith("Slow ", ignoreCase = true) ||
+            reason.contains("Slow tap", ignoreCase = true)
+    }
+
     private fun renderTelemetrySection() {
         if (!::b.isInitialized) return
         val filtered = telemetryEvents.filter { ev ->
@@ -2809,7 +2815,7 @@ class SuperAdminActivity : AppCompatActivity() {
                     ev.reason.contains("failed", ignoreCase = true) ||
                     ev.reason.contains("vanished", ignoreCase = true) ||
                     ev.reason.contains("without confirmation", ignoreCase = true)
-                "SLOW" -> ev.dispatchMs > 80L || ev.reason.contains("Slow tap", ignoreCase = true)
+                "SLOW" -> isSlowTelemetry(ev.reason, ev.dispatchMs)
                 else -> ev.app.equals(telemetryFilter, ignoreCase = true)
             }
         }
@@ -2817,7 +2823,7 @@ class SuperAdminActivity : AppCompatActivity() {
         val logicCount = telemetryEvents.count { it.reason.startsWith("Logic:", ignoreCase = true) || it.reason.contains("Accessibility error", ignoreCase = true) }
         val missedCount = telemetryEvents.count { isTelemetryMissed(it.reason) }
         val acceptedCount = telemetryEvents.count { it.reason.startsWith("Accepted", ignoreCase = true) }
-        val slowCount = telemetryEvents.count { it.dispatchMs > 80L || it.reason.contains("Slow tap", ignoreCase = true) }
+        val slowCount = telemetryEvents.count { isSlowTelemetry(it.reason, it.dispatchMs) }
         val olaCount = telemetryEvents.count { it.app.equals("Ola", ignoreCase = true) }
         val rapidoCount = telemetryEvents.count { it.app.equals("Rapido", ignoreCase = true) }
         b.adminTelemetrySummary.text = if (telemetryEvents.isEmpty()) {
@@ -2839,7 +2845,7 @@ class SuperAdminActivity : AppCompatActivity() {
             val isAccepted = ev.reason.startsWith("Accepted", ignoreCase = true)
             val isCrash = ev.reason.contains("CRASH", ignoreCase = true) || ev.app.equals("App", ignoreCase = true)
             val isLogic = ev.reason.startsWith("Logic:", ignoreCase = true) || ev.reason.contains("Accessibility error", ignoreCase = true)
-            val isSlow = ev.dispatchMs > 80L || ev.reason.contains("Slow tap", ignoreCase = true)
+            val isSlow = isSlowTelemetry(ev.reason, ev.dispatchMs)
             val isUnavailable = isCrash || isTelemetryMissed(ev.reason)
             val accent = when {
                 isUnavailable -> color(R.color.adm_red)

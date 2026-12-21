@@ -604,10 +604,10 @@ public final class TapDaemon {
         heroFails++;
         if (heroFails >= 2) {
             heroOffUntil = SystemClock.uptimeMillis() + 60_000L;
-            say("ERR inject fast tap refused twice (down=" + down + ", up=" + up + "); using normal touch for 60 s");
+            say("WARN fast tap refused twice (down=" + down + ", up=" + up + "); using normal touch for 60 s");
             heroFails = 0;
         } else {
-            say("ERR inject fast tap refused (down=" + down + ", up=" + up + "); using normal touch fallback");
+            say("WARN fast tap refused (down=" + down + ", up=" + up + "); using normal touch fallback");
         }
         HERO_BUSY.set(false);
         touch(x, y, 20L);
@@ -637,7 +637,7 @@ public final class TapDaemon {
             Object res = inject.invoke(inputManager, ev, mode);
             return !(res instanceof Boolean) || (Boolean) res;
         } catch (Throwable t) {
-            say("ERR inject fast-tap exception: " + t.getClass().getSimpleName());
+            say("WARN fast-tap exception: " + t.getClass().getSimpleName());
             return false;
         } finally {
             if (ev != null) ev.recycle();

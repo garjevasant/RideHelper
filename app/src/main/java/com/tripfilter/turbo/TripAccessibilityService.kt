@@ -710,9 +710,27 @@ open class TripAccessibilityService : AccessibilityService() {
 
     private fun collectRoots(pkg: String, event: AccessibilityEvent?): List<AccessibilityNodeInfo> {
         val rootsStartedNs = System.nanoTime()
+        val eventWinId = runCatching { event?.source?.windowId ?: -1 }.getOrDefault(-1)
+        // Fast path: skip the expensive getWindows() snapshot IPC (96-180ms on OPPO/vivo/Samsung/OnePlus)
+        // when the incoming event already belongs to the active foreground window of this target app.
+        if (event != null) {
+            val activeRoot = runCatching { rootInActiveWindow }.getOrNull()
+            if (activeRoot != null &&
+                activeRoot.packageName?.toString() == pkg &&
+                (eventWinId < 0 || activeRoot.windowId == eventWinId)
+            ) {
+                DriverApps.nameOf(pkg)?.let { appName ->
+                    val st = stateFor(appName)
+                    if (!st.sent) {
+                        st.lastRootsMs = (System.nanoTime() - rootsStartedNs).coerceAtLeast(0L) / 1_000_000L
+                        st.lastRootCount = 1
+                    }
+                }
+                return listOf(activeRoot)
+            }
+        }
         val prioritized = ArrayList<Pair<Int, AccessibilityNodeInfo>>()
         val seenIds = HashSet<Int>()
-        val eventWinId = runCatching { event?.source?.windowId ?: -1 }.getOrDefault(-1)
         fun addIfMatch(root: AccessibilityNodeInfo?, allowNullPkg: Boolean = false, baseScore: Int = 0) {
             if (root == null) return
             val rootPkg = root.packageName?.toString()
@@ -4056,6 +4074,60 @@ open class TripAccessibilityService : AccessibilityService() {
         return sawIdleShell
     }
 
+    private fun readOlaCardByIds(
+        pkg: String,
+        root: AccessibilityNodeInfo,
+        acceptWords: Array<String>
+    ): Pair<Scan, RideParser.Trip>? {
+        val startedNs = System.nanoTime()
+        val gotoActive = TurboRuntime.gotoEnabled && TurboRuntime.gotoAreas.isNotEmpty()
+        fun readIds(ids: Array<String>): Pair<ArrayList<String>, Int> {
+            val out = ArrayList<String>(8)
+            var count = 0
+            for (suffix in ids) {
+                val hits = runCatching { root.findAccessibilityNodeInfosByViewId("$pkg:id/$suffix") }.getOrNull().orEmpty()
+                for (node in hits) {
+                    if (!node.isVisibleToUser) continue
+                    val t = nodeText(node).trim()
+                    if (t.isNotEmpty()) {
+                        out.add(t)
+                        count++
+                    }
+                }
+            }
+            return out to count
+        }
+
+        // Primary: Ola Partner's live motivator_card.xml (booking_overlay_details / item_incoming_booking_detail)
+        val primaryIds = if (gotoActive) OLA_MOTIVATOR_ALL_FIELD_IDS else OLA_MOTIVATOR_CORE_FIELD_IDS
+        var (texts, readCount) = readIds(primaryIds)
+        var trip = if (texts.isNotEmpty()) RideParser.parse(texts, acceptWords) else null
+        var hasDist = trip != null && (trip.hasDistances || trip.pickupKm >= 0.0 || trip.tripKm >= 0.0)
+
+        // Secondary: legacy citytaxi_broadcast_item_updated.xml
+        if (trip == null || trip.fare < 0.0 || !hasDist) {
+            val legacyIds = if (gotoActive) OLA_CARD_ALL_FIELD_IDS else OLA_CARD_CORE_FIELD_IDS
+            val (legacyTexts, legacyCount) = readIds(legacyIds)
+            if (legacyTexts.isNotEmpty()) {
+                texts = legacyTexts
+                readCount += legacyCount
+                trip = RideParser.parse(texts, acceptWords)
+                hasDist = trip.hasDistances || trip.pickupKm >= 0.0 || trip.tripKm >= 0.0
+            }
+        }
+        if (trip == null || trip.fare < 0.0 || !hasDist) return null
+        val st = stateFor("Ola")
+        if (!st.sent) {
+            val nowNs = System.nanoTime()
+            st.lastCardMs = (nowNs - startedNs).coerceAtLeast(0L) / 1_000_000L
+            st.lastCardClimbs = 0
+            st.lastCardScans = 1
+            st.lastCardNodes = readCount
+            st.lastCardDoneNs = nowNs
+        }
+        return Scan(ArrayList(), texts) to trip
+    }
+
     private fun tryFastCandidates(
         app: String,
         pkg: String,
@@ -4069,7 +4141,9 @@ open class TripAccessibilityService : AccessibilityService() {
         var scopedCardSeen = false
         val seenTrips = HashSet<String>()
         for (button in buttons) {
-            val scoped = scopedCardScan(button, root, acceptWords) ?: continue
+            val scoped = (if (app == "Ola") readOlaCardByIds(pkg, root, acceptWords) else null)
+                ?: scopedCardScan(button, root, acceptWords)
+                ?: continue
             scopedCardSeen = true
             if (!seenTrips.add(offerTripKey(app, scoped.second))) continue
             if (evaluateAndActOnOffer(app, pkg, scoped.first, scoped.second, button, acceptWords, startedNs, root, nodeAlreadyFresh = true)) {
@@ -4485,7 +4559,43 @@ open class TripAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        private val OLA_ACCEPT_VIEW_IDS = arrayOf("btn_accept", "dl_button_positive")
+        private val OLA_ACCEPT_VIEW_IDS = arrayOf(
+            "btn_accept",
+            "btn_accept_lyt",
+            "rlytBtnAccept",
+            "booking_detail_accept",
+            "accept_layout",
+            "accept_delivery",
+            "dl_button_positive"
+        )
+        private val OLA_MOTIVATOR_CORE_FIELD_IDS = arrayOf(
+            "m3",
+            "m4",
+            "tv_pickup_distance_time",
+            "tv_drop_distance_time"
+        )
+        private val OLA_MOTIVATOR_ALL_FIELD_IDS = arrayOf(
+            "m3",
+            "m4",
+            "tv_pickup_distance_time",
+            "tv_drop_distance_time",
+            "tv_detail_pickup_address",
+            "tv_detail_drop_address"
+        )
+        private val OLA_CARD_CORE_FIELD_IDS = arrayOf(
+            "motivator_line_1_a",
+            "motivator_line_1_b",
+            "motivator_line_2",
+            "motivator_line_3"
+        )
+        private val OLA_CARD_ALL_FIELD_IDS = arrayOf(
+            "motivator_line_1_a",
+            "motivator_line_1_b",
+            "motivator_line_2",
+            "motivator_line_3",
+            "pickup_address",
+            "drop_address"
+        )
         private val OLA_FAST_ACCEPT_WORDS = arrayOf("Accept", "स्वीकार", "स्वीकारा")
         private val FAST_ACCEPT_WORDS = arrayOf(
             "Accept", "स्वीकार", "Confirm", "पुष्ट", "कन्फर्म"

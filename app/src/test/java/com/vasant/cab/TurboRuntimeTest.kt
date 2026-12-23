@@ -377,6 +377,8 @@ class TurboRuntimeTest {
         org.junit.Assert.assertEquals(15L, TapPolicy.gapFor("Rapido"))
         assertFalse(OlaCountdown.oneTapBackupDue(0, 17_000_000L, 0L))
         assertTrue(OlaCountdown.oneTapBackupDue(0, 18_000_000L, 0L))
+        assertEquals(0L, OlaCountdown.predictedLiveFromFirstOneNs(0L))
+        assertEquals(1_700_000_000L, OlaCountdown.predictedLiveFromFirstOneNs(1_000_000_000L))
     }
 
     @Test

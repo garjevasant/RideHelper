@@ -414,6 +414,52 @@ class RideStore private constructor(context: Context) :
         return rows
     }
 
+    /** Local driver history: confirmed rides plus the latest missed offers only. */
+    @Synchronized
+    fun listRecentAcceptedAndMissed(limit: Int = 30): List<RideEntry> {
+        val rows = ArrayList<RideEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id,ts,app,fare,fpk,pkm,tkm,pmin,tmin,paddr,daddr,state,reason,speed_ms " +
+                "FROM rides WHERE state='ACCEPTED' OR (state='MISSED' AND id IN (" +
+                "SELECT id FROM rides WHERE state='MISSED' ORDER BY ts DESC, id DESC LIMIT ?" +
+                ")) ORDER BY ts DESC, id DESC",
+            arrayOf(limit.coerceIn(1, 100).toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                rows.add(
+                    RideEntry(
+                        id = c.getLong(0),
+                        ts = c.getLong(1),
+                        app = c.getString(2),
+                        fare = c.getDouble(3),
+                        farePerKm = c.getDouble(4),
+                        pickupKm = c.getDouble(5),
+                        tripKm = c.getDouble(6),
+                        pickupMin = c.getInt(7),
+                        tripMin = c.getInt(8),
+                        pickupAddr = c.getString(9),
+                        dropAddr = c.getString(10),
+                        state = c.getString(11),
+                        reason = c.getString(12),
+                        speedMs = c.getLong(13)
+                    )
+                )
+            }
+        }
+        // If a pending row was briefly marked MISSED and then confirmed, show
+        // the accepted ride only. This removes the confusing duplicate card.
+        val accepted = rows.filter { it.state == "ACCEPTED" }
+        return rows.filterNot { missed ->
+            missed.state == "MISSED" && accepted.any { ok ->
+                ok.app.equals(missed.app, ignoreCase = true) &&
+                    kotlin.math.abs(ok.fare - missed.fare) < 1.0 &&
+                    kotlin.math.abs(ok.ts - missed.ts) <= 20_000L &&
+                    (ok.pickupAddr.isNullOrBlank() || missed.pickupAddr.isNullOrBlank() ||
+                        ok.pickupAddr.equals(missed.pickupAddr, ignoreCase = true))
+            }
+        }
+    }
+
     @Synchronized
     fun summary(): RideSummary {
         val now = System.currentTimeMillis()

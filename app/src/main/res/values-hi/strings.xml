@@ -98,13 +98,13 @@
     <string name="app_update_title">ऐप अपडेट</string>
     <string name="app_update_sub">नवीनतम Ride Helper अपडेट जांचें।</string>
     <string name="btn_check_update">अपडेट जांचें</string>
-    <string name="developed_by">❤️ के साथ Vasant द्वारा निर्मित</string>
+    <string name="developed_by">Ride Helper Team</string>
     <string name="help_contact_title">सहायता और संपर्क</string>
     <string name="website_btn">🌐  Ride Helper वेबसाइट</string>
     <string name="toast_website_error">Ride Helper वेबसाइट नहीं खुल सकी।</string>
-    <string name="contact_number">संपर्क: 9422737984</string>
+    <string name="contact_number">सिर्फ Paytm QR</string>
     <string name="announcement_alert_icon">Ride Helper अलर्ट</string>
-    <string name="whatsapp_channel_btn">WhatsApp ग्रुप से जुड़ें (हेल्प और सपोर्ट)</string>
+    <string name="whatsapp_channel_btn">Ride Helper Telegram चैनल खोलें</string>
     <string name="btn_sign_out">साइन आउट</string>
     <string name="signed_in_as_fmt">लॉगिन: %1$s (%2$s)</string>
 
@@ -122,8 +122,8 @@
     <string name="btn_skip">छोड़ें</string>
     <string name="btn_later">बाद में</string>
     <string name="dialog_upi_badge">PRO एक्टिवेशन  •  ₹299</string>
-    <string name="dialog_upi_title">UPI से ₹299 भुगतान करें</string>
-    <string name="dialog_upi_sub">सुरक्षित भुगतान के लिए QR स्कैन करें या UPI ID / मोबाइल कॉपी करें</string>
+    <string name="dialog_upi_title">Paytm QR से ₹299 भुगतान करें</string>
+    <string name="dialog_upi_sub">सुरक्षित भुगतान के लिए Paytm QR स्कैन करें</string>
     <string name="btn_download_qr">QR डाउनलोड करें</string>
     <string name="btn_copy_upi">UPI ID कॉपी</string>
     <string name="btn_copy_mobile">मोबाइल कॉपी</string>
@@ -196,6 +196,14 @@
     <string name="state_accepted">स्वीकृत</string>
     <string name="state_tapped">टैप किया</string>
     <string name="state_missed">छूट गया</string>
+    <string name="missed_reason_label">क्यों छूटा: %1$s</string>
+    <string name="missed_reason_other_driver">यह ट्रिप किसी दूसरे ड्राइवर ने पहले स्वीकार कर ली।</string>
+    <string name="missed_reason_countdown">Accept बटन तैयार होने से पहले ऑफर का समय खत्म हो गया।</string>
+    <string name="missed_reason_button_not_ready">Accept बटन समय पर तैयार या दिखाई नहीं दिया।</string>
+    <string name="missed_reason_tap_failed">फोन ड्राइवर ऐप तक tap नहीं भेज पाया।</string>
+    <string name="missed_reason_phone_busy">फोन ऑफर पढ़ने में व्यस्त था, इसलिए जवाब देर से गया।</string>
+    <string name="missed_reason_server">ड्राइवर ऐप/सर्वर ने ऑफर उपलब्ध नहीं रखा।</string>
+    <string name="missed_reason_expired">Accept होने से पहले ऑफर समाप्त हो गया।</string>
     <string name="state_skipped">स्किप</string>
     <string name="pickup_location_default">पिकअप स्थान</string>
     <string name="drop_location_default">ड्रॉप स्थान</string>
@@ -224,11 +232,11 @@
     <string name="plan_popular_badge">★ सबसे लोकप्रिय</string>
     <string name="toast_account_blocked">खाता ब्लॉक या समाप्त हो गया है। एडमिन से संपर्क करें।</string>
     <string name="toast_upi_copied">UPI ID कॉपी हो गई: garjevithal@ybl</string>
-    <string name="toast_mobile_copied">मोबाइल कॉपी हो गया: 9422737984</string>
+    <string name="toast_mobile_copied">मोबाइल कॉपी बंद है। सिर्फ QR स्कैन करें।</string>
     <string name="toast_qr_saved">QR इमेज गैलरी में सेव हो गई</string>
     <string name="toast_qr_failed">QR इमेज सेव नहीं हो सकी।</string>
     <string name="toast_no_upi_app">इस डिवाइस पर कोई UPI ऐप नहीं मिला।</string>
-    <string name="toast_whatsapp_error">WhatsApp चैनल नहीं खुल सका।</string>
+    <string name="toast_whatsapp_error">Ride Helper Telegram चैनल नहीं खुल सका।</string>
     <string name="toast_login_welcome_fmt">स्वागत है, %1$s!</string>
     <string name="login_google_err">Google खाता पढ़ा नहीं जा सका। कृपया पुनः प्रयास करें।</string>
     <string name="login_token_err">प्रमाणीकरण त्रुटि। पुनः प्रयास करें।</string>
@@ -283,7 +291,7 @@
     <string name="oem_sec_prepare_desc">OPPO / Realme / OnePlus / Xiaomi फ़ोन में Developer options खोलकर "%1$s" ON रखें ताकि इंजन बिना रुके चले।</string>
     <string name="oem_sec_open_dev_btn">Developer Options खोलें</string>
     <string name="oem_sec_retry_btn">फिर से जांचें</string>
-    <string name="home_whatsapp_help_btn">मदद</string>
+    <string name="home_whatsapp_help_btn">चैनल</string>
     <string name="reg_hint_referral">रेफरल कोड (वैकल्पिक · दोस्त का कोड)</string>
     <string name="reg_referral_invalid">यह रेफरल कोड नहीं मिला। 6 अक्षरों/अंकों का सही कोड डालें या खाली छोड़ें।</string>
     <string name="reg_referral_bonus_toast">रजिस्ट्रेशन पूरा! रेफरल कोड से 1 दिन फ्री Pro अपने-आप एक्टिवेट हो गया है।</string>

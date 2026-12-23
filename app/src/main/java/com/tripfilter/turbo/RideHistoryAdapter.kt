@@ -109,7 +109,17 @@ class RideHistoryAdapter : RecyclerView.Adapter<RideHistoryAdapter.Holder>() {
                 !cleanReason.equals("Confirmed by driver app", ignoreCase = true)
             ) {
                 b.rideReason.visibility = View.VISIBLE
-                b.rideReason.text = cleanReason
+                if (item.state == "MISSED") {
+                    b.rideReason.text = ctx.getString(R.string.missed_reason_label, friendlyMissedReason(ctx, cleanReason))
+                    b.rideReason.setTextColor(ContextCompat.getColor(ctx, R.color.turbo_pink))
+                    b.rideReason.setBackgroundResource(R.drawable.bg_badge)
+                    b.rideReason.backgroundTintList = android.content.res.ColorStateList.valueOf(0x33224455)
+                    b.rideReason.setPadding(10, 7, 10, 7)
+                } else {
+                    b.rideReason.text = cleanReason
+                    b.rideReason.background = null
+                    b.rideReason.setPadding(0, 0, 0, 0)
+                }
             } else {
                 b.rideReason.visibility = View.GONE
             }
@@ -134,5 +144,24 @@ class RideHistoryAdapter : RecyclerView.Adapter<RideHistoryAdapter.Holder>() {
         private fun fmtKm(value: Double): String =
             if (value == kotlin.math.floor(value)) value.toInt().toString()
             else String.format(Locale.US, "%.1f", value)
+
+        private fun friendlyMissedReason(ctx: android.content.Context, reason: String): String {
+            val r = reason.lowercase(Locale.ROOT)
+            return when {
+                r.contains("ride unavailable") || r.contains("accepted by another") ||
+                    r.contains("another driver") -> ctx.getString(R.string.missed_reason_other_driver)
+                r.contains("countdown") || r.contains("before tap") || r.contains("disappeared") ->
+                    ctx.getString(R.string.missed_reason_countdown)
+                r.contains("disabled") || r.contains("invisible") || r.contains("not enabled") ->
+                    ctx.getString(R.string.missed_reason_button_not_ready)
+                r.contains("dispatch failed") || r.contains("no coords") || r.contains("gesture busy") ->
+                    ctx.getString(R.string.missed_reason_tap_failed)
+                r.contains("slow") || r.contains("scan") || r.contains("queue") ->
+                    ctx.getString(R.string.missed_reason_phone_busy)
+                r.contains("server") || r.contains("network") || r.contains("timeout") ->
+                    ctx.getString(R.string.missed_reason_server)
+                else -> ctx.getString(R.string.missed_reason_expired)
+            }
+        }
     }
 }

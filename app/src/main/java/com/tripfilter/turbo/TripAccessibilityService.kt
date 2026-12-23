@@ -44,6 +44,13 @@ open class TripAccessibilityService : AccessibilityService() {
         }.also { rapidoThread = it }
         Handler(t.looper)
     }
+    private var olaEventThread: HandlerThread? = null
+    private val olaHandler: Handler by lazy {
+        val t = olaEventThread ?: HandlerThread("TurboOla", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply {
+            start()
+        }.also { olaEventThread = it }
+        Handler(t.looper)
+    }
     private var uberThread: HandlerThread? = null
     private val uberHandler: Handler by lazy {
         val t = uberThread ?: HandlerThread("TurboUber", Process.THREAD_PRIORITY_BACKGROUND).apply {
@@ -61,6 +68,7 @@ open class TripAccessibilityService : AccessibilityService() {
     private fun handlerFor(app: String): Handler = when (app) {
         "Uber" -> uberHandler
         "Rapido" -> rapidoHandler
+        "Ola" -> olaHandler
         else -> engHandler
     }
     private fun handlerForPkg(pkg: String?): Handler = handlerFor(DriverApps.nameOf(pkg).orEmpty())
@@ -71,6 +79,9 @@ open class TripAccessibilityService : AccessibilityService() {
     private val rapidoEvents = ConcurrentHashMap<String, AccessibilityEvent>()
     private val rapidoReceivedAtNs = ConcurrentHashMap<String, Long>()
     private val rapidoDrainQueued = AtomicBoolean(false)
+    private val olaEvents = ConcurrentHashMap<String, AccessibilityEvent>()
+    private val olaReceivedAtNs = ConcurrentHashMap<String, Long>()
+    private val olaDrainQueued = AtomicBoolean(false)
     private val uberEvents = ConcurrentHashMap<String, AccessibilityEvent>()
     private val uberReceivedAtNs = ConcurrentHashMap<String, Long>()
     private val uberDrainQueued = AtomicBoolean(false)
@@ -83,6 +94,7 @@ open class TripAccessibilityService : AccessibilityService() {
     private val learnedViewIds = ConcurrentHashMap<String, String>()
     private val queuedTabTriedAt = ConcurrentHashMap<String, Long>()
     @Volatile private var lastQueuedTabSwitchAt = 0L
+    @Volatile private var rapidoTabFallbackUntilMs = 0L
 
     private class AppState {
         @Volatile var rideId = -1L
@@ -328,12 +340,23 @@ open class TripAccessibilityService : AccessibilityService() {
 
     private val drainEvents: Runnable = makeDrainRunnable(latestEvents, drainQueued) { engHandler }
     private val drainRapidoEvents: Runnable = makeDrainRunnable(rapidoEvents, rapidoDrainQueued) { rapidoHandler }
+    private val drainOlaEvents: Runnable = makeDrainRunnable(olaEvents, olaDrainQueued) { olaHandler }
     private val drainUberEvents: Runnable = makeDrainRunnable(uberEvents, uberDrainQueued) { uberHandler }
 
     private fun isAppQueueBusy(app: String): Boolean = when (app) {
         "Uber" -> uberDrainQueued.get() || uberEvents.isNotEmpty()
         "Rapido" -> rapidoDrainQueued.get() || rapidoEvents.isNotEmpty()
+        "Ola" -> olaDrainQueued.get() || olaEvents.isNotEmpty()
         else -> drainQueued.get() || latestEvents.isNotEmpty()
+    }
+
+    private fun rapidoTabFallbackActive(nowMs: Long = SystemClock.uptimeMillis()): Boolean {
+        if (rapidoTabFallbackUntilMs == 0L) return false
+        if (nowMs >= rapidoTabFallbackUntilMs) {
+            rapidoTabFallbackUntilMs = 0L
+            return false
+        }
+        return true
     }
 
     private val winKick: Runnable = Runnable {
@@ -374,6 +397,7 @@ open class TripAccessibilityService : AccessibilityService() {
         synchronized(winChangedAt) { winChangedAt.keys.retainAll(liveIds) }
         for ((pkg, scoredRoots) in grouped) {
             val app = resolveApp(pkg) ?: continue
+            if (app == "Rapido" && rapidoTabFallbackActive()) continue
             if (isAppQueueBusy(app)) continue
             if (scoredRoots.size > 1) scoredRoots.sortByDescending { it.first }
             val roots = scoredRoots.map { it.second }
@@ -465,6 +489,7 @@ open class TripAccessibilityService : AccessibilityService() {
                             var actedThisCycle = false
                             for ((pkg, roots) in byPkg) {
                                 val app = resolveApp(pkg) ?: continue
+                                if (app == "Rapido" && rapidoTabFallbackActive()) continue
                                 if (isAppQueueBusy(app)) continue
                                 val suppressIdle = actedThisCycle
                                 handlerFor(app).post {
@@ -657,6 +682,14 @@ open class TripAccessibilityService : AccessibilityService() {
                         rapidoHandler.postAtFrontOfQueue(drainRapidoEvents)
                     }
                 }
+                "Ola" -> {
+                    olaReceivedAtNs[pkg] = System.nanoTime()
+                    @Suppress("DEPRECATION")
+                    olaEvents.put(pkg, copy)?.let { prev -> runCatching { prev.recycle() } }
+                    if (olaDrainQueued.compareAndSet(false, true)) {
+                        olaHandler.postAtFrontOfQueue(drainOlaEvents)
+                    }
+                }
                 else -> {
                     eventReceivedAtNs[pkg] = System.nanoTime()
                     @Suppress("DEPRECATION")
@@ -697,6 +730,7 @@ open class TripAccessibilityService : AccessibilityService() {
         val receivedAtNs = when (app) {
             "Uber" -> uberReceivedAtNs.remove(pkg)
             "Rapido" -> rapidoReceivedAtNs.remove(pkg)
+            "Ola" -> olaReceivedAtNs.remove(pkg)
             else -> eventReceivedAtNs.remove(pkg)
         } ?: startedNs
         val stApp = stateFor(app)
@@ -1237,6 +1271,7 @@ open class TripAccessibilityService : AccessibilityService() {
         windowRoot: AccessibilityNodeInfo? = null,
         nodeAlreadyFresh: Boolean = false
     ): Boolean {
+        if (app == "Rapido") rapidoTabFallbackUntilMs = 0L
         val st = stateFor(app)
         if (!st.sent) {
             st.scanMs = ((System.nanoTime() - startedNs).coerceAtLeast(0L)) / 1_000_000L
@@ -1958,20 +1993,20 @@ open class TripAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (canTapCoords && HelperTap.available()) {
-            val tapY = resolvedY()
-            st.lastTapY = tapY
-            if (HelperTap.tapStyled(x, tapY, holdMs, zeroHold)) {
-                st.lastTapVia = "HelperTap(${if (zeroHold) 0L else holdMs}ms)"
+        if (!TapPolicy.touchApp(app)) {
+            val clickable = findSaneClickable(node, rect)
+            if (clickable != null && runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
+                st.lastTapVia = "ACTION_CLICK"
                 recordLearnedTapSpot()
                 return true
             }
         }
 
-        if (!TapPolicy.touchApp(app)) {
-            val clickable = findSaneClickable(node, rect)
-            if (clickable != null && runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
-                st.lastTapVia = "ACTION_CLICK"
+        if (canTapCoords && HelperTap.available()) {
+            val tapY = resolvedY()
+            st.lastTapY = tapY
+            if (HelperTap.tapStyled(x, tapY, holdMs, zeroHold)) {
+                st.lastTapVia = "HelperTap(${if (zeroHold) 0L else holdMs}ms)"
                 recordLearnedTapSpot()
                 return true
             }
@@ -2288,7 +2323,15 @@ open class TripAccessibilityService : AccessibilityService() {
             if (isCounting && seconds >= 0) {
                 lastCountingSeenNs = nowNs
                 if (predictedLiveNs == 0L) predictedLiveNs = OlaCountdown.predictedLiveNs(prevSeconds, seconds, nowNs)
-                if (seconds == 1 && oneSeenNs == 0L) oneSeenNs = nowNs
+                if (seconds == 1 && oneSeenNs == 0L) {
+                    oneSeenNs = nowNs
+                    // Some Ola builds expose the card first at "ACCEPT IN 1".
+                    // Seed the same conservative final-window prediction used by
+                    // oneTapNap instead of waiting for an impossible 2 -> 1 event.
+                    if (predictedLiveNs == 0L) {
+                        predictedLiveNs = OlaCountdown.predictedLiveFromFirstOneNs(nowNs)
+                    }
+                }
                 prevSeconds = seconds
             }
 
@@ -2299,24 +2342,36 @@ open class TripAccessibilityService : AccessibilityService() {
                 tapY = safeY(tmpRect, tapX)
             }
 
-            // Pre-tap & 1ms burst in the final ~150ms of countdown "1" when Real-Touch Helper is ready.
-            if (!tapped && isCounting && seconds in 0..1 && tapX > 0 && tapY > 0 && HelperTap.fastReady()) {
-                val preWindowAt = if (predictedLiveNs != 0L) predictedLiveNs - OlaCountdown.ONE_CLOSE_BEFORE_NS else 0L
-                if (preWindowAt != 0L && nowNs >= preWindowAt && nowNs - lastTapNs >= 1_000_000L &&
-                    isSafeFastInMemory()
-                ) {
-                    if (HelperTap.tapStyled(tapX, tapY, 25, true)) {
-                        preTaps++
-                        lastTapNs = System.nanoTime()
+            // LTS fast path: when the countdown is in its final second, fire as
+            // soon as the same visible node is enabled. This avoids waiting for
+            // one more accessibility frame where Ola may remove the offer. The
+            // readiness check keeps the old pre-tap safe: disabled/stale nodes
+            // are never tapped.
+            val finalCountdownReady = isCounting && seconds in 0..1 &&
+                predictedLiveNs != 0L && nowNs >= predictedLiveNs - OlaCountdown.ONE_CLOSE_BEFORE_NS &&
+                olaNodeReady(pkg, currentNode)
+            if ((isLive || finalCountdownReady) && tapX > 0 && tapY > 0) {
+                // The label can become "Accept" one frame before the old node is
+                // actually enabled. Never tap a stale/disabled countdown node:
+                // resolve the live Ola ID again at the transition.
+                val liveNode = if (olaNodeReady(pkg, currentNode)) {
+                    currentNode
+                } else {
+                    findFreshEnabledOlaButton(pkg)
+                }
+                if (liveNode == null) {
+                    LockSupport.parkNanos(OlaCountdown.ONE_CLOSE_NS)
+                    continue
+                }
+                if (liveNode !== currentNode) {
+                    currentNode = liveNode
+                    currentNode.getBoundsInScreen(tmpRect)
+                    if (!tmpRect.isEmpty && tmpRect.left >= 0 && tmpRect.top >= 0) {
+                        lastBoundsRect.set(tmpRect)
+                        tapX = tmpRect.centerX()
+                        tapY = safeY(tmpRect, tapX)
                     }
                 }
-                if (!burstStarted && predictedLiveNs != 0L) {
-                    burstStarted = true
-                    olaBurst(armId, predictedLiveNs, tapX, tapY)
-                }
-            }
-
-            if (isLive && tapX > 0 && tapY > 0) {
                 val fareForTap = trip?.fare ?: stateFor("Ola").fare
                 if (!TurboRuntime.meetsFareBounds(pkg, fareForTap)) return
                 if (trip != null && !TurboRuntime.meetsDistanceBounds(trip.pickupKm, trip.tripKm)) return
@@ -2333,7 +2388,9 @@ open class TripAccessibilityService : AccessibilityService() {
                     val fareVal = trip?.fare ?: st.fare
                     val usedHelper = isSafeFastInMemory() &&
                         HelperTap.available() && HelperTap.tapStyled(tapX, tapY, 25, true)
-                    engHandler.post {
+                    olaHandler.postAtFrontOfQueue {
+                        // Keep the countdown transition independent from the
+                        // general engine/watchdog queue.
                         val dispatchStartedNs = System.nanoTime()
                         if (!usedHelper) {
                             performClickOrTouch(nodeRef, "Ola", 0, zeroHold = false)
@@ -2407,7 +2464,7 @@ open class TripAccessibilityService : AccessibilityService() {
                             HelperTap.tapStyled(tapX, tapY, TapPolicy.holdFor("Ola"), false)
                         } else {
                             val nodeRef = currentNode
-                            engHandler.post { performClickOrTouch(nodeRef, "Ola", backupIdx, zeroHold = false) }
+                            olaHandler.postAtFrontOfQueue { performClickOrTouch(nodeRef, "Ola", backupIdx, zeroHold = false) }
                         }
                     }
                 }
@@ -2460,6 +2517,37 @@ open class TripAccessibilityService : AccessibilityService() {
                 val best = bestButton(hits, allowDisabled = true)
                 if (best != null && btnLabel(best).trim().length <= 24) return best
             }
+        }
+        return null
+    }
+
+    private fun olaNodeReady(pkg: String, node: AccessibilityNodeInfo): Boolean {
+        return runCatching {
+            node.refresh() && node.isVisibleToUser && node.isEnabled &&
+                !ButtonText.isDialogAck(btnLabel(node)) && !ButtonText.isDecline(btnLabel(node))
+        }.getOrDefault(false)
+    }
+
+    private fun findFreshEnabledOlaButton(pkg: String): AccessibilityNodeInfo? {
+        // The active window is the freshest and cheapest source at the
+        // countdown -> Accept transition. Only fall back to other windows if
+        // the active root has no live enabled Ola button.
+        val active = runCatching { rootInActiveWindow }.getOrNull()
+        val roots = ArrayList<AccessibilityNodeInfo>(3)
+        if (active != null && active.packageName?.toString() == pkg) roots.add(active)
+        for (root in collectRoots(pkg, null)) {
+            if (roots.none { it === root }) roots.add(root)
+        }
+        for (root in roots) {
+            val node = olaAcceptNodesById(pkg, root, requireVisible = true)
+                .firstOrNull { candidate ->
+                    runCatching {
+                        candidate.refresh() && candidate.isVisibleToUser && candidate.isEnabled &&
+                            !ButtonText.isDialogAck(btnLabel(candidate)) &&
+                            !ButtonText.isDecline(btnLabel(candidate))
+                    }.getOrDefault(false)
+                }
+            if (node != null) return node
         }
         return null
     }
@@ -2961,7 +3049,7 @@ open class TripAccessibilityService : AccessibilityService() {
             playAcceptedSound()
             VoiceAnnouncer.get(this).announceAccepted(appLabel, fare)
             FloatingOverlayController.showRideAcceptedPopup(
-                appLabel, fare, pickupKm, tripKm, speedMs, pickupAddr, dropAddr
+                appLabel, fare, pickupKm, tripKm, speedMs, pickupAddr, dropAddr, rideId
             )
             val confirmedAt = TrustedClock.nowMs(this)
             FirebaseUserRepo.publishConfirmedBooking(
@@ -2995,6 +3083,10 @@ open class TripAccessibilityService : AccessibilityService() {
                 st.scanMs,
                 resolvedDispatch,
                 HelperTap.available()
+            )
+            queueTrainingSample(
+                appLabel, "ACCEPTED", "Confirmed by driver app",
+                fare, pickupKm, tripKm, speedMs, st
             )
         }
         TurboRuntime.confirmPendingAcceptance(pkg, this)
@@ -3070,7 +3162,14 @@ open class TripAccessibilityService : AccessibilityService() {
             val cluePart = if (clues.isNotBlank()) " clues=[$clues]" else ""
             val msg = "Offer vanished before Accept enabled ($detail)$cluePart"
             logTripConsole("VANISH", app, st, "$msg ageMs=$ageMs")
-            emitTelemetryOnce(app, "vanish:$key", fare, msg)
+            val missedTrip = RideParser.Trip(
+                fare = fare.coerceAtLeast(0.0),
+                pickupKm = st.pickupKm,
+                tripKm = st.tripKm,
+                pickupAddr = st.pickupAddr,
+                dropAddr = st.dropAddr
+            )
+            RideStore.get(this).recordOffer(app, missedTrip, "MISSED", msg, st.scanMs)
         }
     }
 
@@ -3079,6 +3178,9 @@ open class TripAccessibilityService : AccessibilityService() {
         val detail = diagnosticContext(st, "fare=${fare.toInt()}")
         val resolvedDispatch = if (dispatchMs >= 0L) dispatchMs else resolvedDispatchMs(st)
         logTripConsole("MISSED", app, st, "$reason | $detail")
+        queueTrainingSample(
+            app, "MISSED", reason, fare, st.pickupKm, st.tripKm, resolvedDispatch, st
+        )
         FirebaseUserRepo.recordDiagnosticEvent(
             this,
             app,
@@ -3089,6 +3191,37 @@ open class TripAccessibilityService : AccessibilityService() {
             resolvedDispatch,
             HelperTap.available()
         )
+    }
+
+    private fun queueTrainingSample(
+        app: String,
+        outcome: String,
+        reason: String,
+        fare: Double,
+        pickupKm: Double,
+        tripKm: Double,
+        dispatchMs: Long,
+        st: AppState
+    ) {
+        val pkg = st.pkg
+        val queueMs = st.eventQueueMs
+        val scanMs = st.scanMs
+        val tapVia = st.lastTapVia
+        val buttonId = st.lastTapVid
+        val buttonText = st.lastTapBtn.ifBlank { st.tapLabel.orEmpty() }
+        val bounds = st.lastTapBounds
+        val helper = HelperTap.available()
+        bgHandler.post {
+            val sample = TrainingDataCollector.sample(
+                app, pkg, fare, pickupKm, tripKm, outcome, reason,
+                queueMs, scanMs, dispatchMs, tapVia, buttonId, buttonText, bounds, helper
+            )
+            TrainingDataCollector.append(
+                this, app, pkg, fare, pickupKm, tripKm, outcome, reason,
+                queueMs, scanMs, dispatchMs, tapVia, buttonId, buttonText, bounds, helper
+            )
+            FirebaseUserRepo.uploadTrainingSample(this, sample)
+        }
     }
 
     private fun logTripConsole(phase: String, app: String, st: AppState, extra: String = "") {
@@ -3483,6 +3616,11 @@ open class TripAccessibilityService : AccessibilityService() {
             t.quitSafely()
         }
         rapidoThread = null
+        olaEventThread?.let { t ->
+            Handler(t.looper).removeCallbacksAndMessages(null)
+            t.quitSafely()
+        }
+        olaEventThread = null
         bgThread?.let { t ->
             Handler(t.looper).removeCallbacksAndMessages(null)
             t.quitSafely()
@@ -3499,6 +3637,7 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         watchThread = null
         rapidoEvents.clear()
+        olaEvents.clear()
         uberEvents.clear()
         runCatching { acceptedSoundPool?.release() }
         acceptedSoundPool = null
@@ -3866,7 +4005,10 @@ open class TripAccessibilityService : AccessibilityService() {
             )
         }
         val fastResult = tryFastCandidates("Rapido", pkg, root, candidates, acceptWords, startedNs)
-        if (fastResult == true) return true
+        if (fastResult == true) {
+            rapidoTabFallbackUntilMs = 0L
+            return true
+        }
         // Only switch queued tabs right here if an active visible card was explicitly skipped (e.g. below min fare).
         // When fastResult == null, let scanWindowAndAct run the full tree scan first before attempting any tab switch.
         if (!primaryWordOnly && fastResult == false && trySwitchEligibleQueuedTab("Rapido", pkg, root, requireMultipleTabs = false)) {
@@ -3884,6 +4026,7 @@ open class TripAccessibilityService : AccessibilityService() {
         minExclusiveFare: Double = -1.0
     ): Boolean {
         val nowMs = SystemClock.uptimeMillis()
+        if (rapidoTabFallbackActive(nowMs)) return false
         if (nowMs - lastQueuedTabSwitchAt < 180L) return false
         if (TurboRuntime.dryRun || TurboRuntime.manualConfirm || !TurboRuntime.isWithinWorkingHours()) return false
         if (TurboRuntime.dailyLimit > 0 && TurboRuntime.acceptedToday >= TurboRuntime.dailyLimit) return false
@@ -3935,6 +4078,9 @@ open class TripAccessibilityService : AccessibilityService() {
         }
         if (clicked) {
             lastQueuedTabSwitchAt = nowMs
+            // Let the event-driven fast path handle the newly selected tab;
+            // keep watchdog/full rescans out of the way briefly.
+            rapidoTabFallbackUntilMs = nowMs + 1_200L
             queuedTabTriedAt[picked.key] = nowMs
             Log.i("ServiceCore", "$app switched to queued order tab fare=₹${picked.fare.toInt()}")
         }
@@ -4105,7 +4251,12 @@ open class TripAccessibilityService : AccessibilityService() {
         var hasDist = trip != null && (trip.hasDistances || trip.pickupKm >= 0.0 || trip.tripKm >= 0.0)
 
         // Secondary: legacy citytaxi_broadcast_item_updated.xml
-        if (trip == null || trip.fare < 0.0 || !hasDist) {
+        // Go-To must have a verifiable destination before this fast path can
+        // return. If the direct IDs expose only fare/distance, let the legacy
+        // and scoped scanners try to recover the address instead of handing an
+        // address-less trip to the Go-To matcher.
+        val gotoAddressMissing = gotoActive && trip?.dropAddr.isNullOrBlank()
+        if (trip == null || trip.fare < 0.0 || !hasDist || gotoAddressMissing) {
             val legacyIds = if (gotoActive) OLA_CARD_ALL_FIELD_IDS else OLA_CARD_CORE_FIELD_IDS
             val (legacyTexts, legacyCount) = readIds(legacyIds)
             if (legacyTexts.isNotEmpty()) {
@@ -4115,7 +4266,9 @@ open class TripAccessibilityService : AccessibilityService() {
                 hasDist = trip.hasDistances || trip.pickupKm >= 0.0 || trip.tripKm >= 0.0
             }
         }
-        if (trip == null || trip.fare < 0.0 || !hasDist) return null
+        if (trip == null || trip.fare < 0.0 || !hasDist ||
+            (gotoActive && trip.dropAddr.isNullOrBlank())
+        ) return null
         val st = stateFor("Ola")
         if (!st.sent) {
             val nowNs = System.nanoTime()
@@ -4141,8 +4294,10 @@ open class TripAccessibilityService : AccessibilityService() {
         var scopedCardSeen = false
         val seenTrips = HashSet<String>()
         for (button in buttons) {
-            val scoped = (if (app == "Ola") readOlaCardByIds(pkg, root, acceptWords) else null)
-                ?: scopedCardScan(button, root, acceptWords)
+            // Keep the accept path cheap. The normal scoped card scan is enough
+            // for live cards; the detailed Ola ID reader is only a fallback.
+            val scoped = scopedCardScan(button, root, acceptWords)
+                ?: (if (app == "Ola") readOlaCardByIds(pkg, root, acceptWords) else null)
                 ?: continue
             scopedCardSeen = true
             if (!seenTrips.add(offerTripKey(app, scoped.second))) continue
@@ -4245,7 +4400,7 @@ open class TripAccessibilityService : AccessibilityService() {
     private fun olaPoll(pkg: String, startedNs: Long, startedMs: Long = SystemClock.uptimeMillis()) {
         if (olaPolling) return
         olaPolling = true
-        engHandler.postDelayed(object : Runnable {
+        olaHandler.postDelayed(object : Runnable {
             override fun run() {
                 if (!TurboRuntime.enabled || TurboRuntime.pause || SystemClock.uptimeMillis() - startedMs > 4_000L) {
                     olaPolling = false
@@ -4260,9 +4415,9 @@ open class TripAccessibilityService : AccessibilityService() {
                     }
                     return
                 }
-                engHandler.postDelayed(this, 25L)
+                olaHandler.postDelayed(this, 25L)
             }
-        }, 25L)
+        }, 0L)
     }
 
     private fun handleSettingsAutoScroll(step: Int = 0, prevSig: String = "") {
@@ -4796,6 +4951,15 @@ open class TripAccessibilityService : AccessibilityService() {
 
         fun refreshPill(context: Context) {
             FloatingOverlayController.refreshNow()
+        }
+
+        /** Replaces the temporary OFF/standalone icon with the service-owned RT icon. */
+        fun reclaimOverlay(context: Context) {
+            val svc = instance ?: return
+            if (!TurboRuntime.accessibilityConnected) return
+            val controller = svc.overlayController
+                ?: FloatingOverlayController(svc).also { svc.overlayController = it }
+            controller.onServiceAttached()
         }
 
         fun clearOverlayForTap(x: Int, y: Int) {

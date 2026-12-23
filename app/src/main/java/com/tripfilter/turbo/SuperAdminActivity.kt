@@ -421,7 +421,7 @@ class SuperAdminActivity : AppCompatActivity() {
         if (now - bookingsLoadedAt > STALE_MS) refreshBookings()
         if (id == R.id.admin_nav_messages) {
             loadAnnouncement()
-            if (telemetryLoadedAt == 0L || now - telemetryLoadedAt > 60_000L) refreshTelemetry()
+            if (telemetryLoadedAt == 0L || now - telemetryLoadedAt > TimeUnit.MINUTES.toMillis(10)) refreshTelemetry()
         }
         if (id == R.id.admin_nav_revenue && b.adminDriverPodiumContainer.visibility == View.VISIBLE) {
             b.adminPodiumFireworks.startAmbientLoop()
@@ -475,7 +475,7 @@ class SuperAdminActivity : AppCompatActivity() {
         refreshUsers()
         refreshBookings(userTriggered)
         refreshRechargeRequests()
-        refreshTelemetry(userTriggered = false)
+        // Telemetry is manual/messages-tab only; it scans up to 600 documents.
     }
 
     private fun refreshRechargeRequests() {
@@ -3352,8 +3352,8 @@ class SuperAdminActivity : AppCompatActivity() {
     companion object {
         private const val KEY_TAB = "admin_selected_tab"
         private const val MESSAGE_LIMIT = 280
-        private val STALE_MS = TimeUnit.MINUTES.toMillis(15)
-        private val AUTO_REFRESH_MS = TimeUnit.MINUTES.toMillis(30)
-        private val RECHARGE_POLL_MS = TimeUnit.MINUTES.toMillis(2)
+        private val STALE_MS = TimeUnit.HOURS.toMillis(1)
+        private val AUTO_REFRESH_MS = TimeUnit.HOURS.toMillis(1)
+        private val RECHARGE_POLL_MS = TimeUnit.MINUTES.toMillis(10)
     }
 }

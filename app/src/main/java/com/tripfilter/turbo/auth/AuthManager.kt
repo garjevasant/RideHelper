@@ -388,9 +388,63 @@ object FirebaseUserRepo {
     private const val SPEED_CONFIG_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/config/speed_tuning"
     private const val BOOKINGS_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/bookings"
     private const val TELEMETRY_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/telemetry"
+    private const val TRAINING_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/training_samples"
     private const val RECHARGE_REQUESTS_URL = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/recharge_requests"
     private const val RTDB_ROOT = "https://ride-helper-41df9-default-rtdb.asia-southeast1.firebasedatabase.app"
     private val bookingIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "RideHelper-booking-sync").apply { isDaemon = true } }
+
+    /**
+     * Sends one privacy-filtered learning sample to Firestore without blocking the
+     * accessibility/accept thread. Addresses, names, ride IDs and auth tokens are
+     * deliberately not part of [sample].
+     */
+    fun uploadTrainingSample(context: Context, sample: JSONObject) {
+        val appCtx = context.applicationContext
+        if (!AuthSession.isLoggedIn(appCtx)) return
+        val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull() ?: return
+        user.getIdToken(false)
+            .addOnSuccessListener { result ->
+                val token = result.token.orEmpty()
+                if (token.isBlank()) return@addOnSuccessListener
+                bookingIo.execute {
+                    runCatching {
+                        val now = System.currentTimeMillis()
+                        val docId = "${AuthSession.deviceId(appCtx)}_${now}_${java.util.UUID.randomUUID().toString().take(8)}"
+                        val fields = JSONObject()
+                            .put("driverKey", strField(AuthSession.deviceId(appCtx)))
+                            .put("ts", JSONObject().put("integerValue", sample.optLong("ts", now).toString()))
+                            .put("uploadedAt", JSONObject().put("integerValue", now.toString()))
+                        fun s(name: String) { fields.put(name, strField(sample.optString(name, "").take(500))) }
+                        fun i(name: String) { fields.put(name, JSONObject().put("integerValue", sample.optLong(name, 0L).toString())) }
+                        fun d(name: String) { fields.put(name, JSONObject().put("doubleValue", sample.optDouble(name, 0.0))) }
+                        fun b(name: String) { fields.put(name, JSONObject().put("booleanValue", sample.optBoolean(name, false))) }
+                        listOf("app", "package", "vehicleType", "outcome", "reason", "tapVia", "buttonId", "buttonText", "buttonBounds", "device").forEach(::s)
+                        listOf("hour", "queueMs", "scanMs", "dispatchMs", "api").forEach(::i)
+                        listOf("fare", "pickupKm", "tripKm").forEach(::d)
+                        b("helperAvailable")
+                        val payload = JSONObject().put("fields", fields).toString()
+                        val conn = (URL("$TRAINING_URL?documentId=$docId").openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            doOutput = true
+                            connectTimeout = 10_000
+                            readTimeout = 10_000
+                            setRequestProperty("Authorization", "Bearer $token")
+                            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                        }
+                        try {
+                            conn.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
+                            val code = conn.responseCode
+                            if (code !in 200..299) {
+                                android.util.Log.w("ServiceCore", "Training upload failed: $code")
+                            }
+                        } finally {
+                            conn.disconnect()
+                        }
+                    }.onFailure { android.util.Log.w("ServiceCore", "Training upload skipped", it) }
+                }
+            }
+            .addOnFailureListener { android.util.Log.w("ServiceCore", "Training token unavailable", it) }
+    }
 
     data class Announcement(
         val message: String = "",
@@ -2098,6 +2152,9 @@ object FirebaseUserRepo {
         dispatchMs: Long = 0L,
         helperReady: Boolean = false
     ) {
+        // Missed/slow/vanished diagnostics stay on the driver's device. Only a
+        // confirmed booking diagnostic is allowed to leave the device.
+        if (!reason.trimStart().startsWith("Accepted:", ignoreCase = true)) return
         if (!isActionableTelemetryReason(reason)) return
         val email = AuthSession.email(context)
         if (!AuthSession.isLoggedIn(context) || email.isBlank()) {

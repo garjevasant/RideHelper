@@ -286,6 +286,53 @@ service cloud.firestore {
       allow delete: if superadmin();
     }
 
+    // Privacy-safe AI/training events. Drivers may only create their own
+    // samples; office/superadmin can read the live collection.
+    match /training_samples/{docId} {
+      allow read: if superadmin();
+      allow create: if isActiveDriver()
+        && request.resource.data.keys().hasAll([
+          'driverKey', 'ts', 'uploadedAt', 'app', 'package', 'vehicleType',
+          'outcome', 'reason', 'queueMs', 'scanMs', 'dispatchMs', 'tapVia',
+          'buttonId', 'buttonText', 'buttonBounds', 'helperAvailable',
+          'device', 'api', 'fare', 'pickupKm', 'tripKm', 'hour'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'driverKey', 'ts', 'uploadedAt', 'app', 'package', 'vehicleType',
+          'outcome', 'reason', 'queueMs', 'scanMs', 'dispatchMs', 'tapVia',
+          'buttonId', 'buttonText', 'buttonBounds', 'helperAvailable',
+          'device', 'api', 'fare', 'pickupKm', 'tripKm', 'hour'
+        ])
+        && request.resource.data.driverKey == get(/databases/$(database)/documents/users/$(request.auth.token.email.lower())).data.deviceId
+        && request.resource.data.ts is int
+        && request.resource.data.uploadedAt is int
+        && request.resource.data.app is string
+        && request.resource.data.app.size() <= 24
+        && request.resource.data.package is string
+        && request.resource.data.package.size() <= 80
+        && request.resource.data.vehicleType is string
+        && request.resource.data.vehicleType.size() <= 32
+        && request.resource.data.outcome is string
+        && request.resource.data.outcome.size() <= 16
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 500
+        && request.resource.data.queueMs is int
+        && request.resource.data.scanMs is int
+        && request.resource.data.dispatchMs is int
+        && request.resource.data.tapVia is string
+        && request.resource.data.buttonId is string
+        && request.resource.data.buttonText is string
+        && request.resource.data.buttonBounds is string
+        && request.resource.data.helperAvailable is bool
+        && request.resource.data.device is string
+        && request.resource.data.api is int
+        && request.resource.data.fare is number
+        && request.resource.data.pickupKm is number
+        && request.resource.data.tripKm is number
+        && request.resource.data.hour is int;
+      allow update, delete: if superadmin();
+    }
+
     // Baaki sab kuch by default block
     match /{document=**} {
       allow read, write: if false;

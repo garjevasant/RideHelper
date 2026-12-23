@@ -227,6 +227,15 @@ object OlaCountdown {
         return if (previousSeconds == 2 && currentSeconds == 1) seenNs + LAST_NUMBER_NS else 0L
     }
 
+    /**
+     * When the first usable accessibility snapshot is already "ACCEPT IN 1",
+     * there is no 2 -> 1 transition from which to predict the live boundary.
+     * Ola's final countdown window is still treated conservatively: the normal
+     * 700ms first-seen delay and existing HelperTap/safety gates remain in force.
+     */
+    fun predictedLiveFromFirstOneNs(seenNs: Long): Long =
+        if (seenNs > 0L) seenNs + ONE_CLOSE_AFTER_FIRST_NS else 0L
+
     fun oneTapNap(secondsLeft: Int, nowNs: Long, oneSeenNs: Long, predictedLiveNs: Long): Long {
         if (secondsLeft >= 3) return 30_000_000L
         if (secondsLeft == 2) return ONE_AFTER_NAP_NS

@@ -61,10 +61,10 @@
             android:id="@+id/upiQrImage"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="PhonePe UPI QR Code"
+            android:contentDescription="Payment QR Code"
             android:padding="10dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/upi_qr" />
+            android:src="@drawable/paytm_qr" />
     </com.google.android.material.card.MaterialCardView>
 
     <com.google.android.material.button.MaterialButton
@@ -94,18 +94,9 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="UPI ID: garjevithal@ybl"
+            android:text="Scan QR only"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Mobile: 9422737984  (Garje Vasant)"
-            android:textColor="#93C5FD"
-            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -113,6 +104,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
+        android:visibility="gone"
         android:orientation="horizontal">
 
         <com.google.android.material.button.MaterialButton
@@ -167,6 +159,7 @@
         android:textColor="#FFFFFF"
         android:textSize="15sp"
         android:textStyle="bold"
+        android:visibility="gone"
         app:backgroundTint="@null" />
 
     <TextView

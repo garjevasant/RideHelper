@@ -99,13 +99,13 @@
     <string name="app_update_title">App Update</string>
     <string name="app_update_sub">Check for the latest Ride Helper update.</string>
     <string name="btn_check_update">Check for Update</string>
-    <string name="developed_by">Developed with ❤️ by Vasant</string>
+    <string name="developed_by">Ride Helper Team</string>
     <string name="help_contact_title">Help &amp; Contact Us</string>
     <string name="website_btn">🌐  Ride Helper Website</string>
     <string name="toast_website_error">Could not open Ride Helper website.</string>
-    <string name="contact_number">Contact: 9422737984</string>
+    <string name="contact_number">Paytm QR only</string>
     <string name="announcement_alert_icon">Ride Helper alert</string>
-    <string name="whatsapp_channel_btn">Join WhatsApp Group (Help &amp; Support)</string>
+    <string name="whatsapp_channel_btn">Open Ride Helper Telegram Channel</string>
     <string name="btn_sign_out">Sign out</string>
     <string name="signed_in_as_fmt">Signed in as %1$s (%2$s)</string>
 
@@ -123,8 +123,8 @@
     <string name="btn_skip">Skip</string>
     <string name="btn_later">Later</string>
     <string name="dialog_upi_badge">PRO ACTIVATION  •  ₹299</string>
-    <string name="dialog_upi_title">Pay ₹299 via UPI</string>
-    <string name="dialog_upi_sub">Scan QR or copy UPI ID / Mobile to pay safely</string>
+    <string name="dialog_upi_title">Pay ₹299 via Paytm QR</string>
+    <string name="dialog_upi_sub">Scan the Paytm QR to pay safely</string>
     <string name="btn_download_qr">Download QR</string>
     <string name="btn_copy_upi">Copy UPI ID</string>
     <string name="btn_copy_mobile">Copy Mobile</string>
@@ -197,6 +197,14 @@
     <string name="state_accepted">Accepted</string>
     <string name="state_tapped">Tapped</string>
     <string name="state_missed">Missed</string>
+    <string name="missed_reason_label">Why missed: %1$s</string>
+    <string name="missed_reason_other_driver">Another driver accepted this trip first.</string>
+    <string name="missed_reason_countdown">The offer timer ended before the Accept button became ready.</string>
+    <string name="missed_reason_button_not_ready">The Accept button was not ready or visible in time.</string>
+    <string name="missed_reason_tap_failed">The phone could not send the tap to the driver app.</string>
+    <string name="missed_reason_phone_busy">The phone was busy reading the offer, so the response was late.</string>
+    <string name="missed_reason_server">The driver app/server did not keep the offer available.</string>
+    <string name="missed_reason_expired">The offer expired before it could be accepted.</string>
     <string name="state_skipped">Skipped</string>
     <string name="pickup_location_default">Pickup location</string>
     <string name="drop_location_default">Drop location</string>
@@ -225,11 +233,11 @@
     <string name="plan_popular_badge">★ Most Popular</string>
     <string name="toast_account_blocked">Account access was blocked or expired. Contact admin.</string>
     <string name="toast_upi_copied">UPI ID copied: garjevithal@ybl</string>
-    <string name="toast_mobile_copied">Mobile copied: 9422737984</string>
+    <string name="toast_mobile_copied">Mobile copy is disabled. Scan the QR only.</string>
     <string name="toast_qr_saved">QR image saved to Gallery / Pictures</string>
     <string name="toast_qr_failed">Could not save QR image.</string>
     <string name="toast_no_upi_app">No UPI app found on this device.</string>
-    <string name="toast_whatsapp_error">Could not open WhatsApp channel.</string>
+    <string name="toast_whatsapp_error">Could not open Ride Helper Telegram channel.</string>
     <string name="toast_login_welcome_fmt">Welcome, %1$s!</string>
     <string name="login_google_err">Could not read Google account. Please retry.</string>
     <string name="login_token_err">Authentication token error. Retry.</string>
@@ -284,7 +292,7 @@
     <string name="oem_sec_prepare_desc">On OPPO / Realme / OnePlus / Xiaomi phones, open Developer options and turn ON "%1$s" so the Real-Touch engine runs without interruption.</string>
     <string name="oem_sec_open_dev_btn">Open Developer Options</string>
     <string name="oem_sec_retry_btn">Retry Helper</string>
-    <string name="home_whatsapp_help_btn">Help</string>
+    <string name="home_whatsapp_help_btn">Channel</string>
     <string name="reg_hint_referral">Referral code (Optional · friend\'s code)</string>
     <string name="reg_referral_invalid">Referral code not found. Check the 6-character code or leave it blank.</string>
     <string name="reg_referral_bonus_toast">Registration complete! 1-Day FREE Pro activated via referral code.</string>

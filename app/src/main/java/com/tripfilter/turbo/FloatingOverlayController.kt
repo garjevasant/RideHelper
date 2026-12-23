@@ -145,6 +145,12 @@ class FloatingOverlayController(
     private var acceptedBadgeUntil = 0L
     private var popupView: View? = null
     private var dismissPopupRunnable: Runnable? = null
+    private var lastAcceptedPopupRideId = -1L
+    private var lastAcceptedPopupAt = 0L
+
+    init {
+        controllerInstances.add(this)
+    }
 
     @Volatile private var gx0 = 0
     @Volatile private var gy0 = 0
@@ -153,17 +159,37 @@ class FloatingOverlayController(
     @Volatile private var tapHideUntil = 0L
 
     fun onServiceAttached() {
-        current?.takeIf { it !== this }?.onServiceDetached()
+        controllerInstances.toList().forEach { other ->
+            if (other !== this) other.detachBlocking()
+        }
+        controllerInstances.add(this)
         current = this
         ui.post { update() }
     }
 
     fun onServiceDetached() {
-        ui.post {
-            dismissPopupInternal()
-            removeViewInternal()
-            if (current === this) current = null
+        if (Looper.myLooper() == Looper.getMainLooper()) detachInternal()
+        else ui.postAtFrontOfQueue { detachInternal() }
+    }
+
+    /** Removes this controller's WindowManager view before another controller is allowed to attach. */
+    private fun detachBlocking() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            detachInternal()
+            return
         }
+        val done = CountDownLatch(1)
+        ui.postAtFrontOfQueue {
+            try { detachInternal() } finally { done.countDown() }
+        }
+        runCatching { done.await(500L, TimeUnit.MILLISECONDS) }
+    }
+
+    private fun detachInternal() {
+        dismissPopupInternal()
+        removeViewInternal()
+        if (current === this) current = null
+        controllerInstances.remove(this)
     }
 
     fun notifyAccepted() {
@@ -181,10 +207,11 @@ class FloatingOverlayController(
         tripKm: Double,
         speedMs: Long,
         pickupAddr: String? = null,
-        dropAddr: String? = null
+        dropAddr: String? = null,
+        rideId: Long = -1L
     ) {
         ui.post {
-            showAcceptedPopupInternal(appLabel, fare, pickupKm, tripKm, speedMs, pickupAddr, dropAddr)
+            showAcceptedPopupInternal(appLabel, fare, pickupKm, tripKm, speedMs, pickupAddr, dropAddr, rideId)
         }
     }
 
@@ -195,9 +222,18 @@ class FloatingOverlayController(
         tripKm: Double,
         speedMs: Long,
         pickupAddr: String? = null,
-        dropAddr: String? = null
+        dropAddr: String? = null,
+        rideId: Long = -1L
     ) {
         val manager = wm ?: return
+        val now = SystemClock.uptimeMillis()
+        if (rideId > 0L && rideId == lastAcceptedPopupRideId && now - lastAcceptedPopupAt < 30_000L) {
+            return
+        }
+        if (rideId > 0L) {
+            lastAcceptedPopupRideId = rideId
+            lastAcceptedPopupAt = now
+        }
         dismissPopupInternal()
 
         val card = LinearLayout(ctx).apply {
@@ -431,7 +467,8 @@ class FloatingOverlayController(
         ui.post { update() }
     }
 
-    private fun isLiveActive(): Boolean = TurboRuntime.enabled && !TurboRuntime.pause
+    private fun isLiveActive(): Boolean =
+        TurboRuntime.enabled && !TurboRuntime.pause && !offByCircle
 
     private fun shouldAttach(): Boolean {
         if (!standaloneOverlay && !TurboRuntime.accessibilityConnected) return false
@@ -605,15 +642,27 @@ class FloatingOverlayController(
                 toast("RideHelper Pro activation is required to turn Turbo on.")
                 return
             }
-            TurboRuntime.enabled = true
-            TurboRuntime.pause = false
-            TurboRuntime.upiSafetyPaused = false
-            TurboRuntime.save(ctx)
-            TurboForegroundService.requestManualAccessibilityResume(ctx)
-            SoundChime.playToggle(true)
-            toast("RideHelper ON (RT)")
+            val currentlyOff = !TurboRuntime.enabled || TurboRuntime.pause || offByCircle
+            if (currentlyOff) {
+                TurboRuntime.enabled = true
+                TurboRuntime.pause = false
+                TurboRuntime.upiSafetyPaused = false
+                offByCircle = false
+                TurboRuntime.save(ctx)
+                SoundChime.playToggle(true)
+                toast("RideHelper ON (RT)")
+                TripAccessibilityService.reclaimOverlay(ctx)
+            } else {
+                TurboRuntime.enabled = true
+                TurboRuntime.pause = true
+                TurboRuntime.upiSafetyPaused = false
+                offByCircle = true
+                TurboRuntime.save(ctx)
+                SoundChime.playToggle(false)
+                toast("RideHelper OFF — engine paused")
+                refresh()
+            }
             dotView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            dotView?.invalidate()
             return
         }
         if (!TurboRuntime.enabled || TurboRuntime.pause) {
@@ -623,6 +672,7 @@ class FloatingOverlayController(
             }
             TurboRuntime.enabled = true
             TurboRuntime.pause = false
+            TurboRuntime.upiSafetyPaused = false
             offByCircle = false
             TurboRuntime.save(ctx)
             SoundChime.playToggle(true)
@@ -633,15 +683,20 @@ class FloatingOverlayController(
         } else {
             TurboRuntime.pause = true
             offByCircle = true
-            TurboRuntime.upiSafetyPaused = true
+            // The floating RT icon pauses Ride Helper only. Do not turn the
+            // Accessibility service off here: on devices without
+            // WRITE_SECURE_SETTINGS that causes a settings-page jump and the
+            // recurring "turn Accessibility on" alert when RT is enabled again.
+            TurboRuntime.upiSafetyPaused = false
             TurboRuntime.save(ctx)
-            FloatingOverlayController.showStandalone(ctx)
-            TurboForegroundService.requestManualAccessibilityPause(ctx)
+            // Keep one accessibility-owned icon in OFF state; never create a
+            // second application overlay for the same RT control.
+            refresh()
             SoundChime.playToggle(false)
-            toast("RideHelper OFF — Accessibility paused")
+            toast("RideHelper OFF — engine paused")
         }
         dotView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        dotView?.invalidate()
+        refresh()
     }
 
     private fun openMainApp() {
@@ -818,6 +873,9 @@ class FloatingOverlayController(
     }
 
     companion object {
+        private val controllerInstances = java.util.Collections.synchronizedSet(
+            java.util.Collections.newSetFromMap(java.util.IdentityHashMap<FloatingOverlayController, Boolean>())
+        )
         @Volatile private var current: FloatingOverlayController? = null
         @Volatile private var appVisible = false
         @Volatile private var targetDriverAppForeground = false
@@ -866,9 +924,10 @@ class FloatingOverlayController(
             tripKm: Double,
             speedMs: Long,
             pickupAddr: String? = null,
-            dropAddr: String? = null
+            dropAddr: String? = null,
+            rideId: Long = -1L
         ) {
-            current?.showAcceptedPopup(appLabel, fare, pickupKm, tripKm, speedMs, pickupAddr, dropAddr)
+            current?.showAcceptedPopup(appLabel, fare, pickupKm, tripKm, speedMs, pickupAddr, dropAddr, rideId)
         }
 
         fun clearForTap(x: Int, y: Int) {

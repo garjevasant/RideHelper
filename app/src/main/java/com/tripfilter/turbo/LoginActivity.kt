@@ -262,7 +262,7 @@ class LoginActivity : AppCompatActivity() {
                 showClayAlertDialog(
                     title = "Registration Required",
                     email = null,
-                    message = "Please contact Garje Vasant (${AuthValidator.ADMIN_CONTACT}) to register your Gmail and mobile number."
+                    message = "Please use the official Ride Helper Team channel to complete registration."
                 )
             }
 
@@ -303,7 +303,7 @@ class LoginActivity : AppCompatActivity() {
 
     private fun dialAdmin() {
         runCatching {
-            startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${AuthValidator.ADMIN_CONTACT}")))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+KszT0KODJNsxNmI9")))
         }
     }
 

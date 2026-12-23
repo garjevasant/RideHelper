@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private val historyAdapter = RideHistoryAdapter()
     private var selectedHistoryApp: String = "ALL"
-    private var cachedTodayAccepted: List<RideEntry> = emptyList()
+    private var cachedHistory: List<RideEntry> = emptyList()
     private val adminIo = Executors.newSingleThreadExecutor()
     private var permissionDialogShown = false
     private var guidingPermissions = false
@@ -728,7 +728,7 @@ class MainActivity : AppCompatActivity() {
         b.adminSaveAnnouncementButton.setOnClickListener { saveAnnouncement(true) }
         b.adminDeleteAnnouncementButton.setOnClickListener { saveAnnouncement(false) }
         b.creditContactPhone.setOnClickListener {
-            runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${AuthValidator.ADMIN_CONTACT}"))) }
+            startUpiPayment()
         }
         val logoutAction = {
             LogoutDialog.show(this, AuthSession.email(this)) {
@@ -754,10 +754,10 @@ class MainActivity : AppCompatActivity() {
         b.helperDeveloperButton.setOnClickListener { openAboutPhone() }
         b.checkUpdateButton.setOnClickListener { checkAppUpdate(autoPrompt = false) }
         b.creditContactRow.setOnClickListener {
-            runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${AuthValidator.ADMIN_CONTACT}"))) }
+            startUpiPayment()
         }
-        b.homeWhatsappHelpButton.setOnClickListener { openWhatsappGroup() }
-        b.creditWhatsappButton.setOnClickListener { openWhatsappGroup() }
+        b.homeWhatsappHelpButton.setOnClickListener { openWhatsappChannel() }
+        b.creditWhatsappButton.setOnClickListener { openWhatsappChannel() }
         b.referralCopyBtn.setOnClickListener {
             val code = AuthSession.referralCode(this)
             if (!ReferralRepo.isValidCodeFormat(code)) {
@@ -1136,9 +1136,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveUpiQrToGallery() {
         runCatching {
-            val fileName = "RideHelper_UPI_QR_${System.currentTimeMillis()}.jpg"
+            val fileName = "RideHelper_Paytm_QR_${System.currentTimeMillis()}.jpg"
             val writeQr: (java.io.OutputStream) -> Unit = { out ->
-                resources.openRawResource(R.drawable.upi_qr).use { input -> input.copyTo(out) }
+                resources.openRawResource(R.drawable.paytm_qr).use { input -> input.copyTo(out) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = android.content.ContentValues().apply {
@@ -2615,11 +2615,11 @@ class MainActivity : AppCompatActivity() {
         tabs.forEach { (key, view) ->
             view.setOnClickListener {
                 selectedHistoryApp = key
-                applyHistoryFilter(cachedTodayAccepted)
+                applyHistoryFilter(cachedHistory)
             }
         }
         b.clearHistoryBtn.setOnClickListener {
-            if (cachedTodayAccepted.isEmpty()) {
+            if (cachedHistory.isEmpty()) {
                 Toast.makeText(this, "No rides to clear", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
@@ -2637,7 +2637,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyHistoryFilter(todayAccepted: List<RideEntry>) {
-        cachedTodayAccepted = todayAccepted
+        cachedHistory = todayAccepted
         val olaCount = todayAccepted.count { it.app.equals("Ola", ignoreCase = true) }
         val uberCount = todayAccepted.count { it.app.equals("Uber", ignoreCase = true) }
         val rapidoCount = todayAccepted.count { it.app.equals("Rapido", ignoreCase = true) }
@@ -2673,7 +2673,7 @@ class MainActivity : AppCompatActivity() {
         b.emptyHistoryText.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
     }
 
-    private fun refreshRevenueAndHistory(todayAccepted: List<RideEntry>) {
+    private fun refreshRevenueAndHistory(todayAccepted: List<RideEntry>, historyRows: List<RideEntry> = todayAccepted) {
         val sum = RideStore.get(this).summary()
         fun money(value: Double) = String.format(Locale.US, "₹%.0f", value)
         b.revenueToday.text = money(sum.todayEarned)
@@ -2706,13 +2706,14 @@ class MainActivity : AppCompatActivity() {
             .filter { it.isNotBlank() }
             .joinToString("\n")
 
-        applyHistoryFilter(todayAccepted)
+        applyHistoryFilter(historyRows)
     }
 
     private fun refreshLogs() {
         val recentAccepted = RideStore.get(this).listRecent7DaysAccepted(200)
+        val localHistory = RideStore.get(this).listRecentAcceptedAndMissed(30)
         if (::b.isInitialized) {
-            refreshRevenueAndHistory(recentAccepted)
+            refreshRevenueAndHistory(recentAccepted, localHistory)
         }
     }
 
@@ -3482,9 +3483,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openWhatsappGroup() {
+    private fun openWhatsappChannel() {
         runCatching {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://chat.whatsapp.com/DzNObXWXTRc2fui7bB9RRZ?s=cl&p=a&iam=2")))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/+KszT0KODJNsxNmI9")))
         }.onFailure {
             Toast.makeText(this, getString(R.string.toast_whatsapp_error), Toast.LENGTH_SHORT).show()
         }

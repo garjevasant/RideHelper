@@ -2152,7 +2152,7 @@ open class TripAccessibilityService : AccessibilityService() {
 
     private fun retryIfNeeded(node: AccessibilityNodeInfo, app: String, pkg: String) {
         if (app == "Uber") return
-        if (app == "Ola" && olaArmKey.isNotEmpty()) return
+        if (app == "Ola" && olaArmKey.isNotEmpty() && olaThread?.isAlive == true) return
         val st = stateFor(app)
         if (!TurboRuntime.meetsFareBounds(pkg, st.fare)) return
         val now = System.currentTimeMillis()
@@ -2347,14 +2347,24 @@ open class TripAccessibilityService : AccessibilityService() {
             // one more accessibility frame where Ola may remove the offer. The
             // readiness check keeps the old pre-tap safe: disabled/stale nodes
             // are never tapped.
-            val finalCountdownReady = isCounting && seconds in 0..1 &&
+            val countdownNodeCandidate = runCatching {
+                currentNode.refresh() && currentNode.isVisibleToUser &&
+                    !ButtonText.isDialogAck(btnLabel(currentNode)) &&
+                    !ButtonText.isDecline(btnLabel(currentNode)) &&
+                    OLA_ACCEPT_VIEW_IDS.any { id ->
+                        currentNode.viewIdResourceName.orEmpty().substringAfter(":id/", "") == id
+                    }
+            }.getOrDefault(false)
+            val finalCountdownReady = isCounting && seconds == 1 &&
                 predictedLiveNs != 0L && nowNs >= predictedLiveNs - OlaCountdown.ONE_CLOSE_BEFORE_NS &&
-                olaNodeReady(pkg, currentNode)
+                countdownNodeCandidate
             if ((isLive || finalCountdownReady) && tapX > 0 && tapY > 0) {
                 // The label can become "Accept" one frame before the old node is
                 // actually enabled. Never tap a stale/disabled countdown node:
                 // resolve the live Ola ID again at the transition.
-                val liveNode = if (olaNodeReady(pkg, currentNode)) {
+                val liveNode = if (olaNodeReady(pkg, currentNode) ||
+                    (finalCountdownReady && countdownNodeCandidate)
+                ) {
                     currentNode
                 } else {
                     findFreshEnabledOlaButton(pkg)
@@ -3086,7 +3096,7 @@ open class TripAccessibilityService : AccessibilityService() {
             )
             queueTrainingSample(
                 appLabel, "ACCEPTED", "Confirmed by driver app",
-                fare, pickupKm, tripKm, speedMs, st
+                fare, pickupKm, tripKm, resolvedDispatch, st
             )
         }
         TurboRuntime.confirmPendingAcceptance(pkg, this)

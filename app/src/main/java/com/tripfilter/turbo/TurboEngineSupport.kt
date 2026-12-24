@@ -144,7 +144,8 @@ object ButtonText {
         "स्वीकारली", "स्वीकारले", "स्वीकार किया", "स्वीकृत झाले", "स्वीकृत हुआ",
         "मॅच झाले", "मॅच होत", "मैच हो गया", "मैच हो रहा",
         "पुष्टी झाली", "पुष्टी करत", "पुष्टि हुई", "पुष्टि हो रही",
-        "जुळत आहे", "जुळवत आहे", "कन्फर्म होत", "कन्फर्म झाले"
+        "जुळत आहे", "जुळवत आहे", "कन्फर्म होत", "कन्फर्म झाले",
+        "बुकिंग्स त्वरितपणे", "त्वरितपणे"
     ).map { fold(it) }
 
     private val DIALOG_ACK_FOLDED = arrayOf(
@@ -179,8 +180,12 @@ object OlaCountdown {
     const val BURST_AFTER_NS = 40_000_000L
     const val ONE_AFTER_NAP_NS = 5_000_000L
     const val ONE_CALM_NS = 8_000_000L
-    const val ONE_CLOSE_AFTER_FIRST_NS = 700_000_000L
-    const val ONE_CLOSE_BEFORE_NS = 150_000_000L
+    // If the first accessibility snapshot is already "ACCEPT IN 1", do not wait
+    // another 700ms: Ola may remove the card before the next snapshot arrives.
+    const val ONE_CLOSE_AFTER_FIRST_NS = 250_000_000L
+    // Dispatch slightly before the visible countdown boundary. Android/Ola can remove
+    // the card between the last accessibility snapshot and the enabled-state update.
+    const val ONE_CLOSE_BEFORE_NS = 400_000_000L
     const val ONE_CLOSE_NS = 500_000L
     const val ONE_WATCH_AFTER_NS = 15_000_000_000L
     const val LAST_NUMBER_NS = 1_000_000_000L

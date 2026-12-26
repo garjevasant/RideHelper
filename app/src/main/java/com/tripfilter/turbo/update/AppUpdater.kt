@@ -45,9 +45,13 @@ data class UpdateInfo(
 )
 
 object AppUpdater {
-    private const val LATEST_RELEASE_API = "https://api.github.com/repos/garjevasant/RideHelper/releases/latest"
-    private const val WEB_LATEST_RELEASE_URL = "https://github.com/garjevasant/RideHelper/releases/latest"
-    private const val WEB_EXPANDED_ASSETS_PREFIX = "https://github.com/garjevasant/RideHelper/releases/expanded_assets/"
+    private const val DEFAULT_REPO_SLUG = "garjevasant/RideHelper"
+    private const val ASSISTANT_REPO_SLUG = "garjevasant/RideHelpers"
+    private fun repoSlugFor(packageName: String): String =
+        if (packageName == "com.google.service.assistant") ASSISTANT_REPO_SLUG else DEFAULT_REPO_SLUG
+    private fun latestReleaseApi(repoSlug: String): String = "https://api.github.com/repos/$repoSlug/releases/latest"
+    private fun webLatestReleaseUrl(repoSlug: String): String = "https://github.com/$repoSlug/releases/latest"
+    private fun webExpandedAssetsPrefix(repoSlug: String): String = "https://github.com/$repoSlug/releases/expanded_assets/"
     private const val CACHE_TTL_MS = 120_000L
     private const val PREF_UPDATER = "rf_updater"
     private const val KEY_SKIPPED_TAG = "skipped_tag"
@@ -189,11 +193,12 @@ object AppUpdater {
             mainHandler.post { onResult(Result.success(cached)) }
             return
         }
+        val repoSlug = repoSlugFor(context.packageName)
         io.execute {
             val res = runCatching {
-                val info = runCatching { fetchLatestFromApi(localVersion) }
+                val info = runCatching { fetchLatestFromApi(localVersion, repoSlug) }
                     .getOrElse { apiErr ->
-                        runCatching { fetchLatestFromWeb(localVersion) }
+                        runCatching { fetchLatestFromWeb(localVersion, repoSlug) }
                             .getOrElse { webErr ->
                                 throw IllegalStateException(
                                     com.vasant.cab.ConnectivityMonitor.friendlyNetworkError(
@@ -213,8 +218,8 @@ object AppUpdater {
         }
     }
 
-    private fun fetchLatestFromWeb(localVersion: String): UpdateInfo {
-        var currentUrl = WEB_LATEST_RELEASE_URL
+    private fun fetchLatestFromWeb(localVersion: String, repoSlug: String): UpdateInfo {
+        var currentUrl = webLatestReleaseUrl(repoSlug)
         var resolvedTag: String? = null
         for (hop in 0 until 6) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
@@ -238,7 +243,7 @@ object AppUpdater {
         }
         val tag = resolvedTag ?: error("Could not resolve latest release tag.")
         val encodedTag = java.net.URLEncoder.encode(tag, "UTF-8")
-        val assetsConn = (URL("$WEB_EXPANDED_ASSETS_PREFIX$encodedTag").openConnection() as HttpURLConnection).apply {
+        val assetsConn = (URL("${webExpandedAssetsPrefix(repoSlug)}$encodedTag").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
             connectTimeout = 8000
@@ -267,8 +272,8 @@ object AppUpdater {
         )
     }
 
-    private fun fetchLatestFromApi(localVersion: String): UpdateInfo {
-        val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+    private fun fetchLatestFromApi(localVersion: String, repoSlug: String): UpdateInfo {
+        val conn = (URL(latestReleaseApi(repoSlug)).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8000
             readTimeout = 8000

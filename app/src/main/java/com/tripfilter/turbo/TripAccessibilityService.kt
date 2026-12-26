@@ -4331,10 +4331,10 @@ open class TripAccessibilityService : AccessibilityService() {
         var scopedCardSeen = false
         val seenTrips = HashSet<String>()
         for (button in buttons) {
-            // For Ola, try the direct motivator_card.xml view-ID reader first (4 targeted IPCs)
-            // before climbing/walking ~27 nodes in scopedCardScan (192-379ms in field logs).
-            val scoped = (if (app == "Ola") readOlaCardByIds(pkg, root, acceptWords) else null)
-                ?: scopedCardScan(button, root, acceptWords)
+            // Proven faster in live Firestore telemetry (Dec 25 v1.0.24: med 228ms / 81.2% accept
+            // vs Dec 26 v1.0.25: med 312ms / 53.8% accept when readOlaCardByIds ran up to 12 extra IPCs before fallback).
+            val scoped = scopedCardScan(button, root, acceptWords)
+                ?: (if (app == "Ola") readOlaCardByIds(pkg, root, acceptWords) else null)
                 ?: continue
             scopedCardSeen = true
             if (!seenTrips.add(offerTripKey(app, scoped.second))) continue

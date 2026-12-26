@@ -130,6 +130,8 @@ object ButtonText {
             folded == "view" ||
             folded.startsWith("view ") ||
             folded == "details" ||
+            folded == "todo" ||
+            folded.contains("customer fare") ||
             folded.contains("see more") ||
             folded.contains("see details") ||
             folded.contains("show more") ||
@@ -145,7 +147,8 @@ object ButtonText {
         "मॅच झाले", "मॅच होत", "मैच हो गया", "मैच हो रहा",
         "पुष्टी झाली", "पुष्टी करत", "पुष्टि हुई", "पुष्टि हो रही",
         "जुळत आहे", "जुळवत आहे", "कन्फर्म होत", "कन्फर्म झाले",
-        "बुकिंग्स त्वरितपणे", "त्वरितपणे"
+        "बुकिंग्स त्वरितपणे", "त्वरितपणे",
+        "तुम्हाला कॅश ट्रिप", "कॅश ट्रिप"
     ).map { fold(it) }
 
     private val DIALOG_ACK_FOLDED = arrayOf(
@@ -276,7 +279,11 @@ object OlaCountdown {
 object UberIds {
     private const val DISPATCH = "dispatch_accept_tap"
     private const val JOB_BOARD = "job_board_offer_accept_tap"
-    private val REJECT = arrayOf("32e5d85e-7c76", "32e5d85e", "dispatch_reject_tap")
+    private val REJECT = arrayOf(
+        "32e5d85e-7c76", "32e5d85e", "dispatch_reject_tap",
+        "dispatch_decline_button", "uda_details_reject_button", "uda_details_cancel_button",
+        "ub__collection_custom_amount_selector_co", "custom_amount_selector"
+    )
     private val TIMED = arrayOf("6e4e9f88-fb9c", "6e4e9f88")
     private val UPFRONT = arrayOf("9ab7a07a-5e61", "10f0a3a5-05e9", "9ab7a07a", "10f0a3a5")
 

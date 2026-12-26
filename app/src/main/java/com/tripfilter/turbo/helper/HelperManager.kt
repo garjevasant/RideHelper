@@ -455,10 +455,10 @@ object Helper {
     fun stopped(): Boolean = ::sp.isInitialized && sp.getBoolean(ST_STOPPED, false)
     fun shouldHideSetup(): Boolean = HelperTap.available() || (!pairing && (busy || phase == ST_STARTING))
     fun devHideWanted(): Boolean = false
-    /** User-controlled app/system animation preference. Defaults to normal animations. */
+    /** User-controlled app/system animation preference. Defaults ON (0 scale) for instant Ola countdown & fastest UI. */
     fun animDisabledWanted(): Boolean =
         app?.getSharedPreferences("turbo_settings", Context.MODE_PRIVATE)
-            ?.getBoolean("disable_animations", false) == true
+            ?.getBoolean("disable_animations", true) != false
     fun autoDisableDeveloperOptionsAfterPairing(): Boolean = ::sp.isInitialized && sp.getBoolean("auto_disable_dev_after_pair", true)
 
     fun canWriteSecureSettings(context: Context): Boolean = SysSettings.canWrite(context)

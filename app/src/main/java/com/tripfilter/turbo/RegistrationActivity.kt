@@ -123,6 +123,14 @@ class RegistrationActivity : AppCompatActivity() {
                         ).getOrDefault(
                             ReferralRepo.computeWelcomeBonusUntil(registeredUser.registeredAt, hasReferral = true)
                         )
+                    } else {
+                        welcomeBonusUntil = ReferralRepo.grantNewMemberBonus(
+                            emailRaw = registeredUser.email,
+                            usernameRaw = registeredUser.username,
+                            registeredAtMs = registeredUser.registeredAt
+                        ).getOrDefault(
+                            ReferralRepo.computeWelcomeBonusUntil(registeredUser.registeredAt, hasReferral = false)
+                        )
                     }
                     AuthSession.saveReferralBonusUntil(this, welcomeBonusUntil)
                     runCatching {

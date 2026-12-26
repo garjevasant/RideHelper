@@ -118,25 +118,19 @@ object AppUpdater {
         return Regex("\\d+").findAll(cleaned).mapNotNull { it.value.toIntOrNull() }.toList().ifEmpty { listOf(0) }
     }
 
-    /** Returns true when an admin announcement text represents an app update prompt. */
+    /** Returns true only when an announcement text is clearly an app-install/version update prompt. */
     fun isUpdateAnnouncementText(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
         val lower = raw.lowercase(java.util.Locale.ROOT)
-        return lower.contains("new version") ||
+        return lower.contains("new version of the app") ||
             lower.contains("update available") ||
             lower.contains("please update") ||
             lower.contains("install the update") ||
             lower.contains("download update") ||
-            lower.contains("latest version") ||
-            lower.contains("app update") ||
-            lower.contains("update app") ||
             lower.contains("install update") ||
-            lower.contains("install now") ||
-            lower.contains("new update") ||
             lower.contains("mandatory update") ||
             lower.contains("update for the best") ||
-            lower.contains("अपडेट") ||
-            lower.contains("इंस्टॉल") ||
+            lower.contains("new update v") ||
             lower.contains("नया वर्जन") ||
             lower.contains("नवीन आवृत्ती") ||
             lower.contains("नवीन व्हर्जन")

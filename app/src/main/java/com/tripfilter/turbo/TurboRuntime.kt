@@ -46,9 +46,9 @@ object TurboRuntime {
     @Volatile var pause = false
     @Volatile var upiSafetyPaused = false
     @Volatile var targetOla = true
-    @Volatile var targetUber = false
+    @Volatile var targetUber = true
     @Volatile var targetRapido = true
-    @Volatile var targetBharatTaxi = false
+    @Volatile var targetBharatTaxi = true
     @Volatile var keywords: Array<String> = defaultKeywords()
     @Volatile var olaKeywords: Array<String> = defaultKeywords()
     @Volatile var uberKeywords: Array<String> = defaultKeywords()
@@ -469,19 +469,23 @@ object TurboRuntime {
         perAppFareRulesCustom = false
         perAppKeywordsCustom = false
         clickDelayMs = 0L
-        targetOla = p.getBoolean("ola", true)
-        targetRapido = p.getBoolean("rapido", true)
-        if (!p.getBoolean("uber_bharat_default_off_v1", false)) {
-            targetUber = false
-            targetBharatTaxi = false
+        if (!p.getBoolean("all_apps_default_on_v1", false)) {
+            targetOla = true
+            targetUber = true
+            targetRapido = true
+            targetBharatTaxi = true
             p.edit()
-                .putBoolean("uber_bharat_default_off_v1", true)
-                .putBoolean("uber", false)
-                .putBoolean("bharattaxi", false)
+                .putBoolean("all_apps_default_on_v1", true)
+                .putBoolean("ola", true)
+                .putBoolean("uber", true)
+                .putBoolean("rapido", true)
+                .putBoolean("bharattaxi", true)
                 .apply()
         } else {
-            targetUber = p.getBoolean("uber", false)
-            targetBharatTaxi = p.getBoolean("bharattaxi", false)
+            targetOla = p.getBoolean("ola", true)
+            targetRapido = p.getBoolean("rapido", true)
+            targetUber = p.getBoolean("uber", true)
+            targetBharatTaxi = p.getBoolean("bharattaxi", true)
         }
         keywords = defaultKeywords()
         olaKeywords = keywords

@@ -20,6 +20,7 @@ object ReferralRepo {
     private const val CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
     private const val CODE_DIGITS = "23456789"
     const val REFEREE_WELCOME_DAYS = 1
+    const val NEW_MEMBER_BONUS_HOURS = 4
     const val REFERRAL_BONUS_DAYS = 3
     private val rng = SecureRandom()
 
@@ -105,10 +106,18 @@ object ReferralRepo {
         return String(chars)
     }
 
-    /** Computes 1-day auto trial expiry for registrations using a valid referral code (0 otherwise). */
+    /**
+     * Computes auto welcome trial expiry for newly registered drivers:
+     * - With valid referral code: 1 day FREE Pro
+     * - Direct new registration (New member bonus): 4 hours FREE Pro
+     */
     fun computeWelcomeBonusUntil(registeredAtMs: Long, hasReferral: Boolean): Long {
-        if (!hasReferral || registeredAtMs <= 0L) return 0L
-        return registeredAtMs + TimeUnit.DAYS.toMillis(REFEREE_WELCOME_DAYS.toLong())
+        if (registeredAtMs <= 0L) return 0L
+        return if (hasReferral) {
+            registeredAtMs + TimeUnit.DAYS.toMillis(REFEREE_WELCOME_DAYS.toLong())
+        } else {
+            registeredAtMs + TimeUnit.HOURS.toMillis(NEW_MEMBER_BONUS_HOURS.toLong())
+        }
     }
 
     /** Computes updated subscription window when granting [bonusDays] on top of [oldRenewalAt]. */
@@ -198,6 +207,42 @@ object ReferralRepo {
                 code = code
             )
         )
+    }
+
+    /**
+     * Grants a one-time 4-hour New Member Bonus to a newly registered direct signup (no referral code).
+     * Never extends or resets an existing welcomeBonusUntil so reinstalling/re-logging cannot repeat it.
+     */
+    fun grantNewMemberBonus(
+        emailRaw: String,
+        usernameRaw: String,
+        registeredAtMs: Long = System.currentTimeMillis()
+    ): Result<Long> {
+        val email = AuthValidator.normalizeEmail(emailRaw)
+        if (email.isBlank()) return Result.success(0L)
+        val username = usernameRaw.trim().ifBlank { email.substringBefore('@') }
+        val key = rtdbKey(email)
+
+        val existing = fetchUserProfile(email).getOrNull()
+        if (existing != null && existing.welcomeBonusUntil > 0L) {
+            return Result.success(existing.welcomeBonusUntil)
+        }
+
+        val bonusUntil = computeWelcomeBonusUntil(registeredAtMs, hasReferral = false)
+        val ownCode = existing?.code?.takeIf { isValidCodeFormat(it) }
+            ?: claimUniqueCode(email, username).getOrDefault(generateCodeCandidate())
+        val patch = JSONObject()
+            .put("email", email)
+            .put("username", username)
+            .put("code", ownCode)
+            .put("welcomeBonusUntil", bonusUntil)
+            .put("newMemberBonus", true)
+            .put("firstActivationRewarded", existing?.firstActivationRewarded ?: false)
+            .put("createdAt", registeredAtMs)
+            .put("updatedAt", registeredAtMs)
+        val writeRes = requestJson("PATCH", "$RTDB_BASE/users/$key.json", patch.toString())
+        if (writeRes.isFailure) return Result.failure(writeRes.exceptionOrNull()!!)
+        return Result.success(bonusUntil)
     }
 
     /**

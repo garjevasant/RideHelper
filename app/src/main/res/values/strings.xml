@@ -245,7 +245,7 @@
     <string name="login_not_active_msg">This account is not active. Please contact admin.</string>
     <string name="reg_creating">Creating account…</string>
     <string name="reg_saving">Saving your driver profile securely…</string>
-    <string name="reg_complete_toast">Registration complete. Pro access activates after admin verifies your payment.</string>
+    <string name="reg_complete_toast">New member bonus! 4 hours FREE Pro activated. Welcome to Ride Helper!</string>
     <string name="pin_unlock_title">Unlock settings</string>
     <string name="pin_unlock_msg">Enter your local RideHelper PIN.</string>
     <string name="pin_unlock_btn">Unlock</string>
@@ -270,7 +270,7 @@
     <string name="login_chip_admin">Admin verified</string>
     <string name="login_footer">Only accounts registered by your admin can sign in.</string>
     <string name="notif_update_title">Ride Helper Update Available</string>
-    <string name="first_welcome_congrats">🎉 Congratulations! Welcome to Ride Helper!</string>
+    <string name="first_welcome_congrats">🎉 New Member Bonus! 4 Hours FREE Pro activated — Welcome to Ride Helper!</string>
     <string name="accessibility_off_alert_title">Accessibility Turned Off!</string>
     <string name="accessibility_off_alert_message">Ride Helper is not working right now. Turn on Accessibility first to catch rides.</string>
     <string name="accessibility_off_alert_action">Turn On Accessibility</string>

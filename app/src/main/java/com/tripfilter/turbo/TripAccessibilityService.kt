@@ -1830,7 +1830,7 @@ open class TripAccessibilityService : AccessibilityService() {
                 pkg, trip.fare, trip.pickupKm, trip.displayedFarePerKm, 0L,
                 pickupAddr = trip.pickupAddr, dropAddr = trip.dropAddr
             )
-            uberOneFirstTap(serial, tripKey, pkg, node, startedNs, waitMs)
+            uberOneFirstTap(serial, tripKey, pkg, node, startedNs, waitMs, alreadyVerified = alreadyVerified)
             val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
             st.speedMs = elapsedMs
             st.tapLabel = btnLabel(node)
@@ -2347,17 +2347,20 @@ open class TripAccessibilityService : AccessibilityService() {
             // one more accessibility frame where Ola may remove the offer. The
             // readiness check keeps the old pre-tap safe: disabled/stale nodes
             // are never tapped.
-            val countdownNodeCandidate = runCatching {
-                currentNode.refresh() && currentNode.isVisibleToUser &&
-                    !ButtonText.isDialogAck(btnLabel(currentNode)) &&
-                    !ButtonText.isDecline(btnLabel(currentNode)) &&
+            // currentNode was already refreshed at the top of this loop iteration
+            // (or freshly returned by findOlaButton). Only inspect visibility and
+            // view ID when we are actually inside the final countdown window.
+            val inFinalCountdownWindow = isCounting && seconds == 1 &&
+                predictedLiveNs != 0L && nowNs >= predictedLiveNs - OlaCountdown.ONE_CLOSE_BEFORE_NS
+            val countdownNodeCandidate = inFinalCountdownWindow && runCatching {
+                currentNode.isVisibleToUser &&
+                    !ButtonText.isDialogAck(label) &&
+                    !ButtonText.isDecline(label) &&
                     OLA_ACCEPT_VIEW_IDS.any { id ->
                         currentNode.viewIdResourceName.orEmpty().substringAfter(":id/", "") == id
                     }
             }.getOrDefault(false)
-            val finalCountdownReady = isCounting && seconds == 1 &&
-                predictedLiveNs != 0L && nowNs >= predictedLiveNs - OlaCountdown.ONE_CLOSE_BEFORE_NS &&
-                countdownNodeCandidate
+            val finalCountdownReady = countdownNodeCandidate
             if ((isLive || finalCountdownReady) && tapX > 0 && tapY > 0) {
                 // The label can become "Accept" one frame before the old node is
                 // actually enabled. Never tap a stale/disabled countdown node:
@@ -2606,7 +2609,8 @@ open class TripAccessibilityService : AccessibilityService() {
         pkg: String,
         node: AccessibilityNodeInfo,
         startedNs: Long,
-        waitMs: Long
+        waitMs: Long,
+        alreadyVerified: Boolean = false
     ) {
         val st = stateFor("Uber")
         val action = Runnable {
@@ -2614,7 +2618,13 @@ open class TripAccessibilityService : AccessibilityService() {
                 return@Runnable
             }
             var targetNode: AccessibilityNodeInfo? = node
-            var visible = runCatching { node.refresh() && node.isVisibleToUser && node.isEnabled }.getOrDefault(false)
+            // When waitMs == 0 and the caller already verified this node moments ago,
+            // skip the redundant refresh() IPC round-trip to fire the first tap immediately.
+            var visible = if (waitMs <= 0L && alreadyVerified) {
+                true
+            } else {
+                runCatching { node.refresh() && node.isVisibleToUser && node.isEnabled }.getOrDefault(false)
+            }
             if (!visible) {
                 for (root in collectRoots(pkg, null)) {
                     val scan = scanRoot(root)
@@ -4137,6 +4147,23 @@ open class TripAccessibilityService : AccessibilityService() {
                 }
             }
         }
+        if (app == "Uber" && candidates.isEmpty()) {
+            for (suffix in UBER_ACCEPT_VIEW_IDS) {
+                val fullId = "$pkg:id/$suffix"
+                if (fullId == vid) continue
+                val idHits = runCatching { root.findAccessibilityNodeInfosByViewId(fullId) }.getOrNull().orEmpty()
+                for (hit in idHits) {
+                    val lbl = btnLabel(hit)
+                    if (hit.isVisibleToUser && hit.isEnabled &&
+                        !UberIds.isReject(hit.viewIdResourceName, hit.text?.toString(), hit.contentDescription?.toString()) &&
+                        ButtonText.isAccept(lbl, acceptWords)
+                    ) {
+                        candidates.add(hit)
+                    }
+                }
+                if (candidates.isNotEmpty()) break
+            }
+        }
         if (candidates.isEmpty()) {
             if (!hasFastFareSignal(root, acceptWords)) return null
             val defaultWords = if (app == "Uber") {
@@ -4304,10 +4331,10 @@ open class TripAccessibilityService : AccessibilityService() {
         var scopedCardSeen = false
         val seenTrips = HashSet<String>()
         for (button in buttons) {
-            // Keep the accept path cheap. The normal scoped card scan is enough
-            // for live cards; the detailed Ola ID reader is only a fallback.
-            val scoped = scopedCardScan(button, root, acceptWords)
-                ?: (if (app == "Ola") readOlaCardByIds(pkg, root, acceptWords) else null)
+            // For Ola, try the direct motivator_card.xml view-ID reader first (4 targeted IPCs)
+            // before climbing/walking ~27 nodes in scopedCardScan (192-379ms in field logs).
+            val scoped = (if (app == "Ola") readOlaCardByIds(pkg, root, acceptWords) else null)
+                ?: scopedCardScan(button, root, acceptWords)
                 ?: continue
             scopedCardSeen = true
             if (!seenTrips.add(offerTripKey(app, scoped.second))) continue
@@ -4379,31 +4406,78 @@ open class TripAccessibilityService : AccessibilityService() {
         return tryFastCandidates("Ola", pkg, root, candidates, acceptWords, startedNs)
     }
 
+    private fun readBharatCardByIds(
+        pkg: String,
+        root: AccessibilityNodeInfo,
+        acceptWords: Array<String>
+    ): Pair<Scan, RideParser.Trip>? {
+        val startedNs = System.nanoTime()
+        val gotoActive = TurboRuntime.gotoEnabled && TurboRuntime.gotoAreas.isNotEmpty()
+        val ids = if (gotoActive) BHARAT_CARD_ALL_FIELD_IDS else BHARAT_CARD_CORE_FIELD_IDS
+        val texts = ArrayList<String>(6)
+        var readCount = 0
+        for (suffix in ids) {
+            val hits = runCatching { root.findAccessibilityNodeInfosByViewId("$pkg:id/$suffix") }.getOrNull().orEmpty()
+            for (node in hits) {
+                if (!node.isVisibleToUser) continue
+                val t = nodeText(node).trim()
+                if (t.isNotEmpty()) {
+                    texts.add(t)
+                    readCount++
+                }
+            }
+        }
+        if (texts.isEmpty()) return null
+        val trip = RideParser.parse(texts, acceptWords)
+        if (trip.fare < 0.0 || (gotoActive && trip.dropAddr.isNullOrBlank())) return null
+        val st = stateFor("BharatTaxi")
+        if (!st.sent) {
+            val nowNs = System.nanoTime()
+            st.lastCardMs = (nowNs - startedNs).coerceAtLeast(0L) / 1_000_000L
+            st.lastCardClimbs = 0
+            st.lastCardScans = 1
+            st.lastCardNodes = readCount
+            st.lastCardDoneNs = nowNs
+        }
+        return Scan(ArrayList(), texts) to trip
+    }
+
     private fun tryFastPathBharat(
         pkg: String,
         root: AccessibilityNodeInfo,
         acceptWords: Array<String>,
         startedNs: Long
     ): Boolean? {
-        val searchWords = LinkedHashSet<String>()
-        learnedWord[pkg]?.takeIf { !it.startsWith("id:") }?.let { searchWords.add(it) }
-        FAST_ACCEPT_WORDS.forEach(searchWords::add)
-        acceptWords.forEach { if (it.isNotBlank()) searchWords.add(it.trim()) }
-
         var btn: AccessibilityNodeInfo? = null
-        for (word in searchWords) {
-            val hits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull().orEmpty()
-            val picked = bestButton(hits)
+        // Primary: direct view-ID lookup from BharatTaxi's native RideRequest overlay (fragment_ride_request_item.xml)
+        for (suffix in BHARAT_ACCEPT_VIEW_IDS) {
+            val hits = runCatching { root.findAccessibilityNodeInfosByViewId("$pkg:id/$suffix") }.getOrNull().orEmpty()
+            val picked = hits.firstOrNull { it.isVisibleToUser && it.isEnabled }
             if (picked != null) {
                 btn = picked
-                learnedWord[pkg] = word
                 break
+            }
+        }
+        if (btn == null) {
+            val searchWords = LinkedHashSet<String>()
+            learnedWord[pkg]?.takeIf { !it.startsWith("id:") }?.let { searchWords.add(it) }
+            FAST_ACCEPT_WORDS.forEach(searchWords::add)
+            acceptWords.forEach { if (it.isNotBlank()) searchWords.add(it.trim()) }
+            for (word in searchWords) {
+                val hits = runCatching { root.findAccessibilityNodeInfosByText(word) }.getOrNull().orEmpty()
+                val picked = bestButton(hits)
+                if (picked != null) {
+                    btn = picked
+                    learnedWord[pkg] = word
+                    break
+                }
             }
         }
         if (btn == null) return null
 
-        val scoped = scopedCardScan(btn, root, acceptWords, allowFareOnly = true)
-        if (scoped == null) return null
+        val scoped = readBharatCardByIds(pkg, root, acceptWords)
+            ?: scopedCardScan(btn, root, acceptWords, allowFareOnly = true)
+            ?: return null
         return evaluateAndActOnOffer("BharatTaxi", pkg, scoped.first, scoped.second, btn, acceptWords, startedNs, nodeAlreadyFresh = true)
     }
 
@@ -4764,6 +4838,33 @@ open class TripAccessibilityService : AccessibilityService() {
         private val OLA_FAST_ACCEPT_WORDS = arrayOf("Accept", "स्वीकार", "स्वीकारा")
         private val FAST_ACCEPT_WORDS = arrayOf(
             "Accept", "स्वीकार", "Confirm", "पुष्ट", "कन्फर्म"
+        )
+        private val BHARAT_ACCEPT_VIEW_IDS = arrayOf(
+            "ride_accept",
+            "ride_accept_text"
+        )
+        private val BHARAT_CARD_CORE_FIELD_IDS = arrayOf(
+            "fare",
+            "per_km_fare",
+            "pickupDistance",
+            "tripDistance"
+        )
+        private val BHARAT_CARD_ALL_FIELD_IDS = arrayOf(
+            "fare",
+            "per_km_fare",
+            "pickupDistance",
+            "tripDistance",
+            "source_address",
+            "destination_address"
+        )
+        private val UBER_ACCEPT_VIEW_IDS = arrayOf(
+            "dispatch_accept_tap",
+            "job_board_offer_accept_tap",
+            "offer_button",
+            "upfront_offer_configurable_details_accept_button",
+            "upfront_offer_configurable_details_auditable_accept_button",
+            "upfront_offer_view_holder_button",
+            "uda_details_accept_button"
         )
         private val UBER_FAST_ACCEPT_WORDS = arrayOf(
             "Match", "Accept", "Confirm", "मैच", "मॅच", "स्वीकार", "एक्सेप्ट"

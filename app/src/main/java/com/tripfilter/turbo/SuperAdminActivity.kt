@@ -578,20 +578,20 @@ class SuperAdminActivity : AppCompatActivity() {
                     val who = if (match.payerName.isNotBlank()) " from ${match.payerName}" else ""
                     paytmBadgeTv.visibility = View.VISIBLE
                     paytmBadgeTv.setTextColor(Color.parseColor("#5CF29B"))
-                    paytmBadgeTv.text = "✅ PhonePe ₹${match.amountRs} Received$who · ${relativeTimeShort(match.receivedAt)}"
-                    activateBtn.text = "⚡ Fast Activate · PhonePe ₹${req.priceRs} Verified"
+                    paytmBadgeTv.text = "✅ ${match.appLabel()} ₹${match.amountRs} Received$who · ${relativeTimeShort(match.receivedAt)}"
+                    activateBtn.text = "⚡ Fast Activate · ${match.appLabel()} ₹${req.priceRs} Verified"
                 }
                 latestOther != null -> {
                     val who = if (latestOther.payerName.isNotBlank()) " from ${latestOther.payerName}" else ""
                     paytmBadgeTv.visibility = View.VISIBLE
                     paytmBadgeTv.setTextColor(Color.parseColor("#FDE047"))
-                    paytmBadgeTv.text = "💳 Latest PhonePe: ₹${latestOther.amountRs}$who (${relativeTimeShort(latestOther.receivedAt)})"
+                    paytmBadgeTv.text = "💳 Latest ${latestOther.appLabel()}: ₹${latestOther.amountRs}$who (${relativeTimeShort(latestOther.receivedAt)})"
                     activateBtn.text = "✓  Activate $planLabel  (₹${req.priceRs})"
                 }
                 !isNotificationAccessEnabled() -> {
                     paytmBadgeTv.visibility = View.VISIBLE
                     paytmBadgeTv.setTextColor(Color.parseColor("#93C5FD"))
-                    paytmBadgeTv.text = "ⓘ Tap to enable PhonePe Reader for auto-verify"
+                    paytmBadgeTv.text = "ⓘ Tap to enable PhonePe + Paytm Reader for auto-verify"
                     paytmBadgeTv.setOnClickListener { openNotificationAccess() }
                     activateBtn.text = "✓  Activate $planLabel  (₹${req.priceRs})"
                 }
@@ -689,11 +689,36 @@ class SuperAdminActivity : AppCompatActivity() {
         val matchedUser = users.firstOrNull { it.email.equals(req.email, ignoreCase = true) }
         val start = now
         val planLabel = req.planLabel.ifBlank { "${req.planDays} Days" }
-        beginLoad()
-        authed(onError = { endLoad() }) { token ->
+        val reqKey = "${req.id}@${req.requestedAt}"
+        val previousPending = pendingRechargeRequests
+        val previousUsers = users
+        val base = if (matchedUser != null && matchedUser.renewalAt > start) matchedUser.renewalAt else start
+        val expiry = ProPlans.expiryFrom(base, req.planDays)
+
+        // Hide immediately; backend work continues on IO. Restore only on a failed write.
+        pendingRechargeRequests = pendingRechargeRequests.filterNot { it.id == req.id }
+        snoozedRechargeKeys.add(reqKey)
+        activeRechargeDialog?.dismiss()
+        activeRechargeDialog = null
+        if (matchedUser != null) {
+            users = users.map {
+                if (it.email.equals(req.email, ignoreCase = true)) {
+                    it.copy(subscriptionStartAt = start, renewalAt = expiry)
+                } else it
+            }
+        }
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager)
+            ?.cancel(AdminSoundBoxService.notifIdForRequest(req.id))
+        renderPaytmMonitorCard()
+
+        authed(onError = {
+            pendingRechargeRequests = previousPending
+            users = previousUsers
+            snoozedRechargeKeys.remove(reqKey)
+            renderPaytmMonitorCard()
+            maybeShowNextRechargePopup()
+        }) { token ->
             val adminEmail = AuthSession.email(this)
-            val base = if (matchedUser != null && matchedUser.renewalAt > start) matchedUser.renewalAt else start
-            val expiry = ProPlans.expiryFrom(base, req.planDays)
             val subErr = FirebaseUserRepo.setSubscription(token, adminEmail, req.email, start, expiry)
             val reqErr = if (subErr == null) {
                 FirebaseUserRepo.resolveRechargeRequest(token, adminEmail, req.id, "APPROVED")
@@ -702,11 +727,13 @@ class SuperAdminActivity : AppCompatActivity() {
                 ReferralRepo.grantFirstActivationBonusIfEligible(token, adminEmail, req.email, req.username, now)
             } else null
             runUi {
-                endLoad()
                 if (subErr == null && !matchedPaytmId.isNullOrBlank()) {
                     PaytmPaymentStore.markMatched(this, matchedPaytmId, req.email, now)
                 }
                 if (subErr != null) {
+                    pendingRechargeRequests = previousPending
+                    users = previousUsers
+                    snoozedRechargeKeys.remove(reqKey)
                     toast(subErr)
                 } else if (reqErr != null) {
                     toast("Plan activated, but request status update failed: $reqErr")
@@ -716,12 +743,10 @@ class SuperAdminActivity : AppCompatActivity() {
                     toast("✅ $planLabel (₹${req.priceRs}) activated for ${req.username.ifBlank { req.email }}")
                 }
                 if (subErr == null) {
-                    (getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager)
-                        ?.cancel(AdminSoundBoxService.notifIdForRequest(req.id))
+                    snoozedRechargeKeys.remove(reqKey)
                 }
-                pendingRechargeRequests = pendingRechargeRequests.filterNot { it.id == req.id }
                 renderPaytmMonitorCard()
-                refreshAll()
+                if (subErr != null) maybeShowNextRechargePopup() else refreshAll()
             }
         }
     }
@@ -2661,7 +2686,7 @@ class SuperAdminActivity : AppCompatActivity() {
         val mandatory = active && b.adminMandatoryUpdateSwitch.isChecked
         if (active && message.isBlank() && !mandatory) { toast("Write a message first."); return }
         beginLoad()
-        val updateTargeted = active && (mandatory || com.vasant.cab.update.AppUpdater.isUpdateAnnouncement(message, mandatory, ""))
+        val updateTargeted = active && mandatory
         if (updateTargeted) {
             com.vasant.cab.update.AppUpdater.checkLatest(this) { updRes ->
                 val latestVer = updRes.getOrNull()?.versionName?.trim().orEmpty()
@@ -2922,7 +2947,7 @@ class SuperAdminActivity : AppCompatActivity() {
         if (event != null) {
             pulseSoundBoxBadge()
             val who = if (event.payerName.isNotBlank()) " from ${event.payerName}" else ""
-            toast("🔊 PhonePe ₹${event.amountRs} received$who")
+            toast("🔊 ${event.appLabel()} ₹${event.amountRs} received$who")
             val matched = pendingRechargeRequests.firstOrNull { it.priceRs == event.amountRs }
             if (matched != null) {
                 snoozedRechargeKeys.removeAll { it.startsWith("${matched.id}@") }
@@ -2979,7 +3004,7 @@ class SuperAdminActivity : AppCompatActivity() {
             val next = !AdminSoundBox.isEnabled(this)
             AdminSoundBox.setEnabled(this, next)
             renderPaytmMonitorCard()
-            toast(if (next) "🔊 PhonePe SoundBox Voice ON" else "🔇 PhonePe SoundBox Muted")
+            toast(if (next) "🔊 Payment SoundBox Voice ON" else "🔇 Payment SoundBox Muted")
         }
 
         val autoResolvedTag = if (AdminSoundBox.resolveLanguage(
@@ -3026,7 +3051,7 @@ class SuperAdminActivity : AppCompatActivity() {
             val msg = when {
                 outcome.warningHint != null -> outcome.warningHint
                 played != null -> {
-                    val who = played.payerName.ifBlank { "PhonePe Customer" }
+                    val who = played.payerName.ifBlank { played.appLabel() + " Customer" }
                     "🔊 Last Play: $who · ₹${played.amountRs}"
                 }
                 else -> "🔊 Playing SoundBox (${if (resolvedLang == AdminSoundBox.MODE_HI) "हिंदी" else "English"})"
@@ -3054,10 +3079,10 @@ class SuperAdminActivity : AppCompatActivity() {
 
         when {
             !enabled -> {
-                b.adminPaytmStatusTitle.text = "⚠️ PhonePe SoundBox OFF"
+                b.adminPaytmStatusTitle.text = "⚠️ Payment SoundBox OFF"
                 b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#FDE047"))
                 b.adminPaytmSubtitle.text =
-                    "Enable Notification Access for instant PhonePe audio + vibrate alerts"
+                    "Enable Notification Access for instant PhonePe + Paytm Business audio alerts"
                 b.adminPaytmActionBtn.visibility = View.VISIBLE
                 b.adminPaytmActionBtn.text = "Enable"
                 b.adminPaytmActionBtn.setBackgroundResource(R.drawable.bg_clay_btn_cyan)
@@ -3067,7 +3092,7 @@ class SuperAdminActivity : AppCompatActivity() {
                 val (req, credit) = matchedPair
                 val driverLabel = req.username.ifBlank { req.email }
                 val who = if (credit.payerName.isNotBlank()) " from ${credit.payerName}" else ""
-                b.adminPaytmStatusTitle.text = "⚡ PhonePe ₹${credit.amountRs} Verified · Ready"
+                b.adminPaytmStatusTitle.text = "⚡ ${credit.appLabel()} ₹${credit.amountRs} Verified · Ready"
                 b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#5CF29B"))
                 b.adminPaytmSubtitle.text =
                     "$driverLabel (${req.planLabel.ifBlank { "${req.planDays}d" }}) ·$who ${relativeTimeShort(credit.receivedAt)}"
@@ -3103,7 +3128,7 @@ class SuperAdminActivity : AppCompatActivity() {
                 }
             }
             else -> {
-                b.adminPaytmStatusTitle.text = "🔊 PhonePe SoundBox Active"
+                b.adminPaytmStatusTitle.text = "🔊 Payment SoundBox Active"
                 b.adminPaytmStatusTitle.setTextColor(Color.parseColor("#5CF29B"))
                 if (pendingRechargeRequests.isNotEmpty()) {
                     b.adminPaytmSubtitle.text =
@@ -3116,7 +3141,7 @@ class SuperAdminActivity : AppCompatActivity() {
                         maybeShowNextRechargePopup()
                     }
                 } else {
-                    b.adminPaytmSubtitle.text = "Listening PhonePe Only · $audioModeTag"
+                    b.adminPaytmSubtitle.text = "Listening PhonePe + Paytm Business · $audioModeTag"
                     b.adminPaytmActionBtn.visibility = View.GONE
                 }
             }
@@ -3138,9 +3163,9 @@ class SuperAdminActivity : AppCompatActivity() {
 
         // Collapsible Last 10 Transactions section (minimized by default)
         b.adminSoundBoxTxnTitle.text = if (recentTen.isNotEmpty()) {
-            "Last 10 PhonePe Txns (${recentTen.size}) · ₹$recentSumRs"
+            "Last 10 Payment Txns (${recentTen.size}) · ₹$recentSumRs"
         } else {
-            "Last 10 PhonePe Txns (0)"
+            "Last 10 Payment Txns (0)"
         }
         b.adminSoundBoxTxnToggle.text = if (soundBoxTxnsExpanded) "Minimize ▴" else "Maximize ▾"
         b.adminSoundBoxTxnHeader.setOnClickListener {
@@ -3164,13 +3189,13 @@ class SuperAdminActivity : AppCompatActivity() {
         b.adminSoundBoxClearBtn.visibility = View.VISIBLE
         b.adminSoundBoxClearBtn.setOnClickListener {
             MaterialAlertDialogBuilder(this)
-                .setTitle("Clear PhonePe History?")
-                .setMessage("Saved PhonePe SoundBox transactions remain stored locally until you clear them manually. Clear all now?")
+                .setTitle("Clear Payment History?")
+                .setMessage("Saved payment SoundBox transactions remain stored locally until you clear them manually. Clear all now?")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Clear") { _, _ ->
                     PaytmPaymentStore.clearAll(this)
                     renderPaytmMonitorCard()
-                    toast("PhonePe SoundBox history cleared")
+                    toast("Payment SoundBox history cleared")
                 }
                 .show()
         }
@@ -3195,7 +3220,7 @@ class SuperAdminActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
             }
-            val who = c.payerName.ifBlank { "PhonePe Customer" }
+            val who = c.payerName.ifBlank { "${c.appLabel()} Customer" }
             topRow.addView(TextView(this).apply {
                 text = who
                 textSize = 12.5f

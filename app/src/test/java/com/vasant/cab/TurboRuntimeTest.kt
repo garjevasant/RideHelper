@@ -378,7 +378,7 @@ class TurboRuntimeTest {
         assertFalse(OlaCountdown.oneTapBackupDue(0, 17_000_000L, 0L))
         assertTrue(OlaCountdown.oneTapBackupDue(0, 18_000_000L, 0L))
         assertEquals(0L, OlaCountdown.predictedLiveFromFirstOneNs(0L))
-        assertEquals(1_700_000_000L, OlaCountdown.predictedLiveFromFirstOneNs(1_000_000_000L))
+        assertEquals(1_250_000_000L, OlaCountdown.predictedLiveFromFirstOneNs(1_000_000_000L))
     }
 
     @Test
@@ -858,12 +858,15 @@ class TurboRuntimeTest {
         assertEquals(oldStart, keptStart)
         assertEquals(oldEnd + threeDaysMs, extendedEnd)
 
-        // Referred driver auto-gets +1 day welcome bonus; direct signups without referral code get 0.
+        // Referred driver auto-gets +1 day welcome bonus; direct signups get 4-hour New Member Bonus.
         assertEquals(1, ReferralRepo.REFEREE_WELCOME_DAYS)
+        assertEquals(4, ReferralRepo.NEW_MEMBER_BONUS_HOURS)
         assertEquals(3, ReferralRepo.REFERRAL_BONUS_DAYS)
         val oneDayMs = java.util.concurrent.TimeUnit.DAYS.toMillis(1)
+        val fourHoursMs = java.util.concurrent.TimeUnit.HOURS.toMillis(4)
         assertEquals(now + oneDayMs, ReferralRepo.computeWelcomeBonusUntil(now, hasReferral = true))
-        assertEquals(0L, ReferralRepo.computeWelcomeBonusUntil(now, hasReferral = false))
+        assertEquals(now + fourHoursMs, ReferralRepo.computeWelcomeBonusUntil(now, hasReferral = false))
+        assertEquals(0L, ReferralRepo.computeWelcomeBonusUntil(0L, hasReferral = false))
     }
 
     @Test
@@ -1370,6 +1373,16 @@ class TurboRuntimeTest {
         assertNotNull(credit3)
         assertEquals(100, credit3!!.amountRs)
         assertEquals("Vikram Kale", credit3.payerName)
+
+        assertTrue(PaytmNotificationParser.isSupportedPaymentPackage(PaytmNotificationParser.PKG_PAYTM_BUSINESS))
+        val paytmCredit = PaytmNotificationParser.parseIncomingCredit(
+            PaytmNotificationParser.PKG_PAYTM_BUSINESS,
+            listOf("Payment Received", "Received ₹250 from Meera Shah via Paytm"),
+            1_700_000_002_500L
+        )
+        assertNotNull(paytmCredit)
+        assertEquals(250, paytmCredit!!.amountRs)
+        assertEquals("Paytm Business", paytmCredit.appLabel())
 
         // Rejects outgoing payments, failed alerts, promos, settlements, and collect requests
         assertNull(

@@ -263,7 +263,7 @@ class MainActivity : AppCompatActivity() {
             val celebKey = "first_reg_celebration_${AuthSession.email(this)}"
             if (!reminderPrefs.getBoolean(celebKey, false)) {
                 reminderPrefs.edit().putBoolean(celebKey, true).apply()
-                b.fireworksCelebration.startCelebration(getString(R.string.first_welcome_congrats))
+                b.root.post { showWelcomeBonusPopup() }
             }
         }
         syncProfileRingAnimator()
@@ -3639,6 +3639,91 @@ class MainActivity : AppCompatActivity() {
                 referralCheckInFlight = false
             }
         }
+    }
+
+    /**
+     * Shows the one-time Welcome Bonus celebration dialog right after a fresh registration.
+     * Reuses the premium referral celebration layout with fireworks, bonus badge, and expiry window.
+     */
+    private fun showWelcomeBonusPopup() {
+        if (isFinishing || isDestroyed) return
+        val nowMs = TrustedClock.nowMs(this)
+        val bonusUntil = AuthSession.referralBonusUntil(this).takeIf { it > nowMs }
+            ?: AuthSession.renewalAt(this).takeIf { it > nowMs }
+            ?: (nowMs + java.util.concurrent.TimeUnit.HOURS.toMillis(ReferralRepo.NEW_MEMBER_BONUS_HOURS.toLong()))
+        val remainingHours = ((bonusUntil - nowMs) / 3_600_000L).coerceAtLeast(1L)
+        val isReferralBonus = remainingHours > 6L
+
+        activeReferralDialog?.dismiss()
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_referral_celebration)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setLayout(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val fireworks = dialog.findViewById<FireworksCelebrationView>(R.id.refCelebrationFireworks)
+        val badge = dialog.findViewById<TextView>(R.id.refCelebrationBadge)
+        val icon = dialog.findViewById<android.widget.ImageView>(R.id.refCelebrationIcon)
+        val title = dialog.findViewById<TextView>(R.id.refCelebrationTitle)
+        val message = dialog.findViewById<TextView>(R.id.refCelebrationMessage)
+        val datesBox = dialog.findViewById<LinearLayout>(R.id.refCelebrationDatesBox)
+        val oldDateView = dialog.findViewById<TextView>(R.id.refCelebrationOldDate)
+        val newDateView = dialog.findViewById<TextView>(R.id.refCelebrationNewDate)
+        val closeBtn = dialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.refCelebrationCloseButton)
+        val card = dialog.findViewById<View>(R.id.refCelebrationCard)
+
+        val driverName = AuthSession.username(this).ifBlank { "Driver" }
+        if (isReferralBonus) {
+            badge.text = "REFERRAL WELCOME BONUS"
+            title.text = "🎉 1 Day FREE Pro Unlocked!"
+            message.text = "Welcome $driverName! Your referral bonus is active — enjoy full Pro access free."
+        } else {
+            badge.text = "NEW MEMBER BONUS"
+            title.text = "🎉 4 Hours FREE Pro Unlocked!"
+            message.text = "Welcome $driverName! Enjoy 4 hours of full Pro auto-accept access free on us."
+        }
+        datesBox.visibility = View.VISIBLE
+        oldDateView.text = formatDateTime(nowMs)
+        newDateView.text = formatDateTime(bonusUntil)
+        closeBtn.text = "Start Now"
+
+        fireworks.additiveGlow = true
+        var pulseX: android.animation.ObjectAnimator? = null
+        var pulseY: android.animation.ObjectAnimator? = null
+        dialog.setOnShowListener {
+            card.alpha = 0f
+            card.scaleX = 0.88f
+            card.scaleY = 0.88f
+            card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260L).start()
+            SoundChime.playToggle(true)
+            fireworks.startCelebration("", durationMs = 5000L)
+            if (!Helper.animDisabledWanted()) {
+                pulseX = android.animation.ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.12f, 1f).apply {
+                    duration = 950L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+                pulseY = android.animation.ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.12f, 1f).apply {
+                    duration = 950L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            pulseX?.cancel()
+            pulseY?.cancel()
+            fireworks.stopAmbientLoop()
+            if (activeReferralDialog === dialog) activeReferralDialog = null
+        }
+        closeBtn.setOnClickListener { dialog.dismiss() }
+        activeReferralDialog = dialog
+        dialog.show()
     }
 
     private fun showReferralEventPopup(event: ReferralRepo.ReferralEvent) {

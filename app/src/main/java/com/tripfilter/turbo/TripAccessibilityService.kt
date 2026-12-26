@@ -4287,13 +4287,10 @@ open class TripAccessibilityService : AccessibilityService() {
         var trip = if (texts.isNotEmpty()) RideParser.parse(texts, acceptWords) else null
         var hasDist = trip != null && (trip.hasDistances || trip.pickupKm >= 0.0 || trip.tripKm >= 0.0)
 
-        // Secondary: legacy citytaxi_broadcast_item_updated.xml
-        // Go-To must have a verifiable destination before this fast path can
-        // return. If the direct IDs expose only fare/distance, let the legacy
-        // and scoped scanners try to recover the address instead of handing an
-        // address-less trip to the Go-To matcher.
-        val gotoAddressMissing = gotoActive && trip?.dropAddr.isNullOrBlank()
-        if (trip == null || trip.fare < 0.0 || !hasDist || gotoAddressMissing) {
+        // Only probe legacy citytaxi_broadcast_item_updated.xml when motivator_card.xml
+        // produced zero nodes; otherwise fall straight through to scopedCardScan so we
+        // never pay 4-6 extra Binder IPCs on live cards missing a field or Go-To address.
+        if (texts.isEmpty()) {
             val legacyIds = if (gotoActive) OLA_CARD_ALL_FIELD_IDS else OLA_CARD_CORE_FIELD_IDS
             val (legacyTexts, legacyCount) = readIds(legacyIds)
             if (legacyTexts.isNotEmpty()) {
@@ -4331,10 +4328,11 @@ open class TripAccessibilityService : AccessibilityService() {
         var scopedCardSeen = false
         val seenTrips = HashSet<String>()
         for (button in buttons) {
-            // Proven faster in live Firestore telemetry (Dec 25 v1.0.24: med 228ms / 81.2% accept
-            // vs Dec 26 v1.0.25: med 312ms / 53.8% accept when readOlaCardByIds ran up to 12 extra IPCs before fallback).
-            val scoped = scopedCardScan(button, root, acceptWords)
-                ?: (if (app == "Ola") readOlaCardByIds(pkg, root, acceptWords) else null)
+            // Exact appVersion Firestore telemetry proved readOlaCardByIds() first is 54ms faster
+            // than v1.0.24 scopedCardScan first (143ms vs 197ms; v1.0.26 revert went back to 210ms).
+            // With legacyIds gated on texts.isEmpty(), missing fields jump straight to scopedCardScan().
+            val scoped = (if (app == "Ola") readOlaCardByIds(pkg, root, acceptWords) else null)
+                ?: scopedCardScan(button, root, acceptWords)
                 ?: continue
             scopedCardSeen = true
             if (!seenTrips.add(offerTripKey(app, scoped.second))) continue

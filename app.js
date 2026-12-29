@@ -97,54 +97,60 @@ if (previewToggleCard) {
   });
 }
 
-// Auto-sync latest APK release metadata from GitHub Releases API
-(async function loadLatestRelease() {
-  const apiUrl = "https://api.github.com/repos/garjevasant/RideHelper/releases/latest";
+// Auto-sync latest APK release metadata from both GitHub Releases repos
+async function syncRepoRelease(repoSlug, btnId, labelId, labelPrefix, updateSharedBadges) {
+  const apiUrl = `https://api.github.com/repos/${repoSlug}/releases/latest`;
   try {
     const res = await fetch(apiUrl, { headers: { Accept: "application/vnd.github+json" } });
     if (!res.ok) return;
     const data = await res.json();
-    const tag = data.tag_name || "v2.3";
+    const tag = data.tag_name || "v1.0.34";
     const apkAsset = Array.isArray(data.assets)
       ? data.assets.find((a) => typeof a.name === "string" && a.name.toLowerCase().endsWith(".apk"))
       : null;
 
-    const heroBadge = document.getElementById("heroVersionBadge");
-    const releaseBadge = document.getElementById("releaseTagBadge");
-    const directBtn = document.getElementById("directApkBtn");
-    const directLabel = document.getElementById("directApkLabel");
-    const sizeBadge = document.getElementById("apkSizeBadge");
-    const updatedText = document.getElementById("apkUpdatedText");
+    const btn = document.getElementById(btnId);
+    const label = document.getElementById(labelId);
+    if (label) label.textContent = `${labelPrefix} (${tag})`;
+    if (apkAsset && apkAsset.browser_download_url && btn) {
+      btn.href = apkAsset.browser_download_url;
+    }
 
-    if (heroBadge) heroBadge.textContent = `${tag} Latest Release • Verified & Signed`;
-    if (releaseBadge) releaseBadge.textContent = `Latest Release: ${tag} • Verified Shield`;
-    if (directLabel) directLabel.textContent = `Download Latest APK (${tag})`;
+    if (updateSharedBadges) {
+      const heroBadge = document.getElementById("heroVersionBadge");
+      const releaseBadge = document.getElementById("releaseTagBadge");
+      const sizeBadge = document.getElementById("apkSizeBadge");
+      const updatedText = document.getElementById("apkUpdatedText");
 
-    if (apkAsset && apkAsset.browser_download_url && directBtn) {
-      directBtn.href = apkAsset.browser_download_url;
-      if (sizeBadge && typeof apkAsset.size === "number") {
+      if (heroBadge) heroBadge.textContent = `${tag} Latest Release • Verified & Signed`;
+      if (releaseBadge) releaseBadge.textContent = `Latest Release: ${tag} • Verified Shield`;
+
+      if (apkAsset && sizeBadge && typeof apkAsset.size === "number") {
         const mb = (apkAsset.size / (1024 * 1024)).toFixed(1);
         sizeBadge.textContent = `Signed APK • ${mb} MB`;
       }
-    }
 
-    const rawDate = (apkAsset && apkAsset.updated_at) || data.published_at;
-    if (updatedText && rawDate) {
-      const dt = new Date(rawDate);
-      if (!Number.isNaN(dt.getTime())) {
-        const formatted = new Intl.DateTimeFormat("en-IN", {
-          timeZone: "Asia/Kolkata",
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-          hour12: true
-        }).format(dt);
-        updatedText.textContent = `Last updated: ${formatted} IST`;
+      const rawDate = (apkAsset && apkAsset.updated_at) || data.published_at;
+      if (updatedText && rawDate) {
+        const dt = new Date(rawDate);
+        if (!Number.isNaN(dt.getTime())) {
+          const formatted = new Intl.DateTimeFormat("en-IN", {
+            timeZone: "Asia/Kolkata",
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true
+          }).format(dt);
+          updatedText.textContent = `Last updated: ${formatted} IST`;
+        }
       }
     }
   } catch (_) {
-    // Keep default v2.3 release fallback URL
+    // Keep default fallback URL
   }
-})();
+}
+
+syncRepoRelease("garjevasant/RideHelper", "directApkBtn", "directApkLabel", "Download Ride Helper", true);
+syncRepoRelease("garjevasant/RideHelpers", "assistantApkBtn", "assistantApkLabel", "Download Ride Helpers", false);
